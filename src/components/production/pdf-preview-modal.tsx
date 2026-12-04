@@ -57,7 +57,7 @@ export function PdfPreviewModal({ file, isOpen, onClose }: PdfPreviewModalProps)
               <span>Close</span>
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <a href={file.previewUrl} target="_blank" rel="noopener noreferrer" className="min-h-11 min-w-11 flex items-center justify-center gap-1.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-2 text-sm transition-colors touch-manipulation select-none">
               <ExternalLink className="w-4 h-4" />
               <span>Open PDF in New Tab</span>

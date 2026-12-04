@@ -105,7 +105,7 @@ export function NotificationBell() {
           id="notification-dropdown-menu"
           role="menu"
           aria-label="System version notifications"
-          className="fixed inset-x-4 top-[calc(4rem+env(safe-area-inset-top,0px))] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 bg-white border-2 border-neutral-900 rounded-lg shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100"
+          className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-[calc(100vw-2rem)] bg-white border-2 border-neutral-900 rounded-lg shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100"
         >
           {/* Dropdown Header */}
           <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
