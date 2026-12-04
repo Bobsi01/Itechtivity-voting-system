@@ -29,6 +29,7 @@ export default function HomePage() {
         <nav className={styles.navigation} aria-label="Main navigation">
           <a href="#how-to-vote" className={styles.desktopLink}>How to vote</a>
           <a href="#event-team" className={styles.desktopLink}>Event team</a>
+          <Link href="/validate" className={styles.desktopLink}>Validate card</Link>
           <Link href="/login" className={styles.loginLink}>Staff login <ArrowUpRight aria-hidden="true" size={16} /></Link>
         </nav>
       </header>
@@ -160,7 +161,7 @@ export default function HomePage() {
 
       <footer className={styles.footer}>
         <p>ITECHTIVITY 2027<span>Capstone Awards & Bingo Voting</span></p>
-        <div><Link href="/notifications">System updates</Link><a href="#top">Back to top <ArrowUpRight size={15} aria-hidden="true" /></a></div>
+        <div><Link href="/validate">Validate card</Link><Link href="/notifications">System updates</Link><a href="#top">Back to top <ArrowUpRight size={15} aria-hidden="true" /></a></div>
       </footer>
     </main>
   );

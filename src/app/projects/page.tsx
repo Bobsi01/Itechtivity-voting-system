@@ -96,6 +96,7 @@ export default async function ProjectsPage({ searchParams }: {
               {item.label}
             </Link>
           ))}
+          <Link href="/validate">Validate card</Link>
         </nav>
       </header>
 

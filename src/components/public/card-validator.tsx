@@ -168,13 +168,13 @@ export function CardValidator() {
             setActiveTab("camera");
             setErrorMessage(null);
           }}
-          className={`min-h-11 px-3 py-2 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 rounded transition-colors touch-manipulation select-none ${
+          className={`min-h-11 px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-normal sm:tracking-wider whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 rounded transition-colors touch-manipulation select-none ${
             activeTab === "camera"
               ? "border border-neutral-900 text-neutral-900 font-extrabold"
               : "border border-transparent text-neutral-600 hover:text-neutral-900"
           }`}
         >
-          <Camera className="w-4 h-4" />
+          <Camera className="w-4 h-4 shrink-0" />
           <span>Camera Scanner</span>
         </button>
 
@@ -184,13 +184,13 @@ export function CardValidator() {
             setActiveTab("manual");
             setErrorMessage(null);
           }}
-          className={`min-h-11 px-3 py-2 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 rounded transition-colors touch-manipulation select-none ${
+          className={`min-h-11 px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-normal sm:tracking-wider whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 rounded transition-colors touch-manipulation select-none ${
             activeTab === "manual"
               ? "border border-neutral-900 text-neutral-900 font-extrabold"
               : "border border-transparent text-neutral-600 hover:text-neutral-900"
           }`}
         >
-          <Keyboard className="w-4 h-4" />
+          <Keyboard className="w-4 h-4 shrink-0" />
           <span>Manual Entry</span>
         </button>
       </div>

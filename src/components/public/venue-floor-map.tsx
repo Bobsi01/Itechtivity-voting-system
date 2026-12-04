@@ -53,6 +53,15 @@ const ROW_4: readonly string[] = [
   "BOX-36", "BOX-37", "BOX-38", "BOX-39", "BOX-40",
 ];
 
+const ROW_5: readonly string[] = [
+  "BOX-41", "BOX-42", "BOX-43", "BOX-44", "BOX-45",
+  "BOX-46", "BOX-47", "BOX-48", "BOX-49", "BOX-50",
+];
+
+const ROW_6: readonly string[] = [
+  "BOX-51", "BOX-52",
+];
+
 export function VenueFloorMap({
   booths,
   mode = "public",
@@ -124,7 +133,7 @@ export function VenueFloorMap({
                 type="button"
                 disabled={!isInteractive}
                 onClick={() => handleBoxClick(slot)}
-                className={`min-w-[64px] min-h-[64px] p-1.5 rounded flex flex-col justify-between text-left transition-colors touch-manipulation select-none relative ${borderClasses} ${
+                className={`min-w-[52px] sm:min-w-0 min-h-[64px] p-1.5 rounded flex flex-col justify-between text-left transition-colors touch-manipulation select-none relative ${borderClasses} ${
                   isInteractive ? "hover:border-neutral-900 cursor-pointer" : "cursor-default"
                 }`}
                 aria-label={
@@ -191,7 +200,7 @@ export function VenueFloorMap({
         </div>
 
         <span className="text-[11px] text-neutral-500">
-          40 Hall Boxes (4 Rows of 10)
+          52 Hall Boxes (6 Rows)
         </span>
       </div>
 
@@ -199,7 +208,7 @@ export function VenueFloorMap({
       <div className="relative border border-neutral-300 rounded-lg overflow-hidden">
         {/* Horizontal Scroll Wrapper */}
         <div className="overflow-x-auto p-4 sm:p-6 scrollbar-thin">
-          <div className="min-w-[720px] max-w-[960px] mx-auto space-y-4">
+          <div className="min-w-[600px] sm:min-w-0 max-w-[960px] mx-auto space-y-4">
             {/* Top Anchor: Stage / Presentation Screen */}
             <div className="border border-neutral-900 rounded p-2.5 text-center">
               <span className="font-mono text-xs font-bold uppercase tracking-widest text-neutral-900 block">
@@ -241,7 +250,20 @@ export function VenueFloorMap({
             </div>
 
             {/* Row 4: BOX-31 to BOX-40 */}
-            {renderRow(ROW_4, "Row 4 (South Hall)")}
+            {renderRow(ROW_4, "Row 4 (Lower South)")}
+
+            {/* Walking Aisle C */}
+            <div className="border-t border-b border-dashed border-neutral-300 py-1.5 text-center">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
+                Walking Aisle C (Rear Hall Traverse)
+              </span>
+            </div>
+
+            {/* Row 5: BOX-41 to BOX-50 */}
+            {renderRow(ROW_5, "Row 5 (South Hall)")}
+
+            {/* Row 6: BOX-51 to BOX-52 */}
+            {renderRow(ROW_6, "Row 6 (Rear Annex)")}
 
             {/* Bottom Anchor: Main Entrance & Registration */}
             <div className="border border-neutral-900 rounded p-2.5 text-center">

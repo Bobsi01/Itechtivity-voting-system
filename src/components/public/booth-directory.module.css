@@ -7,9 +7,10 @@
 .visitorHint { display: none; font-size: 12px; color: #525252; }
 .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 20px; }
 .filters > .searchField { grid-column: 1 / -1; }
-.searchField { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 56px; border: 1px solid #a3a3a3; padding-left: 16px; }
+.searchField { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 56px; border: 1px solid #a3a3a3; padding-left: 16px; transition: border-color 150ms; }
+.searchField:focus-within { border-color: #171717; outline: 2px solid #171717; outline-offset: -2px; }
 .searchField > svg { flex-shrink: 0; color: #525252; }
-.searchField input { width: 100%; min-width: 0; min-height: 54px; background: transparent; padding-right: 12px; font-size: 16px; outline-offset: -3px; }
+.searchField input { width: 100%; min-width: 0; min-height: 54px; background: transparent; padding-left: 4px; padding-right: 12px; font-size: 16px; outline: none; }
 .searchField input::placeholder { color: #737373; }
 .searchField input::-webkit-search-cancel-button { display: none; }
 .searchField button { display: grid; flex-shrink: 0; min-width: 44px; min-height: 44px; place-items: center; margin-right: 4px; }
@@ -69,7 +70,8 @@
   .projectGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .projectCard { min-height: 290px; padding: 24px; }
   .coverBanner { width: calc(100% + 48px); margin: -24px -24px 16px -24px; }
-  .guide, .awards, .floorMapSection { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 48px; padding-top: 44px; }
+  .guide, .awards { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 48px; padding-top: 44px; }
+  .floorMapSection { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 44px; }
   .awardList article { grid-template-columns: 30px 1fr; }
   .pagination { padding-top: 32px; }
 }
@@ -87,7 +89,8 @@
   .projectCard { min-height: 282px; padding: 26px; }
   .coverBanner { width: calc(100% + 52px); margin: -26px -26px 16px -26px; }
   .projectCard h2 { font-size: 25px; }
-  .guide, .awards, .floorMapSection { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 100px; }
+  .guide, .awards { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 100px; }
+  .floorMapSection { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .guideIntro h2 { font-size: 40px; }
   .awardList article { grid-template-columns: 36px 1fr auto; gap: 20px; }
   .stubLabel { grid-column: auto; }
