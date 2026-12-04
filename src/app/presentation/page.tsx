@@ -75,7 +75,7 @@ export default async function PresentationPage() {
   });
 
   return (
-    <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-8">
+    <main className="flex-1 max-w-7xl mx-auto w-full px-4 py-8">
       <AwardsStage awards={stageAwards} />
     </main>
   );

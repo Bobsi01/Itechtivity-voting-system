@@ -54,6 +54,136 @@ function canUseAppwriteRealtime(): boolean {
   return true;
 }
 
+const APPWRITE_SYSTEM_FIELDS = new Set([
+  '$id',
+  '$sequence',
+  '$createdAt',
+  '$updatedAt',
+  '$permissions',
+  '$databaseId',
+  '$collectionId',
+]);
+
+const UNSUBSCRIBE_DEFER_MS = 150;
+
+type RealtimeListener = (response: RealtimeResponseEvent<unknown>) => void;
+
+interface ChannelSubscription {
+  listeners: Set<RealtimeListener>;
+  rawUnsubscribe: (() => void) | null;
+  pendingCloseTimer: ReturnType<typeof setTimeout> | null;
+  subscribeFn: Client['subscribe'];
+}
+
+const channelSubscriptions = new Map<string, ChannelSubscription>();
+
+/**
+ * Strips only Appwrite document system metadata fields from plain objects
+ * while preserving all other keys so strict Zod schemas still reject PII.
+ */
+export function stripAppwriteDocumentMetadata(raw: unknown): unknown {
+
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return raw;
+  }
+
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!APPWRITE_SYSTEM_FIELDS.has(key)) {
+      sanitized[key] = value;
+    }
+  }
+
+  return sanitized;
+}
+
+function subscribeToChannel(channel: string, listener: RealtimeListener): () => void {
+
+  const client = getAppwriteBrowserClient();
+  let entry = channelSubscriptions.get(channel);
+
+  // Re-establish if Client.prototype.subscribe was swapped (e.g. in tests)
+  if (entry && entry.subscribeFn !== client.subscribe) {
+    if (entry.pendingCloseTimer !== null) {
+      clearTimeout(entry.pendingCloseTimer);
+      entry.pendingCloseTimer = null;
+    }
+    try {
+      entry.rawUnsubscribe?.();
+    } catch (error) {
+      console.warn(`Realtime channel reset error on ${channel}:`, error);
+    }
+    channelSubscriptions.delete(channel);
+    entry = undefined;
+  }
+
+  if (!entry) {
+    const newEntry: ChannelSubscription = {
+      listeners: new Set([listener]),
+      rawUnsubscribe: null,
+      pendingCloseTimer: null,
+      subscribeFn: client.subscribe,
+    };
+    channelSubscriptions.set(channel, newEntry);
+
+    newEntry.rawUnsubscribe = client.subscribe(
+      channel,
+      (response: RealtimeResponseEvent<unknown>) => {
+        for (const activeListener of Array.from(newEntry.listeners)) {
+          activeListener(response);
+        }
+      }
+    );
+    entry = newEntry;
+  } else {
+    if (entry.pendingCloseTimer !== null) {
+      clearTimeout(entry.pendingCloseTimer);
+      entry.pendingCloseTimer = null;
+    }
+    entry.listeners.add(listener);
+  }
+
+  let isUnsubscribed = false;
+
+  return () => {
+    if (isUnsubscribed) {
+      return;
+    }
+    isUnsubscribed = true;
+
+    const currentEntry = channelSubscriptions.get(channel);
+    if (!currentEntry) {
+      return;
+    }
+
+    currentEntry.listeners.delete(listener);
+
+    if (currentEntry.listeners.size === 0 && currentEntry.pendingCloseTimer === null) {
+      const timer = setTimeout(() => {
+        const latestEntry = channelSubscriptions.get(channel);
+        if (!latestEntry || latestEntry !== currentEntry || latestEntry.listeners.size > 0) {
+          return;
+        }
+
+        latestEntry.pendingCloseTimer = null;
+        channelSubscriptions.delete(channel);
+
+        try {
+          latestEntry.rawUnsubscribe?.();
+        } catch (error) {
+          console.warn(`Realtime unsubscribe guard triggered on ${channel}:`, error);
+        }
+      }, UNSUBSCRIBE_DEFER_MS);
+
+      if (typeof timer === 'object' && timer !== null && 'unref' in timer && typeof timer.unref === 'function') {
+        timer.unref();
+      }
+
+      currentEntry.pendingCloseTimer = timer;
+    }
+  };
+}
+
 /**
  * Subscribes to real-time vote updates via Appwrite Realtime WebSocket.
  * Channel: databases.[id].collections.votes.documents
@@ -67,31 +197,24 @@ export function subscribeToVoteEvents(
       return () => {};
     }
 
-    const client = getAppwriteBrowserClient();
     const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
     const collectionId = process.env.NEXT_PUBLIC_APPWRITE_VOTES_COLLECTION_ID || 'votes';
-
     const channel = `databases.${databaseId}.collections.${collectionId}.documents`;
 
-    const unsubscribe = client.subscribe(
-      channel,
-      (response: RealtimeResponseEvent<unknown>) => {
-        if (
-          response.events.some(
-            (event) => event.includes('.create') || event.includes('.update')
-          )
-        ) {
-          const parsed = VoteBroadcastSchema.safeParse(response.payload);
-          if (parsed.success) {
-            onVoteUpdate(parsed.data);
-          } else {
-            console.warn('Realtime vote payload schema mismatch:', parsed.error);
-          }
+    return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
+      if (
+        response.events.some(
+          (event) => event.includes('.create') || event.includes('.update')
+        )
+      ) {
+        const parsed = VoteBroadcastSchema.safeParse(stripAppwriteDocumentMetadata(response.payload));
+        if (parsed.success) {
+          onVoteUpdate(parsed.data);
+        } else {
+          console.warn('Realtime vote payload schema mismatch:', parsed.error);
         }
       }
-    );
-
-    return unsubscribe;
+    });
   } catch (error) {
     console.warn('Realtime vote subscription fallback active:', error);
     return () => {};
@@ -111,31 +234,24 @@ export function subscribeToBatchEvents(
       return () => {};
     }
 
-    const client = getAppwriteBrowserClient();
     const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
     const collectionId = process.env.NEXT_PUBLIC_APPWRITE_PDF_BATCHES_COLLECTION_ID || 'pdf_batches';
-
     const channel = `databases.${databaseId}.collections.${collectionId}.documents`;
 
-    const unsubscribe = client.subscribe(
-      channel,
-      (response: RealtimeResponseEvent<unknown>) => {
-        if (
-          response.events.some(
-            (event) => event.includes('.create') || event.includes('.update')
-          )
-        ) {
-          const parsed = BatchBroadcastSchema.safeParse(response.payload);
-          if (parsed.success) {
-            onBatchUpdate(parsed.data);
-          } else {
-            console.warn('Realtime batch payload schema mismatch:', parsed.error);
-          }
+    return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
+      if (
+        response.events.some(
+          (event) => event.includes('.create') || event.includes('.update')
+        )
+      ) {
+        const parsed = BatchBroadcastSchema.safeParse(stripAppwriteDocumentMetadata(response.payload));
+        if (parsed.success) {
+          onBatchUpdate(parsed.data);
+        } else {
+          console.warn('Realtime batch payload schema mismatch:', parsed.error);
         }
       }
-    );
-
-    return unsubscribe;
+    });
   } catch (error) {
     console.warn('Realtime batch subscription fallback active:', error);
     return () => {};
@@ -156,36 +272,29 @@ function subscribeToSystemEvents<T>(
       return () => {};
     }
 
-    const client = getAppwriteBrowserClient();
     const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
     const collectionId = process.env.NEXT_PUBLIC_APPWRITE_SYSTEM_EVENTS_COLLECTION_ID || 'system_events';
-
     const channel = `databases.${databaseId}.collections.${collectionId}.documents`;
 
-    const unsubscribe = client.subscribe(
-      channel,
-      (response: RealtimeResponseEvent<unknown>) => {
-        if (
-          response.events.some(
-            (event) => event.includes('.create') || event.includes('.update')
-          )
-        ) {
-          const payload = response.payload as Record<string, unknown> | null;
-          const isTargetOrMalformed = !payload || !payload.eventType || payload.eventType === expectedEventType;
+    return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
+      if (
+        response.events.some(
+          (event) => event.includes('.create') || event.includes('.update')
+        )
+      ) {
+        const payload = response.payload as Record<string, unknown> | null;
+        const isTargetOrMalformed = !payload || !payload.eventType || payload.eventType === expectedEventType;
 
-          if (isTargetOrMalformed) {
-            const parsed = parsePayload(response.payload);
-            if (parsed.success) {
-              onUpdate(parsed.data);
-            } else {
-              console.warn(`Realtime ${expectedEventType} payload schema mismatch:`, parsed.error);
-            }
+        if (isTargetOrMalformed) {
+          const parsed = parsePayload(stripAppwriteDocumentMetadata(response.payload));
+          if (parsed.success) {
+            onUpdate(parsed.data);
+          } else {
+            console.warn(`Realtime ${expectedEventType} payload schema mismatch:`, parsed.error);
           }
         }
       }
-    );
-
-    return unsubscribe;
+    });
   } catch (error) {
     console.warn(`Realtime ${expectedEventType} subscription fallback active:`, error);
     return () => {};

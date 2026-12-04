@@ -53,6 +53,8 @@ export async function GET() {
           code: true,
           projectTitle: true,
           capstoneCategory: true,
+          tableNumber: true,
+          teamMembers: true,
           _count: { select: { votes: true } },
         },
         orderBy: { code: 'asc' },
@@ -96,6 +98,8 @@ export async function GET() {
         code: booth.code,
         projectTitle: booth.projectTitle,
         category: booth.capstoneCategory,
+        tableNumber: booth.tableNumber,
+        teamMembers: booth.teamMembers,
         totalVotes: booth._count.votes,
         awardCounts: boothAwardCountsMap.get(booth.id) || {},
       }))

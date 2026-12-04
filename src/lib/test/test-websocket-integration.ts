@@ -35,6 +35,7 @@ import {
   subscribeToCardActivationEvents,
   subscribeToSystemConfigEvents,
   subscribeToAuditEvents,
+  stripAppwriteDocumentMetadata,
   EventDeduplicator,
   createEventDeduplicator,
 } from '../appwrite/client';
@@ -1084,6 +1085,197 @@ function testVector8AbsoluteTallyIdempotency(): void {
 }
 
 /**
+ * Vector 9: Appwrite Document Metadata Stripping & Channel Multiplexing
+ * Verifies Appwrite system metadata ($*) passes strict schemas while injected PII still fails,
+ * and confirms per-channel multiplexing with deferred unsubscribe.
+ */
+async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
+
+  console.log('\n--- Vector 9: Appwrite Metadata Stripping & Channel Multiplexing ---');
+
+  type SubscriptionCallback = (response: RealtimeResponseEvent<never>) => void;
+  const channelSubscribers = new Map<string, Set<SubscriptionCallback>>();
+  let rawSubscribeCalls = 0;
+  let rawUnsubscribeCalls = 0;
+
+  const originalSubscribe = Client.prototype.subscribe;
+  Client.prototype.subscribe = function <T>(
+    channelOrChannels: string | string[],
+    callback: (payload: RealtimeResponseEvent<T>) => void
+  ): () => void {
+    rawSubscribeCalls++;
+    const channels = Array.isArray(channelOrChannels) ? channelOrChannels : [channelOrChannels];
+    const callbackWrapper = callback as unknown as SubscriptionCallback;
+
+    for (const channel of channels) {
+      if (!channelSubscribers.has(channel)) {
+        channelSubscribers.set(channel, new Set());
+      }
+      channelSubscribers.get(channel)!.add(callbackWrapper);
+    }
+
+    return () => {
+      rawUnsubscribeCalls++;
+      for (const channel of channels) {
+        channelSubscribers.get(channel)?.delete(callbackWrapper);
+      }
+    };
+  };
+
+  const originalWarn = console.warn;
+  const capturedWarnings: unknown[][] = [];
+
+  try {
+    console.warn = (...args: unknown[]) => {
+      capturedWarnings.push(args);
+    };
+
+    function emitEvent(channel: string, payload: unknown): void {
+      const listeners = channelSubscribers.get(channel);
+      if (!listeners) return;
+
+      const responseEvent: RealtimeResponseEvent<never> = {
+        events: [`databases.test-itech2027-db.collections.${channel.split('.').at(-2) || 'unknown'}.documents.create`],
+        channels: [channel],
+        timestamp: new Date().toISOString(),
+        payload: payload as never,
+      };
+
+      for (const listener of Array.from(listeners)) {
+        listener(responseEvent);
+      }
+    }
+
+    const appwriteMetadata = {
+      $id: 'doc-123',
+      $sequence: '42',
+      $createdAt: new Date().toISOString(),
+      $updatedAt: new Date().toISOString(),
+      $permissions: ['read("any")'],
+      $databaseId: 'test-itech2027-db',
+      $collectionId: 'test-votes',
+    };
+
+    // Unit check: stripAppwriteDocumentMetadata removes only $* keys and preserves PII keys
+    const stripped = stripAppwriteDocumentMetadata({
+      ...appwriteMetadata,
+      boothCode: 'CS-01',
+      buyerName: 'Leaked Name',
+    }) as Record<string, unknown>;
+    assertCondition(
+      !('$id' in stripped) && !('$databaseId' in stripped) && stripped.boothCode === 'CS-01' && stripped.buyerName === 'Leaked Name',
+      'stripAppwriteDocumentMetadata strips $* metadata while preserving other keys for .strict() enforcement'
+    );
+
+    // 1. Vote event with Appwrite $* metadata passes
+    let receivedVote: VoteBroadcastPayload | null = null;
+    const unsubVote = subscribeToVoteEvents((data) => {
+      receivedVote = data;
+    });
+
+    const votePayloadWithMeta = {
+      ...appwriteMetadata,
+      boothId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+      boothCode: 'CS-04',
+      awardId: '7ca85f64-5717-4562-b3fc-2c963f66afa7',
+      awardTitle: 'Best Innovation',
+      slotNumber: 6,
+      totalVotesForAward: 21,
+      timestamp: new Date().toISOString(),
+    };
+
+    emitEvent('databases.test-itech2027-db.collections.test-votes.documents', votePayloadWithMeta);
+    assertCondition(
+      receivedVote !== null && (receivedVote as VoteBroadcastPayload).boothCode === 'CS-04',
+      'subscribeToVoteEvents accepts Appwrite $* document metadata'
+    );
+
+    // 2. Vote event with Appwrite $* metadata AND injected PII is still rejected
+    receivedVote = null;
+    emitEvent('databases.test-itech2027-db.collections.test-votes.documents', {
+      ...votePayloadWithMeta,
+      voterName: 'Unauthorized Voter',
+    });
+    assertCondition(
+      receivedVote === null,
+      'subscribeToVoteEvents still rejects injected PII alongside Appwrite $* metadata'
+    );
+
+    // 3. Deferred unsubscribe canceled on rapid re-subscribe (Strict Mode simulation)
+    const callsBeforeRemount = rawSubscribeCalls;
+    unsubVote();
+    const unsubVoteRemount = subscribeToVoteEvents((data) => {
+      receivedVote = data;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    assertCondition(
+      rawSubscribeCalls === callsBeforeRemount && rawUnsubscribeCalls === 0,
+      'Rapid unmount/remount cancels deferred unsubscribe and reuses existing channel subscription'
+    );
+    unsubVoteRemount();
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    assertCondition(
+      rawUnsubscribeCalls === 1,
+      'Deferred unsubscribe fires once after grace period when no listeners remain'
+    );
+
+    // 4. Multiplexing on system_events across multiple event types
+    const callsBeforeSystem = rawSubscribeCalls;
+    let regReceived = false;
+    let auditReceived = false;
+    const unsubReg = subscribeToRegistrationEvents(() => {
+      regReceived = true;
+    });
+    const unsubAudit = subscribeToAuditEvents(() => {
+      auditReceived = true;
+    });
+
+    assertCondition(
+      rawSubscribeCalls === callsBeforeSystem + 1,
+      'Multiple system_events listeners share one multiplexed client.subscribe socket'
+    );
+
+    emitEvent('databases.test-itech2027-db.collections.test-system_events.documents', {
+      ...appwriteMetadata,
+      $collectionId: 'test-system_events',
+      eventType: 'REGISTRATION_EVENT',
+      transactionId: '123e4567-e89b-12d3-a456-426614174009',
+      quantity: 2,
+      timestamp: new Date().toISOString(),
+      processedByRole: 'ADMIN',
+    });
+    assertCondition(
+      Boolean(regReceived) && !auditReceived,
+      'Multiplexed system_events routes REGISTRATION_EVENT with $* metadata to registration listener'
+    );
+
+    // PII on system_events with $* metadata still fails
+    regReceived = false;
+    emitEvent('databases.test-itech2027-db.collections.test-system_events.documents', {
+      ...appwriteMetadata,
+      $collectionId: 'test-system_events',
+      eventType: 'REGISTRATION_EVENT',
+      transactionId: '123e4567-e89b-12d3-a456-426614174010',
+      quantity: 2,
+      timestamp: new Date().toISOString(),
+      processedByRole: 'ADMIN',
+      studentNumber: '2024-00001-MN-0',
+    });
+    assertCondition(
+      regReceived === false,
+      'subscribeToRegistrationEvents rejects injected studentNumber PII alongside Appwrite $* metadata'
+    );
+
+    unsubReg();
+    unsubAudit();
+    await new Promise((resolve) => setTimeout(resolve, 180));
+  } finally {
+    console.warn = originalWarn;
+    Client.prototype.subscribe = originalSubscribe;
+  }
+}
+
+/**
  * Main Test Runner
  */
 async function main(): Promise<void> {
@@ -1099,6 +1291,7 @@ async function main(): Promise<void> {
   testVector6MalformedPayloadProtection();
   await testVector7EventDeduplicationLogic();
   testVector8AbsoluteTallyIdempotency();
+  await testVector9AppwriteMetadataAndMultiplexing();
 
   const durationMs = Date.now() - startTime;
   console.log(`\n======================================================`);
