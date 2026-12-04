@@ -261,7 +261,7 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
           <section className={styles.floorMapSection} aria-labelledby="floormap-heading">
             <div className={styles.guideIntro}>
               <h2 id="floormap-heading">Venue floor layout</h2>
-              <p>The map shows 40 venue positions. {booths.filter((booth) => booth.mapSlot).length} of {booths.length} projects have a floor assignment. For projects without an assignment, use the booth location in the directory.</p>
+              <p>The map shows 52 venue positions. {booths.filter((booth) => booth.mapSlot).length} of {booths.length} projects have a floor assignment. For projects without an assignment, use the booth location in the directory.</p>
             </div>
             <VenueFloorMap
               booths={booths.filter((b): b is PublicBoothItem & { mapSlot: string } => Boolean(b.mapSlot))}

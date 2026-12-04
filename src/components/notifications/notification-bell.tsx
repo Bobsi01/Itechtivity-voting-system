@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import Link from "next/link";
 import { Bell, ArrowRight, Eye, Sparkles } from "lucide-react";
 import { getLatestRelease, type VersionRelease } from "@/lib/version/releases";
@@ -14,6 +14,7 @@ export function NotificationBell() {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [hasUnseenUpdate, setHasUnseenUpdate] = useState<boolean>(false);
+  const [mobileMenuTop, setMobileMenuTop] = useState<number>(64);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Check whether this update has been viewed on client mount
@@ -65,6 +66,16 @@ export function NotificationBell() {
     }
   };
 
+  const handleToggleDropdown = () => {
+
+    if (!isOpen && dropdownRef.current) {
+      const rect = dropdownRef.current.getBoundingClientRect();
+      setMobileMenuTop(rect.bottom + 8);
+    }
+
+    setIsOpen((prev) => !prev);
+  };
+
   const handleOpenModal = () => {
 
     setIsOpen(false);
@@ -82,7 +93,7 @@ export function NotificationBell() {
       {/* Notification Icon Button */}
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={handleToggleDropdown}
         aria-label="View system notifications and version updates"
         aria-expanded={isOpen}
         aria-haspopup="true"
@@ -105,7 +116,8 @@ export function NotificationBell() {
           id="notification-dropdown-menu"
           role="menu"
           aria-label="System version notifications"
-          className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-[calc(100vw-2rem)] bg-white border-2 border-neutral-900 rounded-lg shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100"
+          style={{ "--bell-top": `${mobileMenuTop}px` } as CSSProperties}
+          className="fixed inset-x-4 top-[var(--bell-top)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white border-2 border-neutral-900 rounded-lg shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100"
         >
           {/* Dropdown Header */}
           <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
