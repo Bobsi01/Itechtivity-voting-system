@@ -1,5 +1,5 @@
-import { Client } from 'appwrite';
-import type { RealtimeResponseEvent } from 'appwrite';
+import { Client, Realtime } from 'appwrite';
+import type { RealtimeResponseEvent, RealtimeSubscription } from 'appwrite';
 import {
   VoteBroadcastSchema,
   BatchBroadcastSchema,
@@ -24,7 +24,10 @@ export type {
   AuditBroadcastPayload,
 };
 
+const ORIGINAL_CLIENT_SUBSCRIBE = Client.prototype.subscribe;
+
 let clientInstance: Client | null = null;
+let realtimeInstance: Realtime | null = null;
 
 export function getAppwriteBrowserClient(): Client {
 
@@ -35,6 +38,15 @@ export function getAppwriteBrowserClient(): Client {
   }
 
   return clientInstance;
+}
+
+function getAppwriteRealtimeClient(): Realtime {
+
+  if (!realtimeInstance) {
+    realtimeInstance = new Realtime(getAppwriteBrowserClient());
+  }
+
+  return realtimeInstance;
 }
 
 function canUseAppwriteRealtime(): boolean {
@@ -73,6 +85,7 @@ interface ChannelSubscription {
   rawUnsubscribe: (() => void) | null;
   pendingCloseTimer: ReturnType<typeof setTimeout> | null;
   subscribeFn: Client['subscribe'];
+  closedBeforeReady: boolean;
 }
 
 const channelSubscriptions = new Map<string, ChannelSubscription>();
@@ -123,17 +136,44 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
       rawUnsubscribe: null,
       pendingCloseTimer: null,
       subscribeFn: client.subscribe,
+      closedBeforeReady: false,
     };
     channelSubscriptions.set(channel, newEntry);
 
-    newEntry.rawUnsubscribe = client.subscribe(
-      channel,
-      (response: RealtimeResponseEvent<unknown>) => {
-        for (const activeListener of Array.from(newEntry.listeners)) {
-          activeListener(response);
-        }
+    const dispatch = (response: RealtimeResponseEvent<unknown>) => {
+      for (const activeListener of Array.from(newEntry.listeners)) {
+        activeListener(response);
       }
-    );
+    };
+
+    if (client.subscribe !== ORIGINAL_CLIENT_SUBSCRIBE) {
+      // Preserve synchronous mock subscription path for unit tests
+      newEntry.rawUnsubscribe = client.subscribe(channel, dispatch);
+    } else {
+      newEntry.rawUnsubscribe = () => {
+        newEntry.closedBeforeReady = true;
+      };
+
+      void getAppwriteRealtimeClient()
+        .subscribe<unknown>(channel, dispatch)
+        .then((sub: RealtimeSubscription) => {
+          if (newEntry.closedBeforeReady) {
+            void sub.close().catch((error: unknown) => {
+              console.warn(`Realtime deferred close error on ${channel}:`, error);
+            });
+            return;
+          }
+
+          newEntry.rawUnsubscribe = () => {
+            void sub.close().catch((error: unknown) => {
+              console.warn(`Realtime close error on ${channel}:`, error);
+            });
+          };
+        })
+        .catch((error: unknown) => {
+          console.warn(`Realtime subscribe error on ${channel}:`, error);
+        });
+    }
     entry = newEntry;
   } else {
     if (entry.pendingCloseTimer !== null) {

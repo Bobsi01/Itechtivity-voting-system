@@ -474,9 +474,9 @@ export function BoothManagementCard() {
               {/* Booth Stamp / Icon Logo Upload Control */}
               <div className="border border-neutral-300 rounded-lg p-3 sm:p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-mono uppercase font-semibold text-neutral-900">
+                  <p className="text-xs font-mono uppercase font-semibold text-neutral-900">
                     Booth Stamp / Icon Logo
-                  </label>
+                  </p>
                   <span className="text-[11px] font-mono text-neutral-500">
                     Printed on Bingo Cards
                   </span>
