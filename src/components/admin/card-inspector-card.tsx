@@ -747,12 +747,17 @@ export function CardInspectorCard({
 
       {/* Card Search Form */}
       <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-2">
+        <label htmlFor="card-inspector-serial" className="sr-only">
+          Inspect Card Serial
+        </label>
         <input
+          id="card-inspector-serial"
+          name="cardSerial"
           type="text"
           value={serialQuery}
           onChange={(e) => setSerialQuery(e.target.value.toUpperCase())}
           autoCapitalize="characters"
-          placeholder="Enter Card Serial (e.g. B27-B01-0001)"
+          placeholder="Serial (e.g. B27-B01-0001)"
           aria-label="Inspect Card Serial"
           className="flex-1 px-3 py-2 text-base font-mono uppercase border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
         />

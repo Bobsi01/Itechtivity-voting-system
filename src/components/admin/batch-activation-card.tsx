@@ -165,12 +165,17 @@ export function BatchActivationCard({
 
       {/* Single Clean Search Input */}
       <div className="relative">
+        <label htmlFor="batch-directory-search" className="sr-only">
+          Filter batches or card serials
+        </label>
         <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
+          id="batch-directory-search"
+          name="batchSearch"
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search batch #, card serial, or owner..."
+          placeholder="Search batch #, serial, or owner..."
           aria-label="Filter batches or card serials"
           className="w-full pl-9 pr-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 font-mono min-h-[44px]"
         />

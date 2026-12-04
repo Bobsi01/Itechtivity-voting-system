@@ -297,10 +297,15 @@ export function BoothManagementCard() {
       {/* Search and Pagination Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1">
+          <label htmlFor="booth-registry-search" className="sr-only">
+            Search booth registry
+          </label>
           <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
+            id="booth-registry-search"
+            name="boothSearch"
             aria-label="Search booth registry"
-            placeholder="Search booth code, project title, or category..."
+            placeholder="Search booth code or title..."
             value={search}
             onChange={(event) => { setSearch(event.target.value); setPageIndex(0); }}
             className="w-full min-h-11 border border-neutral-300 rounded pl-9 pr-3 text-base font-mono placeholder:text-neutral-500 focus:outline-none focus:border-neutral-900 text-neutral-900"
@@ -385,7 +390,7 @@ export function BoothManagementCard() {
                   </div>
 
                   <span className="font-mono font-bold text-xs text-neutral-900 border border-neutral-300 px-2 py-1 rounded flex-shrink-0 select-text">
-                    {booth.voteCount} votes
+                    {booth.voteCount} {booth.voteCount === 1 ? "vote" : "votes"}
                   </span>
                 </div>
 
@@ -555,6 +560,7 @@ export function BoothManagementCard() {
                   </label>
                   <input
                     id="booth-code-input"
+                    name="code"
                     type="text"
                     placeholder="e.g. CS-09"
                     value={code}
@@ -571,6 +577,7 @@ export function BoothManagementCard() {
                   </label>
                   <input
                     id="booth-title-input"
+                    name="projectTitle"
                     type="text"
                     placeholder="e.g. SecureMesh Distributed Edge Firewall"
                     value={projectTitle}
@@ -587,6 +594,7 @@ export function BoothManagementCard() {
                   </label>
                   <input
                     id="booth-category-input"
+                    name="capstoneCategory"
                     type="text"
                     placeholder="e.g. Cybersecurity & AI"
                     value={capstoneCategory}
@@ -597,7 +605,7 @@ export function BoothManagementCard() {
 
                 <div className="space-y-1">
                   <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-program-input">Academic Program</label>
-                  <select id="booth-program-input" value={programCode} onChange={(event) => setProgramCode(event.target.value)} className="w-full min-h-11 rounded border border-neutral-300 px-3 py-2 text-base text-neutral-900">
+                  <select id="booth-program-input" name="programCode" value={programCode} onChange={(event) => setProgramCode(event.target.value)} className="w-full min-h-11 rounded border border-neutral-300 px-3 py-2 text-base text-neutral-900">
                     <option value="">Not assigned</option>
                     {Array.from(new Set([...programOptions, ...(programCode ? [programCode] : [])])).map((program) => (
                       <option key={program} value={program}>{program}</option>
@@ -611,6 +619,7 @@ export function BoothManagementCard() {
                   </label>
                   <input
                     id="booth-table-input"
+                    name="tableNumber"
                     type="text"
                     placeholder="e.g. Booth-9"
                     value={tableNumber}
@@ -625,6 +634,7 @@ export function BoothManagementCard() {
                   </label>
                   <select
                     id="booth-mapslot-input"
+                    name="mapSlot"
                     value={mapSlot}
                     onChange={(e) => setMapSlot(e.target.value)}
                     className="w-full min-h-11 rounded border border-neutral-300 px-3 py-2 text-base text-neutral-900"
@@ -654,6 +664,7 @@ export function BoothManagementCard() {
                 </label>
                 <input
                   id="booth-team-input"
+                  name="teamMembers"
                   type="text"
                   placeholder="e.g. Santos, Reyes, Cruz"
                   value={teamMembers}
@@ -668,13 +679,14 @@ export function BoothManagementCard() {
                   Exhibitor Scanner Account
                 </h4>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1 sm:col-span-2">
                     <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-email-input">
                       Login Email
                     </label>
                     <input
                       id="booth-email-input"
+                      name="exhibitorEmail"
                       type="email"
                       inputMode="email"
                       autoCapitalize="none"
@@ -691,6 +703,7 @@ export function BoothManagementCard() {
                     </label>
                     <input
                       id="booth-lead-input"
+                      name="exhibitorName"
                       type="text"
                       placeholder="e.g. CS-09 Booth Lead"
                       value={exhibitorName}
@@ -705,6 +718,7 @@ export function BoothManagementCard() {
                     </label>
                     <input
                       id="booth-pwd-input"
+                      name="exhibitorPassword"
                       type="password"
                       placeholder="Default: itech2027"
                       value={exhibitorPassword}

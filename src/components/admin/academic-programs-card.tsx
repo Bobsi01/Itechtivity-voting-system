@@ -166,7 +166,9 @@ export function AcademicProgramsCard() {
               <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="academic-programs-card-field-1">
                 Abbreviation / Code *
               </label>
-              <input id="academic-programs-card-field-1"
+              <input
+                id="academic-programs-card-field-1"
+                name="programCode"
                 type="text"
                 value={newCode}
                 onChange={(e) => setNewCode(e.target.value.toUpperCase())}
@@ -180,7 +182,9 @@ export function AcademicProgramsCard() {
               <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="academic-programs-card-field-2">
                 Full Program Degree Name *
               </label>
-              <input id="academic-programs-card-field-2"
+              <input
+                id="academic-programs-card-field-2"
+                name="programName"
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
@@ -191,17 +195,17 @@ export function AcademicProgramsCard() {
             </div>
           </div>
 
-          <div className="flex justify-between items-center pt-1">
-            <div className="text-xs text-neutral-600 font-mono">
+          <div className="flex justify-between items-center gap-2 pt-1">
+            <div className="text-xs text-neutral-600 font-mono min-w-0">
               Preview: <strong className="font-bold text-neutral-900">{newCode ? `${newCode} - ${newName || "Full Degree Name"}` : "BSCS - BS in Computer Science"}</strong>
             </div>
 
             <button
               type="submit"
               disabled={isSubmitting || !newCode.trim() || !newName.trim()}
-              className="px-4 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded font-semibold text-xs transition-colors disabled:opacity-50 min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none"
+              className="px-4 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded font-semibold text-xs transition-colors disabled:opacity-50 min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>{isSubmitting ? "Adding..." : "Add Program"}</span>
             </button>
           </div>
@@ -221,7 +225,7 @@ export function AcademicProgramsCard() {
               No academic programs configured.
             </div>
           ) : (
-            <div className="divide-y divide-neutral-200 max-h-80 overflow-y-auto">
+            <div className="divide-y divide-neutral-200">
             {programs.map((prog) => (
               <div
                 key={prog.id}

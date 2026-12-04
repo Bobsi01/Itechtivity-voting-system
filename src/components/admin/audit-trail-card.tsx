@@ -368,10 +368,11 @@ export function AuditTrailCard() {
           <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             id="audit-search-input"
+            name="auditSearch"
             type="text"
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search by attendee, serial, booth, actor, or keyword..."
+            placeholder="Search serial, booth, or actor..."
             className="w-full pl-9 pr-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
           />
         </div>
@@ -383,6 +384,7 @@ export function AuditTrailCard() {
           </label>
           <select
             id="audit-resource-filter"
+            name="auditResourceFilter"
             value={resourceFilter}
             onChange={(e) => handleResourceFilterChange(e.target.value)}
             className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] bg-white"
@@ -407,6 +409,7 @@ export function AuditTrailCard() {
           </label>
           <select
             id="audit-role-filter"
+            name="auditRoleFilter"
             value={roleFilter}
             onChange={(e) => handleRoleFilterChange(e.target.value)}
             className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] bg-white"
@@ -435,14 +438,14 @@ export function AuditTrailCard() {
           </div>
 
           {/* Compact List Container */}
-          <div className="border border-neutral-300 rounded-lg overflow-hidden bg-white flex flex-col h-[560px]">
+          <div className="border border-neutral-300 rounded-lg overflow-hidden bg-white flex flex-col">
             {logs.length === 0 ? (
               <div className="p-8 text-center text-xs font-mono text-neutral-600 space-y-1 my-auto">
                 <p className="font-semibold text-neutral-800">No audit log records found</p>
                 <p>Try modifying your search query or selecting &quot;All Event Categories&quot;.</p>
               </div>
             ) : (
-              <div className="flex-1 overflow-y-auto divide-y divide-neutral-200">
+              <div className="divide-y divide-neutral-200">
                 {logs.map((log) => {
                   const isSelected = selectedLog?.id === log.id;
                   return (
@@ -458,9 +461,9 @@ export function AuditTrailCard() {
                       }`}
                     >
                       {/* Row 1: Action + Category + Timestamp */}
-                      <div className="flex items-center justify-between gap-2 w-full text-xs">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-neutral-900 truncate">
+                      <div className="flex items-start justify-between gap-2 w-full text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="font-mono text-xs font-bold text-neutral-900 break-words">
                             {log.action}
                           </span>
                           <span className="font-mono text-[10px] border border-neutral-300 px-1 py-0.5 rounded text-neutral-600 flex-shrink-0">
@@ -526,7 +529,7 @@ export function AuditTrailCard() {
           }`}
         >
           {selectedLog ? (
-            <div className="border border-neutral-300 rounded-lg p-4 sm:p-5 bg-white flex flex-col justify-between h-[560px] overflow-hidden">
+            <div className="border border-neutral-300 rounded-lg p-4 sm:p-5 bg-white flex flex-col justify-between">
               {/* Header */}
               <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3 flex-shrink-0">
                 <div className="min-w-0 space-y-1">
@@ -575,8 +578,8 @@ export function AuditTrailCard() {
                 </div>
               </div>
 
-              {/* Scrollable Inspector Body */}
-              <div className="flex-1 overflow-y-auto py-3 space-y-3.5 pr-1">
+              {/* Inspector Body */}
+              <div className="py-3 space-y-3.5">
                 {/* Event Narrative Summary */}
                 <div className="space-y-1">
                   <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono block">
@@ -638,14 +641,14 @@ export function AuditTrailCard() {
                       Copy JSON
                     </button>
                   </div>
-                  <pre className="font-mono text-xs border border-neutral-300 p-3 rounded bg-white overflow-x-auto max-h-48 select-text">
+                  <pre className="font-mono text-xs border border-neutral-300 p-3 rounded bg-white overflow-x-auto select-text">
                     {JSON.stringify(selectedLog.details, null, 2)}
                   </pre>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="border border-neutral-300 border-dashed rounded-lg p-6 bg-white flex flex-col items-center justify-center text-center h-[560px] space-y-3">
+            <div className="border border-neutral-300 border-dashed rounded-lg p-6 bg-white flex flex-col items-center justify-center text-center min-h-[320px] space-y-3">
               <FileText className="w-10 h-10 text-neutral-400 stroke-1" />
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-neutral-800">

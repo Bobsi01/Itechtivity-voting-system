@@ -522,6 +522,8 @@ export function LiveLeaderboard() {
 
                 {isEditingAwards && !stats.config.isAwardsLocked ? (
                   <input
+                    id={`award-slot-title-${award.slotNumber}`}
+                    name={`awardSlotTitle${award.slotNumber}`}
                     type="text"
                     value={awardDrafts[award.slotNumber] ?? award.title}
                     onChange={(e) =>
@@ -534,7 +536,7 @@ export function LiveLeaderboard() {
                     className="w-full px-3 py-2 text-base font-medium border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 min-h-[44px]"
                   />
                 ) : (
-                  <p className="text-xs font-bold text-neutral-900 truncate select-text">
+                  <p className="text-xs font-bold text-neutral-900 break-words select-text">
                     {award.title}
                   </p>
                 )}
@@ -557,7 +559,7 @@ export function LiveLeaderboard() {
                 type="button"
                 onClick={handleSaveAwardTitles}
                 disabled={isUpdatingConfig}
-                className="flex items-center gap-1.5 px-4 py-2  text-neutral-900  rounded text-xs font-semibold transition-colors min-h-[44px]"
+                className="flex items-center gap-1.5 px-4 py-2 bg-neutral-900 text-white border border-neutral-900 hover:bg-neutral-800 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none disabled:opacity-50"
               >
                 <Check className="w-4 h-4" />
                 <span>Save Slot Titles</span>
@@ -654,8 +656,13 @@ export function LiveLeaderboard() {
 
         <div className="p-3 space-y-2">
           <div className="relative">
+            <label htmlFor="leaderboard-booth-search" className="sr-only">
+              Search standings
+            </label>
             <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="leaderboard-booth-search"
+              name="boothSearch"
               aria-label="Search standings"
               value={boothSearch}
               onChange={(event) => { setBoothSearch(event.target.value); setStandingsPage(0); }}
@@ -688,7 +695,7 @@ export function LiveLeaderboard() {
           </div>
           {filteredStandings.length === 0 && <p role="status" className="text-xs text-neutral-500 font-mono py-2">No matching booths.</p>}
         </div>
-        <div className="divide-y divide-neutral-200 overflow-x-auto max-h-96 overflow-y-auto">
+        <div className="divide-y divide-neutral-200">
           {filteredStandings.slice(page * 10, (page + 1) * 10).map((booth) => (
             <div
               key={booth.boothId}
@@ -709,7 +716,7 @@ export function LiveLeaderboard() {
                     <div className="flex flex-wrap items-center gap-1 pt-1.5 text-[11px] font-mono text-neutral-700">
                       {Object.entries(booth.awardCounts).map(([awardTitle, count]) => (
                         <span key={awardTitle} className="border border-neutral-200 px-1.5 py-0.5 rounded select-text">
-                          {awardTitle.slice(0, 12)}: {count}
+                          {awardTitle}: {count}
                         </span>
                       ))}
                     </div>
