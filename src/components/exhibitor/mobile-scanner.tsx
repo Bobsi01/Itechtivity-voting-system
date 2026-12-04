@@ -261,10 +261,10 @@ export function MobileScanner() {
           <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <span className="text-xs font-mono uppercase tracking-wider text-neutral-500 block">
+            <span className="text-xs font-mono uppercase tracking-wider text-neutral-700 block">
               Booth Scanner Session
             </span>
-            <h2 className="text-base font-bold text-neutral-900 truncate">
+            <h2 className="text-base font-bold text-neutral-900 line-clamp-2 break-words">
               {boothData ? `${boothData.code}: ${boothData.projectTitle}` : "Loading booth..."}
             </h2>
             <p className="text-xs text-neutral-600 font-mono mt-0.5 select-text">
@@ -278,15 +278,15 @@ export function MobileScanner() {
             className="flex-shrink-0 p-2.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
             aria-label="Refresh tally"
           >
-            <RefreshCw className="w-4 h-4 text-neutral-800" />
+            <RefreshCw className="w-4 h-4" />
           </button>
         </div>
 
         {adminBoothOptions.length > 0 && (
           <div className="pt-2 border-t border-neutral-200 space-y-1">
-            <label className="text-xs font-mono uppercase tracking-wider text-neutral-600 block">
+            <p className="text-xs font-mono uppercase tracking-wider text-neutral-600 block">
               Admin Override: Active Target Booth
-            </label>
+            </p>
             <SimpleSelect
               value={selectedAdminBoothId}
               onChange={(newBoothId) => {
@@ -318,7 +318,7 @@ export function MobileScanner() {
         onClick={() => setShowManualInput(!showManualInput)}
         className="min-h-11 w-full border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors touch-manipulation select-none"
       >
-        <Keyboard className="w-4 h-4 text-neutral-700" />
+        <Keyboard className="w-4 h-4" />
         <span>{showManualInput ? "Hide Manual Entry" : "Manual Stub Entry"}</span>
       </button>
 
@@ -334,15 +334,17 @@ export function MobileScanner() {
           className="border border-neutral-300 p-4 rounded-lg bg-white space-y-3"
         >
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-neutral-800 uppercase tracking-wider">
+            <label htmlFor="manual-stub-input" className="text-xs font-semibold text-neutral-800 uppercase tracking-wider">
               Stub Serial + PIN or QR Token
             </label>
             <p className="text-xs text-neutral-600">
-              Enter the Stub Serial and 8-character PIN printed on the stub (`Serial.PIN`) or paste the encoded QR token
+              Enter the Stub Serial and 8-character PIN printed on the stub (Serial.PIN) or paste the encoded QR token
             </p>
             <input
+              id="manual-stub-input"
+              name="manualStubToken"
               type="text"
-              aria-label="QR code text"
+              aria-label="Stub Serial + PIN or QR Token"
               value={manualInputText}
               onChange={(e) => setManualInputText(e.target.value)}
               disabled={!isVotingOpen}
@@ -402,12 +404,12 @@ export function MobileScanner() {
       {/* Column 2: Scoped Booth Live Tally & Scan History */}
       <div className="space-y-4">
         <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
-          <div className="flex items-center justify-between border-b border-neutral-300 pb-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-300 pb-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setActiveTallyTab("tally")}
-                className={`text-xs uppercase tracking-wider px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 ${
+                className={`text-xs uppercase tracking-wider px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap ${
                   activeTallyTab === "tally"
                     ? "border border-neutral-900 text-neutral-900"
                     : "border border-neutral-300 text-neutral-600 hover:border-neutral-700"
@@ -419,7 +421,7 @@ export function MobileScanner() {
               <button
                 type="button"
                 onClick={() => setActiveTallyTab("history")}
-                className={`text-xs uppercase tracking-wider px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 ${
+                className={`text-xs uppercase tracking-wider px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap ${
                   activeTallyTab === "history"
                     ? "border border-neutral-900 text-neutral-900"
                     : "border border-neutral-300 text-neutral-600 hover:border-neutral-700"
@@ -433,8 +435,8 @@ export function MobileScanner() {
               </button>
             </div>
 
-            <span className="font-mono text-sm font-bold text-neutral-900 select-text">
-              {boothData?.totalVotes ?? 0} Votes
+            <span className="font-mono text-sm font-bold text-neutral-900 select-text whitespace-nowrap">
+              {boothData?.totalVotes ?? 0} {(boothData?.totalVotes ?? 0) === 1 ? "Vote" : "Votes"}
             </span>
           </div>
 
@@ -478,7 +480,7 @@ export function MobileScanner() {
                         <div className="min-w-0 pr-2">
                           <span className="font-medium text-neutral-800 truncate block">{scan.awardTitle}</span>
                           {scan.stubSerial && (
-                            <span className="font-mono text-[11px] text-neutral-500 select-text">#{scan.stubSerial}</span>
+                            <span className="font-mono text-[11px] text-neutral-700 select-text">#{scan.stubSerial}</span>
                           )}
                         </div>
                         <span className="font-mono text-xs text-neutral-600 flex-shrink-0">
@@ -494,9 +496,12 @@ export function MobileScanner() {
             /* Full Scan History Tab with Search Filter */
             <div className="space-y-3">
               <div className="relative">
-                <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-neutral-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  id="scan-history-search"
+                  name="scanSearchQuery"
                   type="text"
+                  aria-label="Search stub serial or award"
                   value={scanSearchQuery}
                   onChange={(e) => setScanSearchQuery(e.target.value)}
                   placeholder="Search stub serial or award..."
@@ -534,7 +539,7 @@ export function MobileScanner() {
                             Stub: {scan.stubSerial || "Verified QR"}
                           </span>
                         </div>
-                        <div className="text-right flex-shrink-0 font-mono text-[11px] text-neutral-500">
+                        <div className="text-right flex-shrink-0 font-mono text-[11px] text-neutral-700">
                           <div>{new Date(scan.scannedAt).toLocaleDateString([], { month: "short", day: "numeric" })}</div>
                           <div>{new Date(scan.scannedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</div>
                         </div>

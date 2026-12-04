@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { UserCheck, QrCode, Plus, Trash2, CheckCircle2, ArrowRight, History, RefreshCw, Camera, ImageUp, X, Eye, FileText, Layers, Search, AlertTriangle } from "lucide-react";
+import { UserCheck, QrCode, Plus, Trash2, CheckCircle2, ArrowRight, History, RefreshCw, Camera, ImageUp, X, Eye, FileText, Layers, Search, AlertTriangle, ChevronDown } from "lucide-react";
 import { QrScanner } from "@/components/ui/qr-scanner";
 import { decodeQrImage } from "@/lib/scanner/decode-image";
 import { toast } from "sonner";
@@ -87,6 +87,13 @@ export function RegistrationCounter() {
 
   // History Search Query State
   const [historySearchQuery, setHistorySearchQuery] = useState<string>("");
+  const historySearchQueryRef = useRef<string>("");
+  const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+
+    historySearchQueryRef.current = historySearchQuery;
+  }, [historySearchQuery]);
 
   // Camera Scanner State for Registration Master QR
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
@@ -112,7 +119,7 @@ export function RegistrationCounter() {
 
     setIsLoadingHistory(true);
     try {
-      const q = typeof searchQuery === "string" ? searchQuery : historySearchQuery;
+      const q = typeof searchQuery === "string" ? searchQuery : historySearchQueryRef.current;
       const url = q ? `/api/registration/bind?q=${encodeURIComponent(q)}` : "/api/registration/bind";
       const res = await fetch(url);
       const data = await res.json();
@@ -140,12 +147,16 @@ export function RegistrationCounter() {
     } finally {
       setIsLoadingHistory(false);
     }
-  }, [historySearchQuery]);
-
-  const loadRecentTransactions = fetchRecentHistory;
+  }, []);
 
   useEffect(() => {
+
+    if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
+      setIsHistoryOpen(true);
+    }
+
     async function loadPrograms() {
+
       setIsLoadingPrograms(true);
       try {
         const res = await fetch("/api/programs");
@@ -159,11 +170,9 @@ export function RegistrationCounter() {
         setIsLoadingPrograms(false);
       }
     }
-    loadPrograms();
-    fetchRecentHistory();
-  }, [fetchRecentHistory]);
 
-  useEffect(() => {
+    void loadPrograms();
+    void fetchRecentHistory("");
 
     const poller = createResilientPoller(() => fetchRecentHistory(), {
       initialIntervalMs: 10000,
@@ -178,7 +187,7 @@ export function RegistrationCounter() {
 
       setVenueCardsBound((prev) => prev + payload.quantity);
       toast.info(`Registration Sync: ${payload.quantity} card(s) bound by ${payload.processedByRole}`);
-      fetchRecentHistory();
+      void fetchRecentHistory();
       poller.reset();
     });
 
@@ -458,11 +467,14 @@ export function RegistrationCounter() {
         </div>
       )}
 
-      <a href="#registration-card-entry" className="min-h-11 inline-flex items-center text-sm font-semibold underline touch-manipulation">
+      <a href="#registration-card-entry" className="min-h-11 inline-flex items-center text-sm font-semibold underline touch-manipulation lg:hidden">
         Go to card scanner and serial entry
       </a>
-      <details className="border border-neutral-300 rounded-lg p-3">
-        <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold underline">Shift summary and card price</summary>
+      <details className="group border border-neutral-300 rounded-lg p-3">
+        <summary className="min-h-11 flex items-center justify-between gap-2 cursor-pointer text-sm font-semibold underline list-none [&::-webkit-details-marker]:hidden">
+          <span>Shift summary and card price</span>
+          <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
       {/* Cashier Shift Ledger & Pricing Bar */}
       <div className="border border-neutral-300 p-3.5 rounded-lg bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono">
         <div className="flex flex-wrap items-center gap-4">
@@ -500,10 +512,10 @@ export function RegistrationCounter() {
 
         {/* Buyer Type Tabs */}
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+          <p id="attendee-category-label" className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
             Attendee Category
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          </p>
+          <div role="group" aria-labelledby="attendee-category-label" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               { type: "CSD_STUDENT", label: "CSD Student" },
               { type: "NON_CSD_STUDENT", label: "Non-CSD Student" },
@@ -530,11 +542,12 @@ export function RegistrationCounter() {
 
         {/* Form Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-          <div className="space-y-1">
+          <div className="space-y-1 sm:col-span-2">
             <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="registration-counter-field-1">
               Full Name *
             </label>
             <input id="registration-counter-field-1"
+              name="buyerName"
               type="text"
               aria-label="Full name"
               disabled={!isRegistrationOpen || isSubmitting}
@@ -551,9 +564,9 @@ export function RegistrationCounter() {
             <>
               {/* Customized Searchable Program Picker Dropdown */}
               <div className={`space-y-1 sm:col-span-2 ${!isRegistrationOpen || isSubmitting ? "pointer-events-none opacity-50" : ""}`}>
-                <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                <p className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
                   Program / Degree (Searchable)
-                </label>
+                </p>
                 <SearchableProgramPicker
                   value={program}
                   onChange={setProgram}
@@ -564,9 +577,9 @@ export function RegistrationCounter() {
 
               {/* Year Level Dropdown (1 to 5, without search bar) */}
               <div className={`space-y-1 ${!isRegistrationOpen || isSubmitting ? "pointer-events-none opacity-50" : ""}`}>
-                <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                <p className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
                   Year Level
-                </label>
+                </p>
                 <SimpleSelect
                   value={yearLevel}
                   onChange={setYearLevel}
@@ -578,9 +591,9 @@ export function RegistrationCounter() {
 
               {/* Section Dropdown (A to E, without search bar) */}
               <div className={`space-y-1 ${!isRegistrationOpen || isSubmitting ? "pointer-events-none opacity-50" : ""}`}>
-                <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                <p className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
                   Section
-                </label>
+                </p>
                 <SimpleSelect
                   value={section}
                   onChange={setSection}
@@ -594,13 +607,21 @@ export function RegistrationCounter() {
             </>
           )}
 
-          <details className="sm:col-span-2">
-            <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold underline">Optional contact and student details</summary>
+          <details className="group sm:col-span-2">
+            <summary className="min-h-11 flex items-center justify-between gap-2 cursor-pointer text-sm font-semibold underline list-none [&::-webkit-details-marker]:hidden">
+              <span>
+                {buyerType === "CSD_STUDENT" || buyerType === "NON_CSD_STUDENT"
+                  ? "Optional contact and student details"
+                  : "Optional contact details"}
+              </span>
+              <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+            </summary>
           <div className="space-y-1">
             <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="registration-counter-field-2">
               Contact / Mobile / Email (Optional)
             </label>
             <input id="registration-counter-field-2"
+              name="contactInfo"
               type="text"
               aria-label="Contact or email"
               disabled={!isRegistrationOpen || isSubmitting}
@@ -616,6 +637,7 @@ export function RegistrationCounter() {
                   Student Number (Optional)
                 </label>
                 <input id="registration-counter-field-3"
+                  name="studentNumber"
                   type="text"
                   aria-label="Student number"
                   disabled={!isRegistrationOpen || isSubmitting}
@@ -635,12 +657,13 @@ export function RegistrationCounter() {
                 Affiliation / Organization
               </label>
               <input id="registration-counter-field-4"
+                name="affiliation"
                 type="text"
                 aria-label="Affiliation or organization"
                 disabled={!isRegistrationOpen || isSubmitting}
                 value={affiliation}
                 onChange={(e) => setAffiliation(e.target.value)}
-                placeholder="e.g. Industry Partner / High School Guest / Family"
+                placeholder="e.g. Industry Partner or Guest"
                 className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
               />
             </div>
@@ -707,6 +730,8 @@ export function RegistrationCounter() {
 
         <div id="registration-file-helper" className="hidden" />
         <input
+          id="registration-qr-file-input"
+          name="qrImageFile"
           ref={regFileInputRef}
           type="file"
           accept="image/*"
@@ -716,11 +741,23 @@ export function RegistrationCounter() {
         />
 
         {cameraError && <p role="alert" className="text-sm text-neutral-900">{cameraError}</p>}
-        {isCameraOpen && <QrScanner autoStart imageInput={false} onDecode={(text) => { normalizeAndQueueSerial(text); }} />}
+        {isCameraOpen && (
+          <QrScanner
+            autoStart
+            imageInput={false}
+            onClose={() => setIsCameraOpen(false)}
+            onDecode={(text) => { normalizeAndQueueSerial(text); }}
+          />
+        )}
 
         {/* Serial Input Field */}
         <div className="flex flex-wrap sm:flex-nowrap gap-2">
+          <label htmlFor="registration-card-serial-input" className="sr-only">
+            Card serial
+          </label>
           <input
+            id="registration-card-serial-input"
+            name="cardSerial"
             type="text"
             aria-label="Card serial"
             disabled={!isRegistrationOpen || isSubmitting}
@@ -761,8 +798,10 @@ export function RegistrationCounter() {
             <span className="font-bold text-neutral-900 font-mono uppercase">Queue Sequential Card Range</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-neutral-600 font-mono mb-1">Start Serial</label>
+                <label htmlFor="range-start-serial" className="block text-neutral-600 font-mono mb-1">Start Serial</label>
                 <input
+                  id="range-start-serial"
+                  name="rangeStart"
                   type="text"
                   disabled={!isRegistrationOpen || isSubmitting}
                   value={rangeStart}
@@ -772,8 +811,10 @@ export function RegistrationCounter() {
                 />
               </div>
               <div>
-                <label className="block text-neutral-600 font-mono mb-1">End Serial</label>
+                <label htmlFor="range-end-serial" className="block text-neutral-600 font-mono mb-1">End Serial</label>
                 <input
+                  id="range-end-serial"
+                  name="rangeEnd"
                   type="text"
                   disabled={!isRegistrationOpen || isSubmitting}
                   value={rangeEnd}
@@ -829,15 +870,16 @@ export function RegistrationCounter() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="block text-neutral-600 font-mono mb-1">Payment Method</label>
-                <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="sm:col-span-2">
+                <p id="payment-method-label" className="block text-neutral-600 font-mono mb-1">Payment Method</p>
+                <div role="group" aria-labelledby="payment-method-label" className="grid grid-cols-3 gap-2">
                   {(["CASH", "GCASH", "COMPLIMENTARY"] as const).map((method) => (
                     <button
                       key={method}
                       type="button"
                       disabled={!isRegistrationOpen || isSubmitting}
+                      aria-pressed={paymentMethod === method}
                       onClick={() => setPaymentMethod(method)}
                       className={`py-2 px-2 border rounded font-mono text-[11px] min-h-[44px] flex items-center justify-center disabled:opacity-50 ${
                         paymentMethod === method
@@ -852,8 +894,8 @@ export function RegistrationCounter() {
               </div>
 
               <div>
-                <label className="block text-neutral-600 font-mono mb-1">Total Amount Due</label>
-                <div className="font-mono font-bold text-sm text-neutral-900 border border-neutral-300 px-3 py-2 rounded min-h-[44px] flex items-center">
+                <p id="total-amount-due-label" className="block text-neutral-600 font-mono mb-1">Total Amount Due</p>
+                <div aria-labelledby="total-amount-due-label" className="font-mono font-bold text-sm text-neutral-900 border border-neutral-300 px-3 py-2 rounded min-h-[44px] flex items-center">
                   ₱{paymentMethod === "COMPLIMENTARY" ? "0 (Free)" : (cardSerials.length * CARD_PRICE).toLocaleString()}
                 </div>
               </div>
@@ -862,11 +904,12 @@ export function RegistrationCounter() {
                 <label htmlFor="cash-tendered-input" className="block text-neutral-600 font-mono mb-1">Cash Tendered</label>
                 <input
                   id="cash-tendered-input"
-                  type="number"
-                  min="0"
+                  name="cashTendered"
+                  type="text"
+                  inputMode="decimal"
                   disabled={!isRegistrationOpen || isSubmitting}
                   value={cashTendered}
-                  onChange={(e) => setCashTendered(e.target.value)}
+                  onChange={(e) => setCashTendered(e.target.value.replace(/[^0-9.]/g, ""))}
                   placeholder="e.g. 500"
                   className="w-full px-3 py-2 font-mono text-base border border-neutral-300 rounded min-h-[44px] focus:outline-none focus:border-neutral-900 disabled:opacity-50"
                 />
@@ -923,8 +966,15 @@ export function RegistrationCounter() {
         </div>
       )}
 
-      <details className="border border-neutral-300 rounded-lg p-3">
-        <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold underline">Recent registrations</summary>
+      <details
+        open={isHistoryOpen}
+        onToggle={(e) => setIsHistoryOpen(e.currentTarget.open)}
+        className="group border border-neutral-300 rounded-lg p-3"
+      >
+        <summary className="min-h-11 flex items-center justify-between gap-2 cursor-pointer text-sm font-semibold underline list-none [&::-webkit-details-marker]:hidden">
+          <span>Recent registrations</span>
+          <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
       {/* Recent Desk Registration Activity Logs (Standardized Program Year Section Format) */}
       <div className="border border-neutral-300 rounded-lg p-4 bg-white space-y-3">
         <div className="flex items-center justify-between border-b border-neutral-200 pb-2.5">
@@ -949,6 +999,7 @@ export function RegistrationCounter() {
         <div className="flex gap-2">
           <input
             id="registration-activity-search"
+            name="historySearchQuery"
             type="text"
             aria-label="Search registration transactions"
             value={historySearchQuery}
@@ -959,7 +1010,7 @@ export function RegistrationCounter() {
                 fetchRecentHistory(historySearchQuery);
               }
             }}
-            placeholder="Search by buyer name, student #, or card serial..."
+            placeholder="Search name, ID, or serial..."
             className="min-w-0 flex-1 px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
           />
           <button

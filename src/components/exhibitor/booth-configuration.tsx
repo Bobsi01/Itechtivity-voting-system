@@ -222,19 +222,19 @@ export function BoothConfiguration() {
         aria-labelledby="readonly-params-heading"
         className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4"
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3">
+          <div className="flex items-center gap-2 min-w-0">
             <Lock className="w-4 h-4 text-neutral-700 flex-shrink-0" />
             <h2 id="readonly-params-heading" className="text-xs font-bold uppercase tracking-wider text-neutral-900">
               Assigned Parameters (Admin-Governed)
             </h2>
           </div>
-          <span className="text-[10px] font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-600">
+          <span className="text-[10px] font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-600 whitespace-nowrap shrink-0">
             Read-Only
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {/* Booth Code */}
           <div className="border border-neutral-200 p-2.5 rounded space-y-1">
             <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
@@ -279,11 +279,11 @@ export function BoothConfiguration() {
           </div>
 
           {/* Capstone Category */}
-          <div className="border border-neutral-200 p-2.5 rounded space-y-1 col-span-2 sm:col-span-1">
+          <div className="border border-neutral-200 p-2.5 rounded space-y-1 sm:col-span-2 lg:col-span-1">
             <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
               Award Category
             </span>
-            <span className="font-mono text-xs font-semibold text-neutral-800 block truncate">
+            <span className="font-mono text-xs font-semibold text-neutral-800 block break-words">
               {booth.capstoneCategory}
             </span>
           </div>
@@ -464,7 +464,7 @@ export function BoothConfiguration() {
                 type="text"
                 value={logoUrl}
                 onChange={(e) => setLogoUrl(e.target.value)}
-                placeholder="https://... or data:image/png;base64,..."
+                placeholder="https://example.com/logo.png"
                 className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
               {logoUrl.trim() && (
@@ -493,7 +493,7 @@ export function BoothConfiguration() {
                 type="text"
                 value={coverUrl}
                 onChange={(e) => setCoverUrl(e.target.value)}
-                placeholder="https://... or data:image/jpeg;base64,..."
+                placeholder="https://example.com/banner.jpg"
                 className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
               {coverUrl.trim() && (
@@ -533,8 +533,8 @@ export function BoothConfiguration() {
         aria-labelledby="coexhibitor-heading"
         className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4"
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3">
+          <div className="flex items-center gap-2 min-w-0">
             <Users className="w-4 h-4 text-neutral-700 flex-shrink-0" />
             <div>
               <h2 id="coexhibitor-heading" className="text-xs font-bold uppercase tracking-wider text-neutral-900">
@@ -545,7 +545,7 @@ export function BoothConfiguration() {
               </p>
             </div>
           </div>
-          <span className="font-mono text-xs font-bold border border-neutral-300 px-2 py-0.5 rounded text-neutral-800">
+          <span className="font-mono text-xs font-bold border border-neutral-300 px-2 py-0.5 rounded text-neutral-800 whitespace-nowrap shrink-0">
             {members.length} {members.length === 1 ? "Member" : "Members"}
           </span>
         </div>

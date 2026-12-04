@@ -9,9 +9,10 @@ interface QrScannerProps {
   onDecode: (text: string) => void | Promise<void>;
   autoStart?: boolean;
   imageInput?: boolean;
+  onClose?: () => void;
 }
 
-export function QrScanner({ onDecode, autoStart = false, imageInput = true }: QrScannerProps) {
+export function QrScanner({ onDecode, autoStart = false, imageInput = true, onClose }: QrScannerProps) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -142,7 +143,16 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true }: Qr
       )}
       <button
         type="button"
-        onClick={status === 'inactive' ? () => void start() : stop}
+        onClick={() => {
+          if (status === 'inactive') {
+            void start();
+          } else if (status === 'starting') {
+            stop();
+            onClose?.();
+          } else {
+            stop();
+          }
+        }}
         className="w-full min-h-11 border border-neutral-900 hover:border-neutral-700 rounded px-3 py-2 font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
       >
         {status === 'starting' ? (
