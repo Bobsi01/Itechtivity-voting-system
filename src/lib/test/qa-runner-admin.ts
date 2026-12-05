@@ -2,7 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import prisma from "@/lib/db/prisma";
+import { ID, Query } from "node-appwrite";
+import {
+  type AcademicProgramRow,
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from "@/lib/db/tablesdb";
 import { runFullStandardsAudit } from "@/lib/test/standards-checker";
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
@@ -10,37 +20,54 @@ const SCREENSHOT_DIR = path.join(process.cwd(), "storage", "qa-screenshots");
 const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
 async function findTargetCard() {
-  let card = await prisma.bingoCard.findFirst({
-    where: { status: "ACTIVATED" },
-    include: { stubs: true },
-    orderBy: { createdAt: "desc" },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
+  let cardList = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal("status", CardStatus.ACTIVATED), Query.orderDesc("$createdAt"), Query.limit(1)],
   });
 
-  if (!card) {
-    card = await prisma.bingoCard.findFirst({
-      include: { stubs: true },
-      orderBy: { createdAt: "desc" },
+  if (cardList.rows.length === 0) {
+    cardList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.orderDesc("$createdAt"), Query.limit(1)],
     });
   }
 
+  let card = cardList.rows[0];
   if (!card) {
     const cardSerial = `B27-B999-ADM1`;
-    card = await prisma.bingoCard.create({
+    card = await tablesDB.createRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: ID.unique(),
       data: {
         cardSerial,
         masterQrHash: `hash-${cardSerial}-${Date.now()}`,
-        status: "ACTIVATED",
-        stubs: {
-          create: Array.from({ length: 6 }, (_, i) => ({
-            stubSerial: `${cardSerial}-S${i + 1}`,
-            slotNumber: i + 1,
-            signatureHash: `sig-${cardSerial}-S${i + 1}`,
-            status: i === 0 ? "REDEEMED" : "ACTIVATED",
-          })),
-        },
+        transactionId: null,
+        pdfBatchId: null,
+        activatedAt: null,
+        status: CardStatus.ACTIVATED,
       },
-      include: { stubs: true },
     });
+    for (let i = 0; i < 6; i += 1) {
+      await tablesDB.createRow({
+        databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        rowId: ID.unique(),
+        data: {
+          bingoCardId: card.$id,
+          cardSerial,
+          stubSerial: `${cardSerial}-S${i + 1}`,
+          slotNumber: i + 1,
+          signatureHash: `sig-${cardSerial}-S${i + 1}`,
+          status: i === 0 ? StubStatus.REDEEMED : StubStatus.ACTIVATED,
+        },
+      });
+    }
   }
 
   return card;
@@ -189,7 +216,20 @@ async function main() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "desktop_1080p_12_admin_program_created.png") });
 
     // Clean up created program
-    await prisma.academicProgram.delete({ where: { code: tempProgramCode } }).catch(() => {});
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const progRows = await tablesDB.listRows<AcademicProgramRow>({
+      databaseId,
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      queries: [Query.equal("code", tempProgramCode), Query.limit(1)],
+    });
+    if (progRows.rows[0]) {
+      await tablesDB.deleteRow({
+        databaseId,
+        tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+        rowId: progRows.rows[0].$id,
+      }).catch(() => {});
+    }
 
     // 6. Mobile 390x844 Admin Dashboard
     console.log("[Agent 5] Inspecting Mobile 390x844 Admin Dashboard");
@@ -218,7 +258,6 @@ async function main() {
     console.log("===============================================================================");
   } finally {
     await browser.close();
-    await prisma.$disconnect();
     try {
       fs.rmSync(profileDir, { recursive: true, force: true });
     } catch {

@@ -1,4 +1,11 @@
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  CORE_TABLES,
+  Role,
+  type UserRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from '@/lib/db/tablesdb';
 import puppeteer from 'puppeteer-core';
 import { signSession } from '@/lib/auth/session';
 
@@ -9,14 +16,23 @@ async function main() {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
 
-  const adminUser = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+  const tablesDB = getTablesDB();
+  const adminResult = await tablesDB.listRows<UserRow>({
+    databaseId: getCoreDatabaseId(),
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.ADMIN), Query.limit(1)],
+  });
+  const adminUser = adminResult.rows[0];
+  if (!adminUser) {
+    throw new Error('No ADMIN user found in TablesDB');
+  }
   const token = signSession({
-    userId: adminUser.id,
+    userId: adminUser.$id,
     email: adminUser.email,
     fullName: adminUser.fullName,
     role: adminUser.role,
     boothId: adminUser.boothId,
-    accountVersion: adminUser.updatedAt.toISOString(),
+    accountVersion: adminUser.$updatedAt,
   });
 
   await page.setCookie({

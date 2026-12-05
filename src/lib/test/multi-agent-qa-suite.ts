@@ -1,7 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import puppeteer, { type Browser, type EvaluateFunc, type HTTPResponse, type Page } from "puppeteer-core";
-import prisma from "@/lib/db/prisma";
+import { Query } from "node-appwrite";
+import {
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  type PdfBatchRow,
+  type RegistrationTransactionRow,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+} from "@/lib/db/tablesdb";
 import { encodeStubPayload, getVerifiedHmacSecret } from "@/lib/crypto/stub-tokens";
 import { runFullStandardsAudit } from "@/lib/test/standards-checker";
 
@@ -251,76 +263,107 @@ async function cleanupSuiteTestData(
   existingMaxBatchNumber: number
 ): Promise<void> {
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const suiteStartIso = suiteStartTime.toISOString();
+
   // Phase 1: Remove temporary programs and any QA test booths
-  await prisma.academicProgram.deleteMany({
-    where: { code: { startsWith: "CYBER" } },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+    queries: [Query.startsWith("code", "CYBER")],
   });
 
-  await prisma.booth.deleteMany({
-    where: { code: { in: ["CS-99", "QA-99"] } },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal("code", ["CS-99", "QA-99"])],
   });
 
   // Phase 2: Locate batches created during this QA execution
-  const createdBatches = await prisma.pdfBatch.findMany({
-    where: {
-      batchNumber: { gt: existingMaxBatchNumber },
-      createdAt: { gte: suiteStartTime },
-    },
-    select: { id: true, fileName: true },
-  });
+  const createdBatches = await listAllRows<PdfBatchRow>(
+    CORE_TABLES.PDF_BATCHES,
+    [Query.greaterThan("batchNumber", existingMaxBatchNumber), Query.greaterThanEqual("$createdAt", suiteStartIso)],
+    databaseId
+  );
 
-  const batchIds = createdBatches.map((batch) => batch.id);
+  const batchIds = createdBatches.map((batch) => batch.$id);
   const createdCards = batchIds.length > 0
-    ? await prisma.bingoCard.findMany({
-        where: { pdfBatchId: { in: batchIds } },
-        select: { id: true, transactionId: true },
-      })
+    ? await listAllRows<BingoCardRow>(
+        CORE_TABLES.BINGO_CARDS,
+        [Query.equal("pdfBatchId", batchIds)],
+        databaseId
+      )
     : [];
-  const cardIds = createdCards.map((card) => card.id);
+  const cardIds = createdCards.map((card) => card.$id);
   const transactionIds = Array.from(
     new Set(createdCards.map((card) => card.transactionId).filter((id): id is string => Boolean(id)))
   );
 
   // Phase 3: Purge dependent Vote, Stub, Card, Transaction, and Batch rows in FK-safe order
-  if (cardIds.length > 0) {
-    const createdStubs = await prisma.ticketStub.findMany({
-      where: { bingoCardId: { in: cardIds } },
-      select: { id: true },
-    });
-    const stubIds = createdStubs.map((stub) => stub.id);
+  for (const cardId of cardIds) {
+    const createdStubs = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal("bingoCardId", cardId)],
+      databaseId
+    );
+    const stubIds = createdStubs.map((stub) => stub.$id);
 
     if (stubIds.length > 0) {
-      await prisma.vote.deleteMany({ where: { ticketStubId: { in: stubIds } } });
-      await prisma.ticketStub.deleteMany({ where: { id: { in: stubIds } } });
+      await tablesDB.deleteRows({
+        databaseId,
+        tableId: CORE_TABLES.VOTES,
+        queries: [Query.equal("ticketStubId", stubIds)],
+      });
+      await tablesDB.deleteRows({
+        databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        queries: [Query.equal("$id", stubIds)],
+      });
     }
+  }
 
-    await prisma.bingoCard.deleteMany({ where: { id: { in: cardIds } } });
+  if (cardIds.length > 0) {
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal("pdfBatchId", batchIds)],
+    });
   }
 
   if (transactionIds.length > 0) {
-    await prisma.registrationTransaction.deleteMany({
-      where: { id: { in: transactionIds } },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+      queries: [Query.equal("$id", transactionIds)],
     });
   }
 
-  await prisma.registrationTransaction.deleteMany({
-    where: {
-      buyerName: "Maria Santos QA",
-      createdAt: { gte: suiteStartTime },
-    },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+    queries: [Query.equal("buyerName", "Maria Santos QA"), Query.greaterThanEqual("$createdAt", suiteStartIso)],
   });
 
   if (batchIds.length > 0) {
-    await prisma.pdfBatch.deleteMany({ where: { id: { in: batchIds } } });
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      queries: [Query.equal("$id", batchIds)],
+    });
   }
 
   // Phase 4: Purge suite-scoped IdempotencyLog, AuditLog, and local cached PDF files
-  await prisma.idempotencyLog.deleteMany({
-    where: { createdAt: { gte: suiteStartTime } },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+    queries: [Query.greaterThanEqual("$createdAt", suiteStartIso)],
   });
 
-  await prisma.auditLog.deleteMany({
-    where: { createdAt: { gte: suiteStartTime } },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.AUDIT_LOGS,
+    queries: [Query.greaterThanEqual("$createdAt", suiteStartIso)],
   });
 
   for (const batch of createdBatches) {
@@ -365,10 +408,14 @@ export async function runMultiAgentQaSuite(): Promise<void> {
 
   const hmacSecret = getVerifiedHmacSecret();
   const suiteStartTime = new Date();
-  const latestExistingBatch = await prisma.pdfBatch.findFirst({
-    orderBy: { batchNumber: "desc" },
-    select: { batchNumber: true },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const latestExistingBatchList = await tablesDB.listRows<PdfBatchRow>({
+    databaseId,
+    tableId: CORE_TABLES.PDF_BATCHES,
+    queries: [Query.orderDesc("batchNumber"), Query.limit(1)],
   });
+  const latestExistingBatch = latestExistingBatchList.rows[0] || null;
   const existingMaxBatchNumber = latestExistingBatch?.batchNumber ?? 0;
 
   console.log("\nLaunching Chrome automation engine...");
@@ -493,7 +540,12 @@ export async function runMultiAgentQaSuite(): Promise<void> {
 
     // Generate 4-card batch on Desktop 1080p
     await setViewportProfile(page, "1080p-desktop");
-    const initialBatchCount = await prisma.pdfBatch.count();
+    const initialBatchList = await tablesDB.listRows<PdfBatchRow>({
+      databaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      queries: [Query.limit(1)],
+    });
+    const initialBatchCount = initialBatchList.total;
     const expectedBatchLabel = `Batch #${existingMaxBatchNumber + 1}`;
     await clickButtonByText(page, "4 Cards");
     await clickButtonByText(page, "Generate Batch PDF");
@@ -505,7 +557,12 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       20000,
       expectedBatchLabel
     );
-    const updatedBatchCount = await prisma.pdfBatch.count();
+    const updatedBatchList = await tablesDB.listRows<PdfBatchRow>({
+      databaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      queries: [Query.limit(1)],
+    });
+    const updatedBatchCount = updatedBatchList.total;
     assert(batchCreated && updatedBatchCount > initialBatchCount, "Batch PDF generated and listed in File Explorer");
 
     // Open PDF Preview Modal directly in Chrome (localhost excluded in local download manager settings)
@@ -529,11 +586,12 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     console.log("  AGENT 3: Registration Counter & Card Binding Specialist");
     console.log("-------------------------------------------------------------------------------");
 
-    const freshCard = await prisma.bingoCard.findFirst({
-      where: { status: "GENERATED" },
-      include: { stubs: true },
-      orderBy: { createdAt: "desc" },
+    const freshCardList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal("status", CardStatus.GENERATED), Query.orderDesc("$createdAt"), Query.limit(1)],
     });
+    const freshCard = freshCardList.rows[0] || null;
     assert(freshCard !== null, "Found freshly generated unactivated Bingo Card in database");
     const targetCardSerial = freshCard!.cardSerial;
 
@@ -593,12 +651,19 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "desktop_1080p_08_registration_receipt.png") });
     await recordAudit("Agent 3 (Registration)", "Registration Receipt", "1080p-desktop");
 
-    const verifiedCard = await prisma.bingoCard.findUnique({
-      where: { id: freshCard!.id },
-      include: { stubs: true },
+    const verifiedCardRow = await tablesDB.getRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: freshCard!.$id,
     });
-    assert(verifiedCard?.status === "ACTIVATED", "Database confirms BingoCard status transitioned to ACTIVATED");
-    assert(verifiedCard?.stubs[0]?.status === "ACTIVATED", "Database confirms TicketStubs transitioned to ACTIVATED");
+    const verifiedStubs = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal("bingoCardId", freshCard!.$id)],
+      databaseId
+    );
+    const verifiedCard = { ...verifiedCardRow, stubs: verifiedStubs };
+    assert(verifiedCard?.status === CardStatus.ACTIVATED, "Database confirms BingoCard status transitioned to ACTIVATED");
+    assert(verifiedCard?.stubs[0]?.status === StubStatus.ACTIVATED, "Database confirms TicketStubs transitioned to ACTIVATED");
 
     await setViewportProfile(page, "390-mobile");
     await navigateSafely(page, `${BASE_URL}/registration`);
@@ -674,8 +739,12 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     assert(voteAccepted, "Authentic HMAC stub accepted; vote registered for Booth CS-01");
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile_390_09_vote_accepted.png") });
 
-    const redeemedStub = await prisma.ticketStub.findUnique({ where: { id: stubSlot1.id } });
-    assert(redeemedStub?.status === "REDEEMED", "Database confirms TicketStub status transitioned to REDEEMED");
+    const redeemedStub = await tablesDB.getRow<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      rowId: stubSlot1.$id,
+    });
+    assert(redeemedStub?.status === StubStatus.REDEEMED, "Database confirms TicketStub status transitioned to REDEEMED");
 
     console.log("  Waiting for scanner debounce cooldown before anti-double-spend test (2.4s)...");
     await pauseExecution(2400);
@@ -710,7 +779,12 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       () => document.body.innerText.toUpperCase().includes("ALREADY REDEEMED"),
       10000
     );
-    const stubVoteCount = await prisma.vote.count({ where: { ticketStubId: stubSlot1.id } });
+    const stubVoteList = await tablesDB.listRows({
+      databaseId,
+      tableId: CORE_TABLES.VOTES,
+      queries: [Query.equal("ticketStubId", stubSlot1.$id), Query.limit(1)],
+    });
+    const stubVoteCount = stubVoteList.total;
     assert(freshDuplicateRejected && stubVoteCount === 1, "Database single-redemption guard prevents duplicate Vote rows");
 
     // 4.4 Desktop 1080p: Exhibitor View
@@ -894,7 +968,6 @@ export async function runMultiAgentQaSuite(): Promise<void> {
   } finally {
     await browser.close();
     await cleanupSuiteTestData(suiteStartTime, existingMaxBatchNumber);
-    await prisma.$disconnect();
   }
 }
 

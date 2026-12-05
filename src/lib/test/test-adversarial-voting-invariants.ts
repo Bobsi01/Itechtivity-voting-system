@@ -1,7 +1,25 @@
 import 'dotenv/config';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
-import prisma from '@/lib/db/prisma';
+import { ID, Query } from 'node-appwrite';
+import {
+  type AwardRow,
+  BatchStatus,
+  type BingoCardRow,
+  type BoothRow,
+  CORE_TABLES,
+  CardStatus,
+  type IdempotencyLogRow,
+  type PdfBatchRow,
+  Role,
+  StubStatus,
+  type TicketStubRow,
+  type UserRow,
+  type VoteRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+} from '@/lib/db/tablesdb';
 import { signSession } from '@/lib/auth/session';
 import {
   encodeStubPayload,
@@ -9,7 +27,6 @@ import {
   generateStubVerificationCode,
   getVerifiedHmacSecret,
 } from '@/lib/crypto/stub-tokens';
-import { CardStatus, StubStatus, type Role } from '@prisma/client';
 import { POST as postVote } from '@/app/api/vote/route';
 import { POST as postBatchCards } from '@/app/api/admin/cards/batch/route';
 import { rateLimiter } from '@/lib/security/rate-limiter';
@@ -57,22 +74,33 @@ async function setMockSession(user: MockUser | null): Promise<void> {
     return;
   }
 
-  const account = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  const tablesDB = getTablesDB();
+  const account = await tablesDB.getRow<UserRow>({
+    databaseId: getCoreDatabaseId(),
+    tableId: CORE_TABLES.USERS,
+    rowId: user.id,
+  });
   currentSessionToken = signSession({
     userId: user.id,
     email: user.email,
     fullName: user.fullName,
     role: user.role,
     boothId: account.boothId,
-    accountVersion: account.updatedAt.toISOString(),
+    accountVersion: account.$updatedAt,
   });
 }
 
 async function ensureDbConnected(retries = 3): Promise<void> {
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
   for (let i = 0; i < retries; i++) {
     try {
-      await prisma.$queryRaw`SELECT 1`;
+      await tablesDB.listRows({
+        databaseId,
+        tableId: CORE_TABLES.EVENT_CONFIG,
+        queries: [Query.limit(1)],
+      });
       return;
     } catch (err) {
       if (i === retries - 1) throw err;
@@ -87,30 +115,47 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
 
   await ensureDbConnected();
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
   const secretKey = getVerifiedHmacSecret();
   const runId = Math.floor(1000 + Math.random() * 8990).toString();
   const testStartTime = new Date();
+  const testStartIso = testStartTime.toISOString();
 
   // 1. Identify test actors: Admin and Exhibitor
-  const adminRecord = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
+  const adminList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.ADMIN), Query.limit(1)],
+  });
+  const adminRecord = adminList.rows[0] || null;
   assert(adminRecord, 'Prerequisite failed: Admin user must exist in database');
   const adminUser: MockUser = {
-    id: adminRecord.id,
+    id: adminRecord.$id,
     email: adminRecord.email,
     fullName: adminRecord.fullName,
     role: adminRecord.role,
     boothId: adminRecord.boothId,
   };
 
-  const boothRecord = await prisma.booth.findFirst({ where: { code: 'CS-01' } });
-  assert(boothRecord, 'Prerequisite failed: Booth CS-01 must exist in database');
-
-  const exhibitorRecord = await prisma.user.findFirst({
-    where: { boothId: boothRecord.id, role: 'EXHIBITOR' },
+  const boothList = await tablesDB.listRows<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal('code', 'CS-01'), Query.limit(1)],
   });
+  const rawBoothRecord = boothList.rows[0] || null;
+  assert(rawBoothRecord, 'Prerequisite failed: Booth CS-01 must exist in database');
+  const boothRecord = { ...rawBoothRecord, id: rawBoothRecord.$id };
+
+  const exhibitorList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('boothId', boothRecord.id), Query.equal('role', Role.EXHIBITOR), Query.limit(1)],
+  });
+  const exhibitorRecord = exhibitorList.rows[0] || null;
   const exhibitorUser: MockUser = exhibitorRecord
     ? {
-        id: exhibitorRecord.id,
+        id: exhibitorRecord.$id,
         email: exhibitorRecord.email,
         fullName: exhibitorRecord.fullName,
         role: exhibitorRecord.role,
@@ -124,78 +169,63 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
         boothId: boothRecord.id,
       };
 
-  const awards = await prisma.award.findMany({
-    where: { isActive: true },
-    orderBy: { slotNumber: 'asc' },
-    take: 6,
+  const awardsList = await tablesDB.listRows<AwardRow>({
+    databaseId,
+    tableId: CORE_TABLES.AWARDS,
+    queries: [Query.equal('isActive', true), Query.orderAsc('slotNumber'), Query.limit(6)],
   });
+  const awards = awardsList.rows.map((a) => ({ ...a, id: a.$id }));
   assert(awards.length === 6, 'Prerequisite failed: Exactly 6 active awards must be configured');
 
   // 2. Create isolated test PDF batch with multiple cards for invariant testing
-  const testBatch = await prisma.pdfBatch.create({
+  const rawBatch = await tablesDB.createRow({
+    databaseId,
+    tableId: CORE_TABLES.PDF_BATCHES,
+    rowId: ID.unique(),
     data: {
       batchNumber: 9900 + (Number(runId) % 90),
       fileName: `test-adv-invariants-${runId}.pdf`,
       totalCards: 5,
       totalSheets: 2,
-      status: 'COMPLETED',
+      status: BatchStatus.COMPLETED,
     },
   });
+  const testBatch = { ...rawBatch, id: rawBatch.$id };
+
+  const createTestCard = async (cardSerial: string, status: CardStatus) => {
+    const row = await tablesDB.createRow({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: ID.unique(),
+      data: {
+        cardSerial,
+        masterQrHash: `MASTER:${cardSerial}`,
+        pdfBatchId: testBatch.id,
+        status,
+      },
+    });
+    return { ...row, id: row.$id };
+  };
 
   // Card A: Unsold card (GENERATED status, stubs INACTIVE)
   const cardUnsoldSerial = `B27-U01-${runId}`;
-  const cardUnsold = await prisma.bingoCard.create({
-    data: {
-      cardSerial: cardUnsoldSerial,
-      masterQrHash: `MASTER:${cardUnsoldSerial}`,
-      pdfBatchId: testBatch.id,
-      status: CardStatus.GENERATED,
-    },
-  });
+  const cardUnsold = await createTestCard(cardUnsoldSerial, CardStatus.GENERATED);
 
   // Card B: Voided card with stubs INACTIVE (status = VOID)
   const cardVoidSerial = `B27-V01-${runId}`;
-  const cardVoid = await prisma.bingoCard.create({
-    data: {
-      cardSerial: cardVoidSerial,
-      masterQrHash: `MASTER:${cardVoidSerial}`,
-      pdfBatchId: testBatch.id,
-      status: CardStatus.VOID,
-    },
-  });
+  const cardVoid = await createTestCard(cardVoidSerial, CardStatus.VOID);
 
   // Card C: Voided card where stubs were ACTIVATED (defense-in-depth: VOID card with ACTIVATED stubs)
   const cardVoidActSerial = `B27-V02-${runId}`;
-  const cardVoidAct = await prisma.bingoCard.create({
-    data: {
-      cardSerial: cardVoidActSerial,
-      masterQrHash: `MASTER:${cardVoidActSerial}`,
-      pdfBatchId: testBatch.id,
-      status: CardStatus.VOID,
-    },
-  });
+  const cardVoidAct = await createTestCard(cardVoidActSerial, CardStatus.VOID);
 
   // Card D: Activated card for concurrency race tests (status = ACTIVATED, stubs ACTIVATED)
   const cardActSerial = `B27-A01-${runId}`;
-  const cardAct = await prisma.bingoCard.create({
-    data: {
-      cardSerial: cardActSerial,
-      masterQrHash: `MASTER:${cardActSerial}`,
-      pdfBatchId: testBatch.id,
-      status: CardStatus.ACTIVATED,
-    },
-  });
+  const cardAct = await createTestCard(cardActSerial, CardStatus.ACTIVATED);
 
   // Card E: Activated card for replay concurrency race test (status = ACTIVATED, stubs ACTIVATED)
   const cardReplaySerial = `B27-R01-${runId}`;
-  const cardReplay = await prisma.bingoCard.create({
-    data: {
-      cardSerial: cardReplaySerial,
-      masterQrHash: `MASTER:${cardReplaySerial}`,
-      pdfBatchId: testBatch.id,
-      status: CardStatus.ACTIVATED,
-    },
-  });
+  const cardReplay = await createTestCard(cardReplaySerial, CardStatus.ACTIVATED);
 
   // Collect all stubs for batch insertion
   const stubsToInsert: Array<{
@@ -259,7 +289,14 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     });
   }
 
-  await prisma.ticketStub.createMany({ data: stubsToInsert });
+  await tablesDB.createRows({
+    databaseId,
+    tableId: CORE_TABLES.TICKET_STUBS,
+    rows: stubsToInsert.map((stub) => ({
+      $id: ID.unique(),
+      ...stub,
+    })),
+  });
 
   console.log(`[SETUP] Initialized test batch ${testBatch.id} with 5 test cards.\n`);
 
@@ -299,10 +336,19 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
       'Test 1A: Verbatim error message check'
     );
 
-    const unsoldStubDb = await prisma.ticketStub.findUnique({ where: { stubSerial: unsoldStubSerial } });
+    const unsoldStubDbList = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [Query.equal('stubSerial', unsoldStubSerial), Query.limit(1)],
+    });
+    const unsoldStubDb = unsoldStubDbList.rows[0] || null;
     assert.strictEqual(unsoldStubDb?.status, StubStatus.INACTIVE, 'Test 1A: Stub must remain INACTIVE in database');
-    const unsoldVoteDb = await prisma.vote.count({ where: { ticketStubId: unsoldStubDb?.id } });
-    assert.strictEqual(unsoldVoteDb, 0, 'Test 1A: Zero votes recorded in database');
+    const unsoldVoteDb = await tablesDB.listRows<VoteRow>({
+      databaseId,
+      tableId: CORE_TABLES.VOTES,
+      queries: [Query.equal('ticketStubId', unsoldStubDb!.$id), Query.limit(1)],
+    });
+    assert.strictEqual(unsoldVoteDb.total, 0, 'Test 1A: Zero votes recorded in database');
     console.log('[PASS] Test 1A: Unsold ticket stub strictly rejected with HTTP 400 TICKET_NOT_ACTIVATED.');
 
     // 1B. Scan stub from voided card with INACTIVE stubs (Card B Slot 1: status = VOID, stub = INACTIVE)
@@ -329,7 +375,12 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     assert.strictEqual(voteVoidBody.success, false, 'Test 1B: Response success must be false');
     assert.strictEqual(voteVoidBody.error, 'TICKET_NOT_ACTIVATED', 'Test 1B: Error code must be TICKET_NOT_ACTIVATED');
 
-    const voidStubDb = await prisma.ticketStub.findUnique({ where: { stubSerial: voidStubSerial } });
+    const voidStubDbList = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [Query.equal('stubSerial', voidStubSerial), Query.limit(1)],
+    });
+    const voidStubDb = voidStubDbList.rows[0] || null;
     assert.strictEqual(voidStubDb?.status, StubStatus.INACTIVE, 'Test 1B: Stub must remain INACTIVE in database');
     console.log('[PASS] Test 1B: Voided card stub strictly rejected with HTTP 400 TICKET_NOT_ACTIVATED.');
 
@@ -357,10 +408,19 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     assert.strictEqual(voteVoidActBody.success, false, 'Test 1C: Response success must be false');
     assert.strictEqual(voteVoidActBody.error, 'TICKET_NOT_ACTIVATED', 'Test 1C: Error code must be TICKET_NOT_ACTIVATED');
 
-    const voidActStubDb = await prisma.ticketStub.findUnique({ where: { stubSerial: voidActStubSerial } });
+    const voidActStubDbList = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [Query.equal('stubSerial', voidActStubSerial), Query.limit(1)],
+    });
+    const voidActStubDb = voidActStubDbList.rows[0] || null;
     assert.strictEqual(voidActStubDb?.status, StubStatus.ACTIVATED, 'Test 1C: Stub status must not transition to REDEEMED');
-    const voidActVoteDb = await prisma.vote.count({ where: { ticketStubId: voidActStubDb?.id } });
-    assert.strictEqual(voidActVoteDb, 0, 'Test 1C: Zero votes recorded in database');
+    const voidActVoteDb = await tablesDB.listRows<VoteRow>({
+      databaseId,
+      tableId: CORE_TABLES.VOTES,
+      queries: [Query.equal('ticketStubId', voidActStubDb!.$id), Query.limit(1)],
+    });
+    assert.strictEqual(voidActVoteDb.total, 0, 'Test 1C: Zero votes recorded in database');
     console.log('[PASS] Test 1C: Parent card VOID guard enforced atomically; rejected with HTTP 400 TICKET_NOT_ACTIVATED.\n');
 
     // 1D. Scan non-existent card / stub with syntactically valid HMAC signature
@@ -567,10 +627,19 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     console.log('[PASS] Test 2G: Tampered manual PIN entry rejected with HTTP 400 TAMPERED_OR_INVALID_QR_CODE.');
 
     // Invariant confirmation: Card D Slot 1 stub must remain completely untouched in DB
-    const stubAfterTamper = await prisma.ticketStub.findUnique({ where: { stubSerial: validSerial } });
+    const stubAfterTamperList = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [Query.equal('stubSerial', validSerial), Query.limit(1)],
+    });
+    const stubAfterTamper = stubAfterTamperList.rows[0] || null;
     assert.strictEqual(stubAfterTamper?.status, StubStatus.ACTIVATED, 'Section 2 Invariant: Stub must remain ACTIVATED');
-    const votesAfterTamper = await prisma.vote.count({ where: { ticketStubId: stubAfterTamper?.id } });
-    assert.strictEqual(votesAfterTamper, 0, 'Section 2 Invariant: Zero votes created during tampering attempts\n');
+    const votesAfterTamper = await tablesDB.listRows<VoteRow>({
+      databaseId,
+      tableId: CORE_TABLES.VOTES,
+      queries: [Query.equal('ticketStubId', stubAfterTamper!.$id), Query.limit(1)],
+    });
+    assert.strictEqual(votesAfterTamper.total, 0, 'Section 2 Invariant: Zero votes created during tampering attempts\n');
 
 
     // ===================================================================================
@@ -681,11 +750,20 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     }
 
     // Database verification for Test 4A
-    const stubAfterRace = await prisma.ticketStub.findUnique({ where: { stubSerial: raceSerial } });
+    const stubAfterRaceList = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [Query.equal('stubSerial', raceSerial), Query.limit(1)],
+    });
+    const stubAfterRace = stubAfterRaceList.rows[0] || null;
     assert.strictEqual(stubAfterRace?.status, StubStatus.REDEEMED, 'Test 4A: Stub status must be REDEEMED');
 
-    const votesInDb = await prisma.vote.findMany({ where: { ticketStubId: stubAfterRace?.id } });
-    assert.strictEqual(votesInDb.length, 1, 'Test 4A: Invariant VIOLATION! Exactly 1 vote must exist in database');
+    const votesInDb = await tablesDB.listRows<VoteRow>({
+      databaseId,
+      tableId: CORE_TABLES.VOTES,
+      queries: [Query.equal('ticketStubId', stubAfterRace!.$id), Query.limit(5)],
+    });
+    assert.strictEqual(votesInDb.total, 1, 'Test 4A: Invariant VIOLATION! Exactly 1 vote must exist in database');
 
     console.log('[PASS] Test 4A: Concurrency race strictly enforced: Exactly 1 HTTP 200 VOTE_ACCEPTED, 5 HTTP 409 TICKET_ALREADY_REDEEMED.\n');
 
@@ -741,15 +819,26 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     }
 
     // Verify database has strictly 1 vote record
-    const replayStubDb = await prisma.ticketStub.findUnique({ where: { stubSerial: replaySerial } });
-    assert.strictEqual(replayStubDb?.status, StubStatus.REDEEMED);
-    const replayVotesDb = await prisma.vote.findMany({ where: { ticketStubId: replayStubDb?.id } });
-    assert.strictEqual(replayVotesDb.length, 1, 'Test 4B: Exactly 1 vote record created in database');
-
-    const idempotencyLogsDb = await prisma.idempotencyLog.count({
-      where: { idempotencyKey: `${boothRecord.id}:${sharedIdempotencyKey}` },
+    const replayStubDbList = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [Query.equal('stubSerial', replaySerial), Query.limit(1)],
     });
-    assert.strictEqual(idempotencyLogsDb, 1, 'Test 4B: Exactly 1 IdempotencyLog row persisted');
+    const replayStubDb = replayStubDbList.rows[0] || null;
+    assert.strictEqual(replayStubDb?.status, StubStatus.REDEEMED);
+    const replayVotesDb = await tablesDB.listRows<VoteRow>({
+      databaseId,
+      tableId: CORE_TABLES.VOTES,
+      queries: [Query.equal('ticketStubId', replayStubDb!.$id), Query.limit(5)],
+    });
+    assert.strictEqual(replayVotesDb.total, 1, 'Test 4B: Exactly 1 vote record created in database');
+
+    const idempotencyLogsDb = await tablesDB.listRows<IdempotencyLogRow>({
+      databaseId,
+      tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+      queries: [Query.equal('idempotencyKey', `${boothRecord.id}:${sharedIdempotencyKey}`), Query.limit(1)],
+    });
+    assert.strictEqual(idempotencyLogsDb.total, 1, 'Test 4B: Exactly 1 IdempotencyLog row persisted');
 
     console.log('[PASS] Test 4B: Concurrent identical-key replays safely deduplicated into exactly 1 database vote.\n');
 
@@ -761,43 +850,48 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     console.log('[TEARDOWN] Cleaning up temporary test artifacts...');
 
     const testCards = [cardUnsold.id, cardVoid.id, cardVoidAct.id, cardAct.id, cardReplay.id];
-    const testStubs = await prisma.ticketStub.findMany({
-      where: { bingoCardId: { in: testCards } },
-      select: { id: true },
-    });
-    const testStubIds = testStubs.map((s) => s.id);
+    const testStubs = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal('bingoCardId', testCards)],
+      databaseId
+    );
+    const testStubIds = testStubs.map((s) => s.$id);
 
-    await prisma.vote.deleteMany({
-      where: { ticketStubId: { in: testStubIds } },
-    });
+    if (testStubIds.length > 0) {
+      await tablesDB.deleteRows({
+        databaseId,
+        tableId: CORE_TABLES.VOTES,
+        queries: [Query.equal('ticketStubId', testStubIds)],
+      });
+      await tablesDB.deleteRows({
+        databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        queries: [Query.equal('$id', testStubIds)],
+      });
+    }
 
-    await prisma.ticketStub.deleteMany({
-      where: { id: { in: testStubIds } },
-    });
-
-    await prisma.bingoCard.deleteMany({
-      where: { id: { in: testCards } },
-    });
-
-    await prisma.pdfBatch.deleteMany({
-      where: { id: testBatch.id },
-    });
-
-    await prisma.idempotencyLog.deleteMany({
-      where: {
-        OR: [
-          { idempotencyKey: { contains: runId } },
-          { idempotencyKey: { contains: `race-distinct` } },
-          { idempotencyKey: { contains: `race-shared-replay` } },
-        ],
-      },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal('$id', testCards)],
     });
 
-    await prisma.auditLog.deleteMany({
-      where: {
-        resource: 'VOTING',
-        createdAt: { gte: testStartTime },
-      },
+    await tablesDB.deleteRow({
+      databaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      rowId: testBatch.id,
+    });
+
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+      queries: [Query.greaterThanEqual('$createdAt', testStartIso)],
+    });
+
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.AUDIT_LOGS,
+      queries: [Query.equal('resource', 'VOTING'), Query.greaterThanEqual('$createdAt', testStartIso)],
     });
 
     console.log('[TEARDOWN] Cleanup completed.\n');
@@ -805,12 +899,10 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
 }
 
 runAdversarialVotingInvariantsVerification()
-  .then(async () => {
-    await prisma.$disconnect();
+  .then(() => {
     process.exit(0);
   })
-  .catch(async (error: unknown) => {
+  .catch((error: unknown) => {
     console.error('Adversarial verification failed:', error);
-    await prisma.$disconnect();
     process.exit(1);
   });

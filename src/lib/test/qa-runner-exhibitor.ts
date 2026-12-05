@@ -2,7 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import prisma from "@/lib/db/prisma";
+import { ID, Query } from "node-appwrite";
+import {
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from "@/lib/db/tablesdb";
 import { encodeStubPayload, getVerifiedHmacSecret } from "@/lib/crypto/stub-tokens";
 import { runFullStandardsAudit } from "@/lib/test/standards-checker";
 
@@ -11,39 +20,62 @@ const SCREENSHOT_DIR = path.join(process.cwd(), "storage", "qa-screenshots");
 const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
 async function ensureActivatedStub() {
-  let stub = await prisma.ticketStub.findFirst({
-    where: { status: "ACTIVATED", slotNumber: 1 },
-    include: { bingoCard: true },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const stubList = await tablesDB.listRows<TicketStubRow>({
+    databaseId,
+    tableId: CORE_TABLES.TICKET_STUBS,
+    queries: [Query.equal("status", StubStatus.ACTIVATED), Query.equal("slotNumber", 1), Query.limit(1)],
   });
+  let stub = stubList.rows[0] || null;
+  let bingoCard: BingoCardRow | null = null;
 
-  if (!stub) {
+  if (stub) {
+    bingoCard = await tablesDB.getRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: stub.bingoCardId,
+    });
+  } else {
     console.log("[Agent 4] No ACTIVATED slot 1 stub found; creating activated test card...");
     const batchNum = Math.floor(Math.random() * 900) + 100;
     const cardSerial = `B27-B${batchNum}-EX01`;
-    const card = await prisma.bingoCard.create({
+    bingoCard = await tablesDB.createRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: ID.unique(),
       data: {
         cardSerial,
         masterQrHash: `MASTER:${cardSerial}`,
-        status: "ACTIVATED",
-        stubs: {
-          create: Array.from({ length: 6 }, (_, i) => ({
-            stubSerial: `${cardSerial}-S${i + 1}`,
-            slotNumber: i + 1,
-            signatureHash: `MOCK_SIG_${cardSerial}_S${i + 1}`,
-            status: "ACTIVATED",
-          })),
-        },
+        transactionId: null,
+        pdfBatchId: null,
+        activatedAt: null,
+        status: CardStatus.ACTIVATED,
       },
-      include: { stubs: true },
     });
-    const foundStub = card.stubs.find((s) => s.slotNumber === 1);
-    if (!foundStub) {
+    for (let i = 0; i < 6; i += 1) {
+      const created = await tablesDB.createRow<TicketStubRow>({
+        databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        rowId: ID.unique(),
+        data: {
+          bingoCardId: bingoCard.$id,
+          cardSerial,
+          awardId: null,
+          stubSerial: `${cardSerial}-S${i + 1}`,
+          slotNumber: i + 1,
+          signatureHash: `MOCK_SIG_${cardSerial}_S${i + 1}`,
+          status: StubStatus.ACTIVATED,
+        },
+      });
+      if (i === 0) stub = created;
+    }
+    if (!stub) {
       throw new Error("Failed to initialize test stub for slot 1");
     }
-    stub = { ...foundStub, bingoCard: card };
   }
 
-  return stub!;
+  return { ...stub, bingoCard: bingoCard! };
 }
 
 async function main() {
@@ -194,8 +226,14 @@ async function main() {
     console.log("[Agent 4] Authentic HMAC stub accepted; vote registered for Booth CS-01");
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile_390_09_vote_accepted.png") });
 
-    const redeemedStub = await prisma.ticketStub.findUnique({ where: { id: activatedStub.id } });
-    if (redeemedStub?.status !== "REDEEMED") {
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const redeemedStub = await tablesDB.getRow<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      rowId: activatedStub.$id,
+    });
+    if (redeemedStub?.status !== StubStatus.REDEEMED) {
       throw new Error("Database transaction failed: TicketStub not transitioned to REDEEMED");
     }
     console.log("[Agent 4] Database confirms TicketStub status transitioned to REDEEMED");
@@ -241,7 +279,6 @@ async function main() {
     console.log("===============================================================================");
   } finally {
     await browser.close();
-    await prisma.$disconnect();
     try {
       fs.rmSync(profileDir, { recursive: true, force: true });
     } catch (cleanupErr) {

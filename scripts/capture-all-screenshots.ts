@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer, { type Page } from 'puppeteer-core';
-import prisma from '@/lib/db/prisma';
+import {
+  CORE_TABLES,
+  type UserRow,
+  listAllRows,
+} from '@/lib/db/tablesdb';
 import { signSession } from '@/lib/auth/session';
 
 const BASE_URL = 'http://localhost:3000';
@@ -150,17 +154,17 @@ async function captureAllScreenshots() {
   });
 
   // Pre-generate tokens for authenticated personas
-  const users = await prisma.user.findMany();
+  const users = await listAllRows<UserRow>(CORE_TABLES.USERS);
   const sessionTokenMap = new Map<string, string>();
 
   for (const user of users) {
     const token = signSession({
-      userId: user.id,
+      userId: user.$id,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
       boothId: user.boothId,
-      accountVersion: user.updatedAt.toISOString(),
+      accountVersion: user.$updatedAt,
     });
     sessionTokenMap.set(user.email, token);
   }
@@ -250,7 +254,4 @@ captureAllScreenshots()
   .catch((err) => {
     console.error('Screenshot capture error:', err);
     process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
   });

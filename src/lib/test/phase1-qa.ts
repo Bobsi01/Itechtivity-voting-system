@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import prisma from '../db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  type BoothRow,
+  CORE_TABLES,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from '../db/tablesdb';
 import { getVerifiedHmacSecret, generateStubSignature } from '../crypto/stub-tokens';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -8,33 +16,40 @@ import path from 'node:path';
 async function runPhase1Verification() {
   console.log('--- Phase 1 QA Verification Suite ---');
 
-  // Test 1: Verify Procfile release command exists
-  console.log('1. Checking Procfile release command...');
-  const procfileContent = fs.readFileSync(path.join(process.cwd(), 'Procfile'), 'utf8');
-  assert.ok(procfileContent.includes('release: npx prisma migrate deploy'), 'Procfile must contain release migration deploy step');
-  console.log('   [PASS] Procfile release step configured');
+  // Test 1: Verify Appwrite config exists
+  console.log('1. Checking Appwrite configuration...');
+  const appwriteConfigContent = fs.readFileSync(path.join(process.cwd(), 'appwrite.config.json'), 'utf8');
+  assert.ok(appwriteConfigContent.includes('itech2027-core'), 'appwrite.config.json must configure itech2027-core');
+  console.log('   [PASS] Appwrite TablesDB config verified');
 
-  // Test 2: Verify prisma migrations directory and baseline migration
-  console.log('2. Checking prisma migration baseline...');
-  const migrationDir = path.join(process.cwd(), 'prisma', 'migrations');
-  assert.ok(fs.existsSync(migrationDir), 'prisma/migrations directory must exist');
-  const migrationSubdirs = fs.readdirSync(migrationDir).filter(f => fs.statSync(path.join(migrationDir, f)).isDirectory());
-  assert.ok(migrationSubdirs.length >= 1, 'At least 1 migration must be present in prisma/migrations');
-  console.log('   [PASS] Baseline migration directory verified:', migrationSubdirs[0]);
+  // Test 2: Verify TablesDB setup script exists
+  console.log('2. Checking TablesDB setup script...');
+  const setupScriptPath = path.join(process.cwd(), 'scripts', 'setup-tablesdb.ts');
+  assert.ok(fs.existsSync(setupScriptPath), 'scripts/setup-tablesdb.ts must exist');
+  console.log('   [PASS] TablesDB setup script verified');
 
   // Test 3: Verify HMAC manual serial verification logic
   console.log('3. Checking manual stub serial HMAC verification logic...');
   const secretKey = getVerifiedHmacSecret();
 
   // Find or use an active booth
-  const booth = await prisma.booth.findFirst({ where: { code: 'CS-01' } });
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const boothList = await tablesDB.listRows<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal('code', 'CS-01'), Query.limit(1)],
+  });
+  const booth = boothList.rows[0] || null;
   assert.ok(booth, 'Booth CS-01 must exist');
 
   // Find an activated ticket stub
-  const activeStub = await prisma.ticketStub.findFirst({
-    where: { status: 'ACTIVATED' },
-    include: { bingoCard: true },
+  const stubList = await tablesDB.listRows<TicketStubRow>({
+    databaseId,
+    tableId: CORE_TABLES.TICKET_STUBS,
+    queries: [Query.equal('status', StubStatus.ACTIVATED), Query.limit(1)],
   });
+  const activeStub = stubList.rows[0] || null;
 
   if (activeStub) {
     const expectedSig = generateStubSignature(activeStub.stubSerial, activeStub.slotNumber, secretKey);
@@ -65,5 +80,4 @@ runPhase1Verification()
   .catch((err) => {
     console.error('Phase 1 QA Failed:', err);
     process.exit(1);
-  })
-  .finally(() => prisma.$disconnect());
+  });

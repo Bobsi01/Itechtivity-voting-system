@@ -1,4 +1,10 @@
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  type AuditLogRow,
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+} from '@/lib/db/tablesdb';
 import { rateLimiter } from '@/lib/security/rate-limiter';
 import { recordAuditLog } from '@/lib/audit/log';
 import { generateCalibrationPdfBuffer } from '@/lib/pdf/calibration-sheet';
@@ -60,18 +66,27 @@ async function runPhase3QA() {
     ipAddress: '127.0.0.1',
   });
 
-  const savedLog = await prisma.auditLog.findFirst({
-    where: { action: auditAction },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const savedLogs = await tablesDB.listRows<AuditLogRow>({
+    databaseId,
+    tableId: CORE_TABLES.AUDIT_LOGS,
+    queries: [Query.equal('action', auditAction), Query.limit(1)],
   });
+  const savedLog = savedLogs.rows[0] || null;
 
   assert(
     Boolean(savedLog && savedLog.resource === 'QATestResource'),
     'Audit Log Database Persistence',
-    savedLog ? `Saved audit record ID: ${savedLog.id}` : 'Failed to query saved audit record'
+    savedLog ? `Saved audit record ID: ${savedLog.$id}` : 'Failed to query saved audit record'
   );
 
   if (savedLog) {
-    await prisma.auditLog.delete({ where: { id: savedLog.id } });
+    await tablesDB.deleteRow({
+      databaseId,
+      tableId: CORE_TABLES.AUDIT_LOGS,
+      rowId: savedLog.$id,
+    });
   }
 
   // Test 3: Calibration Sheet PDF Generation
@@ -104,7 +119,4 @@ runPhase3QA()
   .catch((err) => {
     console.error('Phase 3 QA Runner Error:', err);
     process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
   });

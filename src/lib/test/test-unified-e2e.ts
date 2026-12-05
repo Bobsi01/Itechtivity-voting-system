@@ -2,8 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
-import prisma from '@/lib/db/prisma';
-import { Prisma } from '@prisma/client';
+import { ID, Query } from 'node-appwrite';
+import {
+  type AuditLogRow,
+  type BingoCardRow,
+  type BoothRow,
+  CORE_TABLES,
+  CardStatus,
+  Role,
+  type UserRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  isUniqueViolationError,
+  listAllRows,
+} from '@/lib/db/tablesdb';
 import { rateLimiter } from '@/lib/security/rate-limiter';
 import { generateStubSignature, generateStubVerificationCode } from '@/lib/crypto/stub-tokens';
 import { signSession } from '@/lib/auth/session';
@@ -153,10 +165,14 @@ async function runUnifiedAdversarialSuite() {
 
   // 1.4 Unactivated (GENERATED) card invariants & zero PII leakage
   console.log('1.4 Testing unactivated (GENERATED) card invariants & zero PII leakage...');
-  const generatedCard = await prisma.bingoCard.findFirst({
-    where: { status: 'GENERATED' },
-    include: { stubs: true },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const generatedCardList = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal('status', CardStatus.GENERATED), Query.limit(1)],
   });
+  const generatedCard = generatedCardList.rows[0] || null;
   assert.ok(generatedCard, 'Database must contain at least one GENERATED card for test.');
 
   const genReq = new Request('http://localhost:3000/api/cards/validate', {
@@ -185,13 +201,12 @@ async function runUnifiedAdversarialSuite() {
 
   // 1.5 Activated card resolution, demographics sanitization & multi-format query
   console.log('1.5 Testing activated card resolution, demographic sanitization, and multi-format queries...');
-  const activatedCard = await prisma.bingoCard.findFirst({
-    where: { status: 'ACTIVATED' },
-    include: {
-      transaction: true,
-      stubs: { include: { award: true, vote: { include: { booth: true } } } },
-    },
+  const activatedCardList = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal('status', CardStatus.ACTIVATED), Query.limit(1)],
   });
+  const activatedCard = activatedCardList.rows[0] || null;
   assert.ok(activatedCard, 'Database must contain at least one ACTIVATED card for test.');
 
   // Test 1.5.1: Direct card serial lookup
@@ -291,10 +306,12 @@ async function runUnifiedAdversarialSuite() {
   // =========================================================================
   console.log('\n--- FEATURE 2: EXHIBITOR SELF-SERVICE & MEMBER BINDING ---');
 
-  const booths = await prisma.booth.findMany({
-    take: 2,
-    orderBy: { code: 'asc' },
+  const boothList = await tablesDB.listRows<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.orderAsc('code'), Query.limit(2)],
   });
+  const booths = boothList.rows;
   assert.ok(booths.length >= 2, 'Test requires at least 2 distinct booths in database.');
   const boothA = booths[0];
   const boothB = booths[1];
@@ -328,14 +345,20 @@ async function runUnifiedAdversarialSuite() {
   assert.equal(unauthMembersPost.status, 401, 'Unauthenticated POST members must return HTTP 401.');
 
   // Test forbidden role (e.g. REGISTRATION role cannot access exhibitor routes)
-  const registrationActor = await prisma.user.findFirstOrThrow({ where: { role: 'REGISTRATION' } });
+  const regActors = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.REGISTRATION), Query.limit(1)],
+  });
+  const registrationActor = regActors.rows[0];
+  assert.ok(registrationActor, 'REGISTRATION user required');
   currentSessionToken = signSession({
-    userId: registrationActor.id,
+    userId: registrationActor.$id,
     email: registrationActor.email,
     fullName: registrationActor.fullName,
     role: registrationActor.role,
     boothId: registrationActor.boothId,
-    accountVersion: registrationActor.updatedAt.toISOString(),
+    accountVersion: registrationActor.$updatedAt,
   });
 
   const forbiddenGetRes = await getBoothGet();
@@ -344,18 +367,24 @@ async function runUnifiedAdversarialSuite() {
 
   // 2.2 Broken Object Level Authorization (BOLA) Defense & Read-Only Immutability
   console.log('2.2 Testing BOLA attack defense and read-only field immutability...');
-  const exhibitorActor = await prisma.user.findFirstOrThrow({ where: { role: 'EXHIBITOR', boothId: boothA.id } });
+  const exhibitorActors = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.EXHIBITOR), Query.equal('boothId', boothA.$id), Query.limit(1)],
+  });
+  const exhibitorActor = exhibitorActors.rows[0];
+  assert.ok(exhibitorActor, 'EXHIBITOR user for Booth A required');
   currentSessionToken = signSession({
-    userId: exhibitorActor.id,
+    userId: exhibitorActor.$id,
     email: exhibitorActor.email,
     fullName: exhibitorActor.fullName,
     role: exhibitorActor.role,
     boothId: exhibitorActor.boothId,
-    accountVersion: exhibitorActor.updatedAt.toISOString(),
+    accountVersion: exhibitorActor.$updatedAt,
   });
 
   const attackPayload = {
-    boothId: boothB.id, // Attacker attempts to target Booth B
+    boothId: boothB.$id, // Attacker attempts to target Booth B
     code: 'HIJACKED-CODE', // Read-only: admin assigned
     tableNumber: 'TABLE-HIJACKED', // Read-only: admin assigned
     mapSlot: 'BOX-40', // Read-only: admin assigned
@@ -377,11 +406,19 @@ async function runUnifiedAdversarialSuite() {
   assert.equal(patchRes.status, 200, 'Legitimate exhibitor PATCH must return HTTP 200.');
 
   // Verify Booth B was NOT modified (BOLA defense)
-  const freshBoothB = await prisma.booth.findUnique({ where: { id: boothB.id } });
+  const freshBoothB = await tablesDB.getRow<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: boothB.$id,
+  });
   assert.notEqual(freshBoothB?.projectTitle, attackPayload.projectTitle, 'BOLA FAILURE: Booth B was modified.');
 
   // Verify Booth A read-only fields were NOT modified
-  const freshBoothA = await prisma.booth.findUnique({ where: { id: boothA.id } });
+  const freshBoothA = await tablesDB.getRow<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: boothA.$id,
+  });
   assert.equal(freshBoothA?.projectTitle, 'Adversarial Title For Booth A');
   assert.equal(freshBoothA?.description, 'Updated synopsis description by Booth A exhibitor.');
   assert.equal(freshBoothA?.websiteUrl, 'https://booth-a-showcase.example.edu');
@@ -393,13 +430,17 @@ async function runUnifiedAdversarialSuite() {
 
   // 2.3 Verify EXHIBITOR_BOOTH_UPDATE audit log
   console.log('2.3 Verifying EXHIBITOR_BOOTH_UPDATE audit log...');
-  const boothUpdateLog = await prisma.auditLog.findFirst({
-    where: {
-      action: 'EXHIBITOR_BOOTH_UPDATE',
-      userId: 'test-lead-booth-a',
-    },
-    orderBy: { createdAt: 'desc' },
+  const boothUpdateLogs = await tablesDB.listRows<AuditLogRow>({
+    databaseId,
+    tableId: CORE_TABLES.AUDIT_LOGS,
+    queries: [
+      Query.equal('action', 'EXHIBITOR_BOOTH_UPDATE'),
+      Query.equal('userId', exhibitorActor.$id),
+      Query.orderDesc('$createdAt'),
+      Query.limit(1),
+    ],
   });
+  const boothUpdateLog = boothUpdateLogs.rows[0] || null;
   assert.ok(boothUpdateLog, 'Audit log for EXHIBITOR_BOOTH_UPDATE must exist.');
   console.log('    PASS: EXHIBITOR_BOOTH_UPDATE audit log verified.');
 
@@ -415,7 +456,7 @@ async function runUnifiedAdversarialSuite() {
       email: testMemberEmail,
       fullName: 'Co-Exhibitor Teammate',
       password: rawPassword,
-      boothId: boothB.id, // Attacker attempts to bind account to Booth B
+      boothId: boothB.$id, // Attacker attempts to bind account to Booth B
     }),
   });
 
@@ -424,12 +465,16 @@ async function runUnifiedAdversarialSuite() {
   const createMemberData = await createMemberRes.json();
   const createdMemberId = createMemberData.member.id as string;
 
-  const dbMember = await prisma.user.findUnique({ where: { id: createdMemberId } });
+  const dbMember = await tablesDB.getRow<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    rowId: createdMemberId,
+  });
   assert.ok(dbMember, 'Created co-exhibitor must exist in database.');
   assert.equal(dbMember.role, 'EXHIBITOR', 'Co-exhibitor must have role EXHIBITOR.');
   assert.equal(
     dbMember.boothId,
-    boothA.id,
+    boothA.$id,
     'SECURITY FAILURE: Co-exhibitor was not bound to authenticated session boothId.'
   );
 
@@ -467,20 +512,30 @@ async function runUnifiedAdversarialSuite() {
 
   // 2.7 Verify EXHIBITOR_COEXHIBITOR_CREATE audit log
   console.log('2.7 Verifying EXHIBITOR_COEXHIBITOR_CREATE audit log...');
-  const memberCreateLog = await prisma.auditLog.findFirst({
-    where: {
-      action: 'EXHIBITOR_COEXHIBITOR_CREATE',
-      userId: 'test-lead-booth-a',
-    },
-    orderBy: { createdAt: 'desc' },
+  const memberCreateLogs = await tablesDB.listRows<AuditLogRow>({
+    databaseId,
+    tableId: CORE_TABLES.AUDIT_LOGS,
+    queries: [
+      Query.equal('action', 'EXHIBITOR_COEXHIBITOR_CREATE'),
+      Query.equal('userId', exhibitorActor.$id),
+      Query.orderDesc('$createdAt'),
+      Query.limit(1),
+    ],
   });
+  const memberCreateLog = memberCreateLogs.rows[0] || null;
   assert.ok(memberCreateLog, 'Audit log for EXHIBITOR_COEXHIBITOR_CREATE must exist.');
   console.log('    PASS: EXHIBITOR_COEXHIBITOR_CREATE audit log verified.');
 
   // Teardown created member and restore Booth A
-  await prisma.user.delete({ where: { id: createdMemberId } });
-  await prisma.booth.update({
-    where: { id: boothA.id },
+  await tablesDB.deleteRow({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    rowId: createdMemberId,
+  });
+  await tablesDB.updateRow({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: boothA.$id,
     data: {
       projectTitle: boothA.projectTitle,
       description: boothA.description,
@@ -522,27 +577,44 @@ async function runUnifiedAdversarialSuite() {
   assert.equal(generatedSlots[39], 'BOX-40');
   console.log('    PASS: 40-box geometry & regex boundary assertions verified.');
 
-  // 3.2 Database level P2002 collision defense
-  console.log('3.2 Testing PostgreSQL unique constraint P2002 collision defense...');
+  // 3.2 Database level unique collision defense
+  console.log('3.2 Testing TablesDB unique constraint collision defense...');
   const testCode1 = 'TEST-UNI-M4-01';
   const testCode2 = 'TEST-UNI-M4-02';
   const testTargetSlot = 'BOX-39';
 
-  await prisma.booth.deleteMany({ where: { code: { in: [testCode1, testCode2] } } });
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal('code', [testCode1, testCode2])],
+  });
 
-  const b1 = await prisma.booth.create({
+  const b1 = await tablesDB.createRow<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: ID.unique(),
     data: {
       code: testCode1,
       projectTitle: 'Floor Map Test Project 1',
       capstoneCategory: 'SOFTWARE_DEVELOPMENT',
+      description: null,
+      websiteUrl: null,
+      coverUrl: null,
       mapSlot: testTargetSlot,
+      programCode: null,
+      teamMembers: null,
+      tableNumber: null,
+      logoUrl: null,
     },
   });
   assert.equal(b1.mapSlot, testTargetSlot);
 
-  let duplicateInsertThrewP2002 = false;
+  let duplicateInsertThrewUnique = false;
   try {
-    await prisma.booth.create({
+    await tablesDB.createRow({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: ID.unique(),
       data: {
         code: testCode2,
         projectTitle: 'Floor Map Test Project 2',
@@ -551,14 +623,17 @@ async function runUnifiedAdversarialSuite() {
       },
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      duplicateInsertThrewP2002 = true;
+    if (isUniqueViolationError(error)) {
+      duplicateInsertThrewUnique = true;
     }
   }
-  assert.equal(duplicateInsertThrewP2002, true, 'Direct duplicate insert must fail with Prisma P2002.');
+  assert.equal(duplicateInsertThrewUnique, true, 'Direct duplicate insert must fail with TablesDB unique violation.');
 
   // Create Booth 2 with null mapSlot and test duplicate update
-  const b2 = await prisma.booth.create({
+  const b2 = await tablesDB.createRow({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: ID.unique(),
     data: {
       code: testCode2,
       projectTitle: 'Floor Map Test Project 2',
@@ -567,30 +642,38 @@ async function runUnifiedAdversarialSuite() {
     },
   });
 
-  let duplicateUpdateThrewP2002 = false;
+  let duplicateUpdateThrewUnique = false;
   try {
-    await prisma.booth.update({
-      where: { id: b2.id },
+    await tablesDB.updateRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: b2.$id,
       data: { mapSlot: testTargetSlot },
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      duplicateUpdateThrewP2002 = true;
+    if (isUniqueViolationError(error)) {
+      duplicateUpdateThrewUnique = true;
     }
   }
-  assert.equal(duplicateUpdateThrewP2002, true, 'Duplicate update must fail with Prisma P2002.');
-  console.log('    PASS: PostgreSQL unique constraint strictly defends against duplicate mapSlot.');
+  assert.equal(duplicateUpdateThrewUnique, true, 'Duplicate update must fail with TablesDB unique violation.');
+  console.log('    PASS: TablesDB unique constraint strictly defends against duplicate mapSlot.');
 
   // 3.3 Admin floor box assignment API endpoint & collision response
   console.log('3.3 Testing admin booth assignment API (POST /api/admin/booths)...');
-  const adminActor = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+  const adminActors = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.ADMIN), Query.limit(1)],
+  });
+  const adminActor = adminActors.rows[0];
+  assert.ok(adminActor, 'ADMIN user required');
   currentSessionToken = signSession({
-    userId: adminActor.id,
+    userId: adminActor.$id,
     email: adminActor.email,
     fullName: adminActor.fullName,
     role: adminActor.role,
     boothId: adminActor.boothId,
-    accountVersion: adminActor.updatedAt.toISOString(),
+    accountVersion: adminActor.$updatedAt,
   });
 
   // Attempting to assign occupied slot BOX-39 to Booth 2 via admin API
@@ -624,8 +707,10 @@ async function runUnifiedAdversarialSuite() {
   assert.equal(adminSelfAssignRes.status, 200, 'Same booth retaining its slot must succeed.');
 
   // Release slot from Booth 1
-  await prisma.booth.update({
-    where: { id: b1.id },
+  await tablesDB.updateRow({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: b1.$id,
     data: { mapSlot: null },
   });
 
@@ -647,7 +732,11 @@ async function runUnifiedAdversarialSuite() {
   console.log('    PASS: Admin floor box assignment API correctly handles collision (409) and release.');
 
   // Clean up test booths
-  await prisma.booth.deleteMany({ where: { code: { in: [testCode1, testCode2] } } });
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal('code', [testCode1, testCode2])],
+  });
 
   // =========================================================================
   // FEATURE 4: CAPSTONE SHOWCASE (/projects) DATA CONTRACTS & RESILIENCE
@@ -656,26 +745,14 @@ async function runUnifiedAdversarialSuite() {
 
   // 4.1 Data contracts compliance with public showcase model
   console.log('4.1 Verifying /projects data contracts and public booth item mapping...');
-  const allBooths = await prisma.booth.findMany({
-    orderBy: { code: 'asc' },
-    select: {
-      id: true,
-      code: true,
-      projectTitle: true,
-      description: true,
-      websiteUrl: true,
-      coverUrl: true,
-      mapSlot: true,
-      capstoneCategory: true,
-      programCode: true,
-      teamMembers: true,
-      tableNumber: true,
-      logoUrl: true,
-    },
-  });
+  const allBooths = await listAllRows<BoothRow>(
+    CORE_TABLES.BOOTHS,
+    [Query.orderAsc('code')],
+    databaseId
+  );
 
   const publicBooths: PublicBoothItem[] = allBooths.map((b) => ({
-    id: b.id,
+    id: b.$id,
     code: b.code,
     projectTitle: b.projectTitle,
     description: b.description,
@@ -779,7 +856,4 @@ runUnifiedAdversarialSuite()
   .catch((err) => {
     console.error('UNIFIED SUITE FAILURE:', err);
     process.exit(1);
-  })
-  .finally(() => {
-    void prisma.$disconnect();
   });

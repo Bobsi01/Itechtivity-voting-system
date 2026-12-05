@@ -1,13 +1,37 @@
 import puppeteer from "puppeteer-core";
-import prisma from "@/lib/db/prisma";
+import { Query } from "node-appwrite";
+import {
+  type BingoCardRow,
+  CORE_TABLES,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from "@/lib/db/tablesdb";
 import { encodeStubPayload, getVerifiedHmacSecret } from "@/lib/crypto/stub-tokens";
 
 async function run() {
   const hmacSecret = getVerifiedHmacSecret();
-  const stub = await prisma.ticketStub.findFirst({
-    where: { status: "ACTIVATED", slotNumber: 1 },
-    include: { bingoCard: true },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const stubResult = await tablesDB.listRows<TicketStubRow>({
+    databaseId,
+    tableId: CORE_TABLES.TICKET_STUBS,
+    queries: [
+      Query.equal("status", StubStatus.ACTIVATED),
+      Query.equal("slotNumber", 1),
+      Query.limit(1),
+    ],
   });
+  const rawStub = stubResult.rows[0] || null;
+  const bingoCard = rawStub
+    ? await tablesDB.getRow<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        rowId: rawStub.bingoCardId,
+      })
+    : null;
+  const stub = rawStub ? { ...rawStub, bingoCard } : null;
   console.log("Target stub:", stub?.stubSerial);
 
   const browser = await puppeteer.launch({
@@ -73,7 +97,6 @@ async function run() {
   console.log("BODY AFTER CLICK:\n", bodyText.slice(0, 1000));
 
   await browser.close();
-  await prisma.$disconnect();
 }
 
 run().catch(console.error);

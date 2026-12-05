@@ -1,6 +1,13 @@
 import assert from 'node:assert';
+import { Query } from 'node-appwrite';
 import { POST } from '@/app/api/cards/validate/route';
-import prisma from '@/lib/db/prisma';
+import {
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  getCoreDatabaseId,
+  getTablesDB,
+} from '@/lib/db/tablesdb';
 import { rateLimiter } from '@/lib/security/rate-limiter';
 import { generateStubSignature, generateStubVerificationCode } from '@/lib/crypto/stub-tokens';
 
@@ -134,20 +141,22 @@ async function runValidatorTests() {
 
   // Test 4: Query Database for an existing ACTIVATED card and an existing GENERATED card
   console.log('Test 4: Real Database Resolution & Data Contracts...');
-  const activatedCard = await prisma.bingoCard.findFirst({
-    where: { status: 'ACTIVATED' },
-    include: {
-      transaction: true,
-      stubs: { include: { award: true, vote: { include: { booth: true } } } },
-    },
-  });
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
 
-  const generatedCard = await prisma.bingoCard.findFirst({
-    where: { status: 'GENERATED' },
-    include: {
-      stubs: true,
-    },
+  const activatedResult = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal('status', CardStatus.ACTIVATED), Query.limit(1)],
   });
+  const activatedCard = activatedResult.rows[0] || null;
+
+  const generatedResult = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal('status', CardStatus.GENERATED), Query.limit(1)],
+  });
+  const generatedCard = generatedResult.rows[0] || null;
 
   assert.ok(activatedCard, 'Must have at least one ACTIVATED card in DB for validation testing');
   assert.ok(generatedCard, 'Must have at least one GENERATED card in DB for validation testing');
@@ -263,7 +272,4 @@ runValidatorTests()
   .catch((err) => {
     console.error('Validator test failure:', err);
     process.exit(1);
-  })
-  .finally(() => {
-    void prisma.$disconnect();
   });

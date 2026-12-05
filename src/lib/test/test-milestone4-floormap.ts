@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import prisma from "@/lib/db/prisma";
+import { ID, Query } from "node-appwrite";
+import {
+  type BoothRow,
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+} from "@/lib/db/tablesdb";
 
 async function runMilestone4FloorMapTests() {
   console.log("=== RUNNING MILESTONE 4: 40-BOX VENUE FLOOR MAP & SHOWCASE VERIFICATION ===");
@@ -45,14 +51,22 @@ async function runMilestone4FloorMapTests() {
   const testCodeB = "M4-TEST-CS-02";
   const testSlot = "BOX-18";
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
   // Pre-cleanup
-  await prisma.booth.deleteMany({
-    where: { code: { in: [testCodeA, testCodeB] } },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal("code", [testCodeA, testCodeB])],
   });
 
   try {
     // Create booth A with testSlot
-    const boothA = await prisma.booth.create({
+    const boothA = await tablesDB.createRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: ID.unique(),
       data: {
         code: testCodeA,
         projectTitle: "M4 Project A",
@@ -61,6 +75,10 @@ async function runMilestone4FloorMapTests() {
         websiteUrl: "https://project-a.example.edu",
         coverUrl: "https://project-a.example.edu/banner.jpg",
         mapSlot: testSlot,
+        programCode: null,
+        teamMembers: null,
+        tableNumber: null,
+        logoUrl: null,
       },
     });
     assert.equal(boothA.mapSlot, testSlot);
@@ -69,44 +87,58 @@ async function runMilestone4FloorMapTests() {
     assert.equal(boothA.coverUrl, "https://project-a.example.edu/banner.jpg");
 
     // Collision check logic simulation (same as API route)
-    const existingOccupied = await prisma.booth.findFirst({
-      where: {
-        mapSlot: testSlot,
-        code: { not: testCodeB },
-      },
+    const occupiedList = await tablesDB.listRows<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      queries: [Query.equal("mapSlot", testSlot), Query.notEqual("code", testCodeB), Query.limit(1)],
     });
+    const existingOccupied = occupiedList.rows[0] || null;
     assert.ok(existingOccupied, "Collision detector must detect existing occupied slot");
     assert.equal(existingOccupied?.code, testCodeA);
 
     // Same booth re-assignment should NOT be detected as a collision
-    const sameBoothCheck = await prisma.booth.findFirst({
-      where: {
-        mapSlot: testSlot,
-        code: { not: testCodeA },
-      },
+    const sameBoothList = await tablesDB.listRows<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      queries: [Query.equal("mapSlot", testSlot), Query.notEqual("code", testCodeA), Query.limit(1)],
     });
+    const sameBoothCheck = sameBoothList.rows[0] || null;
     assert.equal(sameBoothCheck, null, "Same booth retaining its slot is not a collision");
 
     // Release slot from Booth A
-    await prisma.booth.update({
-      where: { id: boothA.id },
+    await tablesDB.updateRow({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: boothA.$id,
       data: { mapSlot: null },
     });
 
     // Now Booth B can claim testSlot
-    const boothB = await prisma.booth.create({
+    const boothB = await tablesDB.createRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: ID.unique(),
       data: {
         code: testCodeB,
         projectTitle: "M4 Project B",
         capstoneCategory: "CYBERSECURITY",
+        description: null,
+        websiteUrl: null,
+        coverUrl: null,
         mapSlot: testSlot,
+        programCode: null,
+        teamMembers: null,
+        tableNumber: null,
+        logoUrl: null,
       },
     });
     assert.equal(boothB.mapSlot, testSlot);
     console.log("   DB slot assignment and collision checks passed.");
   } finally {
-    await prisma.booth.deleteMany({
-      where: { code: { in: [testCodeA, testCodeB] } },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      queries: [Query.equal("code", [testCodeA, testCodeB])],
     });
   }
 

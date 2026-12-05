@@ -1,26 +1,37 @@
 import assert from "node:assert/strict";
-import prisma from "@/lib/db/prisma";
-import { Prisma } from "@prisma/client";
+import { ID, Query } from "node-appwrite";
+import {
+  type BoothRow,
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isUniqueViolationError,
+} from "@/lib/db/tablesdb";
 
 async function runEmpiricalMapSlotUniqueTest() {
-  console.log("=== EMPIRICAL TEST: Booth.mapSlot Unique Constraint in PostgreSQL ===");
+  console.log("=== EMPIRICAL TEST: Booth.mapSlot Unique Constraint in TablesDB ===");
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
   const testCode1 = "TEST-M1-BOOTH-01";
   const testCode2 = "TEST-M1-BOOTH-02";
   const testCode3 = "TEST-M1-BOOTH-03";
   const testSlot = "BOX-CHALLENGE-99";
 
   // Pre-cleanup in case of prior aborted run
-  await prisma.booth.deleteMany({
-    where: {
-      code: { in: [testCode1, testCode2, testCode3] },
-    },
+  await tablesDB.deleteRows({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal("code", [testCode1, testCode2, testCode3])],
   });
 
   try {
     // 1. Create Booth 1 with mapSlot
     console.log("1. Creating Booth 1 with mapSlot:", testSlot);
-    const booth1 = await prisma.booth.create({
+    const booth1 = await tablesDB.createRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: ID.unique(),
       data: {
         code: testCode1,
         projectTitle: "Empirical Test Project 1",
@@ -29,17 +40,23 @@ async function runEmpiricalMapSlotUniqueTest() {
         websiteUrl: "https://example.com/project-1",
         coverUrl: "https://example.com/cover-1.jpg",
         mapSlot: testSlot,
+        programCode: null,
+        teamMembers: null,
+        tableNumber: null,
+        logoUrl: null,
       },
     });
     assert.equal(booth1.mapSlot, testSlot);
-    console.log("   Booth 1 created successfully with ID:", booth1.id);
+    console.log("   Booth 1 created successfully with ID:", booth1.$id);
 
     // 2. Attempt to create Booth 2 with DUPLICATE mapSlot
     console.log("2. Attempting to create Booth 2 with duplicate mapSlot:", testSlot);
     let duplicateCreateFailed = false;
-    let duplicateCreateErrorCode = "";
     try {
-      await prisma.booth.create({
+      await tablesDB.createRow({
+        databaseId,
+        tableId: CORE_TABLES.BOOTHS,
+        rowId: ID.unique(),
         data: {
           code: testCode2,
           projectTitle: "Empirical Test Project 2",
@@ -48,16 +65,9 @@ async function runEmpiricalMapSlotUniqueTest() {
         },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (isUniqueViolationError(error)) {
         duplicateCreateFailed = true;
-        duplicateCreateErrorCode = error.code;
-        const target = (error.meta as { target?: string[] } | undefined)?.target;
-        console.log(`   Captured expected Prisma error: code=${error.code}, target=${JSON.stringify(target)}`);
-        assert.equal(error.code, "P2002", "Expected P2002 unique constraint violation code");
-        assert.ok(
-          Array.isArray(target) ? target.includes("mapSlot") : String(target).includes("mapSlot"),
-          "Unique constraint target must mention mapSlot"
-        );
+        console.log("   Captured expected TablesDB unique constraint violation on create");
       } else {
         throw error;
       }
@@ -66,12 +76,22 @@ async function runEmpiricalMapSlotUniqueTest() {
 
     // 3. Create Booth 2 with null mapSlot
     console.log("3. Creating Booth 2 with mapSlot = null");
-    const booth2 = await prisma.booth.create({
+    const booth2 = await tablesDB.createRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: ID.unique(),
       data: {
         code: testCode2,
         projectTitle: "Empirical Test Project 2",
         capstoneCategory: "SOFTWARE_DEVELOPMENT",
+        description: null,
+        websiteUrl: null,
+        coverUrl: null,
         mapSlot: null,
+        programCode: null,
+        teamMembers: null,
+        tableNumber: null,
+        logoUrl: null,
       },
     });
     assert.equal(booth2.mapSlot, null);
@@ -81,15 +101,16 @@ async function runEmpiricalMapSlotUniqueTest() {
     console.log("4. Attempting to update Booth 2 to existing mapSlot:", testSlot);
     let duplicateUpdateFailed = false;
     try {
-      await prisma.booth.update({
-        where: { id: booth2.id },
+      await tablesDB.updateRow<BoothRow>({
+        databaseId,
+        tableId: CORE_TABLES.BOOTHS,
+        rowId: booth2.$id,
         data: { mapSlot: testSlot },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (isUniqueViolationError(error)) {
         duplicateUpdateFailed = true;
-        assert.equal(error.code, "P2002", "Expected P2002 unique constraint violation on update");
-        console.log(`   Update correctly rejected with P2002: ${error.message}`);
+        console.log("   Update correctly rejected with TablesDB unique constraint violation");
       } else {
         throw error;
       }
@@ -98,12 +119,22 @@ async function runEmpiricalMapSlotUniqueTest() {
 
     // 5. Test Multiple NULLs allowed
     console.log("5. Testing multiple NULL mapSlot records");
-    const booth3 = await prisma.booth.create({
+    const booth3 = await tablesDB.createRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: ID.unique(),
       data: {
         code: testCode3,
         projectTitle: "Empirical Test Project 3",
         capstoneCategory: "SOFTWARE_DEVELOPMENT",
+        description: null,
+        websiteUrl: null,
+        coverUrl: null,
         mapSlot: null,
+        programCode: null,
+        teamMembers: null,
+        tableNumber: null,
+        logoUrl: null,
       },
     });
     assert.equal(booth3.mapSlot, null);
@@ -111,28 +142,31 @@ async function runEmpiricalMapSlotUniqueTest() {
 
     // 6. Release slot from Booth 1 and reassign to Booth 2
     console.log("6. Clearing mapSlot on Booth 1 and reassigning to Booth 2");
-    await prisma.booth.update({
-      where: { id: booth1.id },
+    await tablesDB.updateRow({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: booth1.$id,
       data: { mapSlot: null },
     });
-    const updatedBooth2 = await prisma.booth.update({
-      where: { id: booth2.id },
+    const updatedBooth2 = await tablesDB.updateRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: booth2.$id,
       data: { mapSlot: testSlot },
     });
     assert.equal(updatedBooth2.mapSlot, testSlot);
     console.log("   Booth 2 successfully claimed mapSlot after Booth 1 released it");
 
-    console.log("=== EMPIRICAL TEST PASSED: Booth.mapSlot unique constraint strictly enforced by PostgreSQL ===");
+    console.log("=== EMPIRICAL TEST PASSED: Booth.mapSlot unique constraint strictly enforced by TablesDB ===");
   } finally {
     // Teardown / Cleanup
     console.log("Cleaning up test booths...");
-    const deleteResult = await prisma.booth.deleteMany({
-      where: {
-        code: { in: [testCode1, testCode2, testCode3] },
-      },
+    const deleteResult = await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      queries: [Query.equal("code", [testCode1, testCode2, testCode3])],
     });
-    console.log(`Cleaned up ${deleteResult.count} test booth records.`);
-    await prisma.$disconnect();
+    console.log(`Cleaned up ${deleteResult.total} test booth records.`);
   }
 }
 

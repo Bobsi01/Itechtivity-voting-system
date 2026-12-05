@@ -1,4 +1,13 @@
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  type AuditLogRow,
+  type BoothRow,
+  CORE_TABLES,
+  Role,
+  type UserRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from '@/lib/db/tablesdb';
 import bcrypt from 'bcryptjs';
 import { signSession } from '@/lib/auth/session';
 import { PATCH as updateBoothPatch, GET as getBoothGet } from '@/app/api/exhibitor/booth/route';
@@ -20,11 +29,16 @@ async function runExhibitorM3TestSuite() {
 
   console.log('--- STARTING EXHIBITOR M3 VERIFICATION TEST SUITE ---');
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
   // Step 1: Find two distinct booths in database for testing
-  const booths = await prisma.booth.findMany({
-    take: 2,
-    orderBy: { code: 'asc' },
+  const boothList = await tablesDB.listRows<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.orderAsc('code'), Query.limit(2)],
   });
+  const booths = boothList.rows;
 
   if (booths.length < 2) {
     throw new Error('Test requires at least 2 booths in database.');
@@ -32,18 +46,26 @@ async function runExhibitorM3TestSuite() {
 
   const boothA = booths[0];
   const boothB = booths[1];
-  console.log(`Test Booth A: ${boothA.code} (${boothA.id})`);
-  console.log(`Test Booth B: ${boothB.code} (${boothB.id})`);
+  console.log(`Test Booth A: ${boothA.code} (${boothA.$id})`);
+  console.log(`Test Booth B: ${boothB.code} (${boothB.$id})`);
 
   // Sign session token for Booth A's exhibitor
-  const exhibitor = await prisma.user.findFirstOrThrow({ where: { role: 'EXHIBITOR', boothId: boothA.id } });
+  const exhibitorList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.EXHIBITOR), Query.equal('boothId', boothA.$id), Query.limit(1)],
+  });
+  const exhibitor = exhibitorList.rows[0];
+  if (!exhibitor) {
+    throw new Error(`No EXHIBITOR user found for booth ${boothA.code}`);
+  }
   currentSessionToken = signSession({
-    userId: exhibitor.id,
+    userId: exhibitor.$id,
     email: exhibitor.email,
     fullName: exhibitor.fullName,
     role: exhibitor.role,
     boothId: exhibitor.boothId,
-    accountVersion: exhibitor.updatedAt.toISOString(),
+    accountVersion: exhibitor.$updatedAt,
   });
 
   // -------------------------------------------------------------------------
@@ -52,8 +74,8 @@ async function runExhibitorM3TestSuite() {
   console.log('\n[TEST 1] GET /api/exhibitor/booth returns scoped booth');
   const getBoothRes = await getBoothGet();
   const getBoothJson = await getBoothRes.json();
-  if (!getBoothJson.success || getBoothJson.booth.id !== boothA.id) {
-    throw new Error(`TEST 1 FAILED: Expected booth ${boothA.id}, got ${JSON.stringify(getBoothJson)}`);
+  if (!getBoothJson.success || getBoothJson.booth.id !== boothA.$id) {
+    throw new Error(`TEST 1 FAILED: Expected booth ${boothA.$id}, got ${JSON.stringify(getBoothJson)}`);
   }
   console.log('PASS: GET returned correct booth matching session.boothId.');
 
@@ -62,7 +84,7 @@ async function runExhibitorM3TestSuite() {
   // -------------------------------------------------------------------------
   console.log('\n[TEST 2] PATCH /api/exhibitor/booth BOLA Defense & Read-Only Invariants');
   const attackPayload = {
-    boothId: boothB.id, // Attacker attempts to target Booth B
+    boothId: boothB.$id, // Attacker attempts to target Booth B
     code: 'ATTACK-CODE', // Attacker attempts to overwrite code
     tableNumber: 'TABLE-999', // Attacker attempts to overwrite tableNumber
     mapSlot: 'BOX-40', // Attacker attempts to overwrite mapSlot
@@ -88,13 +110,21 @@ async function runExhibitorM3TestSuite() {
   }
 
   // Verify Booth B was NOT modified
-  const reloadedBoothB = await prisma.booth.findUnique({ where: { id: boothB.id } });
+  const reloadedBoothB = await tablesDB.getRow<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: boothB.$id,
+  });
   if (reloadedBoothB?.projectTitle === attackPayload.projectTitle) {
     throw new Error('CRITICAL BOLA FAILURE: Booth B was modified by Booth A exhibitor!');
   }
 
   // Verify Booth A was modified for allowed fields ONLY
-  const reloadedBoothA = await prisma.booth.findUnique({ where: { id: boothA.id } });
+  const reloadedBoothA = await tablesDB.getRow<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: boothA.$id,
+  });
   if (reloadedBoothA?.projectTitle !== 'Legitimate Updated Title For Booth A') {
     throw new Error('TEST 2 FAILED: Booth A projectTitle was not updated.');
   }
@@ -113,13 +143,17 @@ async function runExhibitorM3TestSuite() {
   // TEST 3: Audit Log emitted for EXHIBITOR_BOOTH_UPDATE
   // -------------------------------------------------------------------------
   console.log('\n[TEST 3] Audit Log Emission for EXHIBITOR_BOOTH_UPDATE');
-  const boothUpdateLog = await prisma.auditLog.findFirst({
-    where: {
-      action: 'EXHIBITOR_BOOTH_UPDATE',
-      userId: 'test-user-booth-a',
-    },
-    orderBy: { createdAt: 'desc' },
+  const boothUpdateLogs = await tablesDB.listRows<AuditLogRow>({
+    databaseId,
+    tableId: CORE_TABLES.AUDIT_LOGS,
+    queries: [
+      Query.equal('action', 'EXHIBITOR_BOOTH_UPDATE'),
+      Query.equal('userId', exhibitor.$id),
+      Query.orderDesc('$createdAt'),
+      Query.limit(1),
+    ],
   });
+  const boothUpdateLog = boothUpdateLogs.rows[0] || null;
 
   if (!boothUpdateLog) {
     throw new Error('TEST 3 FAILED: No audit log found for EXHIBITOR_BOOTH_UPDATE.');
@@ -140,7 +174,7 @@ async function runExhibitorM3TestSuite() {
       email: testMemberEmail,
       fullName: 'Jane Co-Exhibitor',
       password: testPassword,
-      boothId: boothB.id, // Attacker attempts to bind to Booth B
+      boothId: boothB.$id, // Attacker attempts to bind to Booth B
     }),
   });
 
@@ -154,15 +188,17 @@ async function runExhibitorM3TestSuite() {
   const createdUserId = createMemberJson.member.id;
 
   // Verify DB user record
-  const dbUser = await prisma.user.findUnique({
-    where: { id: createdUserId },
+  const dbUser = await tablesDB.getRow<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    rowId: createdUserId,
   });
 
   if (!dbUser) {
     throw new Error('TEST 4 FAILED: Created user not found in database.');
   }
-  if (dbUser.boothId !== boothA.id) {
-    throw new Error(`CRITICAL BOLA FAILURE: Member was bound to ${dbUser.boothId} instead of session booth ${boothA.id}!`);
+  if (dbUser.boothId !== boothA.$id) {
+    throw new Error(`CRITICAL BOLA FAILURE: Member was bound to ${dbUser.boothId} instead of session booth ${boothA.$id}!`);
   }
   if (dbUser.role !== 'EXHIBITOR') {
     throw new Error(`TEST 4 FAILED: Expected role EXHIBITOR, got ${dbUser.role}`);
@@ -219,13 +255,17 @@ async function runExhibitorM3TestSuite() {
   // TEST 7: Audit Log emitted for EXHIBITOR_COEXHIBITOR_CREATE
   // -------------------------------------------------------------------------
   console.log('\n[TEST 7] Audit Log Emission for EXHIBITOR_COEXHIBITOR_CREATE');
-  const memberCreateLog = await prisma.auditLog.findFirst({
-    where: {
-      action: 'EXHIBITOR_COEXHIBITOR_CREATE',
-      userId: 'test-user-booth-a',
-    },
-    orderBy: { createdAt: 'desc' },
+  const memberCreateLogs = await tablesDB.listRows<AuditLogRow>({
+    databaseId,
+    tableId: CORE_TABLES.AUDIT_LOGS,
+    queries: [
+      Query.equal('action', 'EXHIBITOR_COEXHIBITOR_CREATE'),
+      Query.equal('userId', exhibitor.$id),
+      Query.orderDesc('$createdAt'),
+      Query.limit(1),
+    ],
   });
+  const memberCreateLog = memberCreateLogs.rows[0] || null;
 
   if (!memberCreateLog) {
     throw new Error('TEST 7 FAILED: No audit log found for EXHIBITOR_COEXHIBITOR_CREATE.');
@@ -233,9 +273,15 @@ async function runExhibitorM3TestSuite() {
   console.log(`PASS: Found audit log: "${memberCreateLog.summary}"`);
 
   // Clean up created test user and restore Booth A
-  await prisma.user.delete({ where: { id: createdUserId } });
-  await prisma.booth.update({
-    where: { id: boothA.id },
+  await tablesDB.deleteRow({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    rowId: createdUserId,
+  });
+  await tablesDB.updateRow({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: boothA.$id,
     data: {
       projectTitle: boothA.projectTitle,
       description: boothA.description,

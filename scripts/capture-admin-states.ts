@@ -1,4 +1,11 @@
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  CORE_TABLES,
+  Role,
+  type UserRow,
+  getCoreDatabaseId,
+  getTablesDB,
+} from '@/lib/db/tablesdb';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -9,14 +16,23 @@ const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const ARTIFACT_DIR = 'C:\\Users\\Daniel\\.gemini\\antigravity\\brain\\22902949-9e23-44c6-85fa-a1ea022c6348';
 
 async function main() {
-  const adminUser = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+  const tablesDB = getTablesDB();
+  const adminResult = await tablesDB.listRows<UserRow>({
+    databaseId: getCoreDatabaseId(),
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.ADMIN), Query.limit(1)],
+  });
+  const adminUser = adminResult.rows[0];
+  if (!adminUser) {
+    throw new Error('No ADMIN user found in TablesDB');
+  }
   const token = signSession({
-    userId: adminUser.id,
+    userId: adminUser.$id,
     email: adminUser.email,
     fullName: adminUser.fullName,
     role: adminUser.role,
     boothId: adminUser.boothId,
-    accountVersion: adminUser.updatedAt.toISOString(),
+    accountVersion: adminUser.$updatedAt,
   });
 
   const browser = await puppeteer.launch({

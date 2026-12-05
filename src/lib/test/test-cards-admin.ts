@@ -1,64 +1,99 @@
 import assert from 'node:assert';
-import prisma from '../../lib/db/prisma';
-import { CardStatus, StubStatus } from '@prisma/client';
+import { ID, Query } from 'node-appwrite';
+import {
+  type AwardRow,
+  BatchStatus,
+  type BingoCardRow,
+  type BoothRow,
+  BuyerType,
+  CORE_TABLES,
+  CardStatus,
+  type PdfBatchRow,
+  type RegistrationTransactionRow,
+  Role,
+  StubStatus,
+  type TicketStubRow,
+  type UserRow,
+  type VoteRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+} from '../../lib/db/tablesdb';
 import { POST as postBatchCards } from '../../app/api/admin/cards/batch/route';
 
 async function runCardsAdminVerification() {
 
   console.log('--- Starting Cards Admin Batch Deprecation & Inspection Verification ---');
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
   // 1. Find or verify an admin user
-  const adminUser = await prisma.user.findFirst({
-    where: { role: 'ADMIN' },
+  const adminUsers = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.ADMIN), Query.limit(1)],
   });
+  const adminUser = adminUsers.rows[0] || null;
   assert(adminUser, 'Admin user must exist in database');
   console.log('[PASS] Admin user identified:', adminUser.email);
 
   // 2. Find a generated card batch or create a temporary one for testing
-  let batch = await prisma.pdfBatch.findFirst({
-    where: {
-      cards: {
-        some: { status: CardStatus.GENERATED },
-      },
-    },
-    include: {
-      cards: {
-        where: { status: CardStatus.GENERATED },
-        take: 3,
-      },
-    },
+  const generatedCardsList = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal('status', CardStatus.GENERATED), Query.limit(3)],
   });
+  let targetCards = generatedCardsList.rows;
 
-  if (!batch || batch.cards.length === 0) {
+  if (targetCards.length === 0) {
     console.log('No unactivated cards found in existing batches, creating test batch...');
-    const awards = await prisma.award.findMany({ take: 6 });
-    const newBatch = await prisma.pdfBatch.create({
+    const awardsList = await tablesDB.listRows<AwardRow>({
+      databaseId,
+      tableId: CORE_TABLES.AWARDS,
+      queries: [Query.limit(6)],
+    });
+    const newBatch = await tablesDB.createRow({
+      databaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      rowId: ID.unique(),
       data: {
         batchNumber: 999,
         fileName: 'test-batch-999.pdf',
         totalCards: 3,
         totalSheets: 1,
-        status: 'COMPLETED',
+        status: BatchStatus.COMPLETED,
       },
     });
 
+    targetCards = [];
     for (let i = 1; i <= 3; i++) {
       const cardSerial = `B27-B99-000${i}`;
-      const card = await prisma.bingoCard.create({
+      const card = await tablesDB.createRow<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        rowId: ID.unique(),
         data: {
           cardSerial,
           masterQrHash: `MASTER:${cardSerial}`,
-          pdfBatchId: newBatch.id,
+          transactionId: null,
+          pdfBatchId: newBatch.$id,
+          activatedAt: null,
           status: CardStatus.GENERATED,
         },
       });
+      targetCards.push(card);
 
-      for (const award of awards) {
-        await prisma.ticketStub.create({
+      for (const award of awardsList.rows) {
+        await tablesDB.createRow({
+          databaseId,
+          tableId: CORE_TABLES.TICKET_STUBS,
+          rowId: ID.unique(),
           data: {
-            bingoCardId: card.id,
+            bingoCardId: card.$id,
+            cardSerial,
             slotNumber: award.slotNumber,
-            awardId: award.id,
+            awardId: award.$id,
             stubSerial: `${cardSerial}-S${award.slotNumber}`,
             signatureHash: 'test-signature-hash',
             status: StubStatus.INACTIVE,
@@ -66,20 +101,10 @@ async function runCardsAdminVerification() {
         });
       }
     }
-
-    batch = await prisma.pdfBatch.findUnique({
-      where: { id: newBatch.id },
-      include: {
-        cards: {
-          where: { status: CardStatus.GENERATED },
-          take: 3,
-        },
-      },
-    });
   }
 
-  assert(batch && batch.cards.length > 0, 'Batch with unactivated cards must be available');
-  const targetCards = batch.cards.slice(0, 2);
+  assert(targetCards.length > 0, 'Batch with unactivated cards must be available');
+  targetCards = targetCards.slice(0, 2);
   const targetSerials = targetCards.map((c) => c.cardSerial);
   console.log(`[PASS] Selected ${targetSerials.length} unactivated cards for batch activation:`, targetSerials);
 
@@ -92,10 +117,13 @@ async function runCardsAdminVerification() {
   console.log('[PASS] Batch activation deprecation verified: POST /api/admin/cards/batch returns 404 Not Found.');
 
   // 3b. Perform POS registration binding transaction to activate target cards exclusively via point-of-sale
-  const transaction = await prisma.registrationTransaction.create({
+  const transaction = await tablesDB.createRow({
+    databaseId,
+    tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+    rowId: ID.unique(),
     data: {
-      processedByUserId: adminUser.id,
-      buyerType: 'CSD_STUDENT',
+      processedByUserId: adminUser.$id,
+      buyerType: BuyerType.CSD_STUDENT,
       buyerName: 'Senior Capstone Bulk Delegation',
       studentNumber: '2023-CS-9999',
       program: 'BSCS',
@@ -106,169 +134,148 @@ async function runCardsAdminVerification() {
     },
   });
 
-  const cardIds = targetCards.map((c) => c.id);
-  const now = new Date();
+  const cardIds = targetCards.map((c) => c.$id);
+  const now = new Date().toISOString();
 
-  await prisma.bingoCard.updateMany({
-    where: { id: { in: cardIds }, status: CardStatus.GENERATED },
+  await tablesDB.updateRows({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
     data: {
       status: CardStatus.ACTIVATED,
-      transactionId: transaction.id,
+      transactionId: transaction.$id,
       activatedAt: now,
     },
+    queries: [Query.equal('$id', cardIds), Query.equal('status', CardStatus.GENERATED)],
   });
 
-  await prisma.ticketStub.updateMany({
-    where: { bingoCardId: { in: cardIds }, status: StubStatus.INACTIVE },
+  await tablesDB.updateRows({
+    databaseId,
+    tableId: CORE_TABLES.TICKET_STUBS,
     data: { status: StubStatus.ACTIVATED },
+    queries: [Query.equal('bingoCardId', cardIds), Query.equal('status', StubStatus.INACTIVE)],
   });
 
   console.log('[PASS] Exclusive POS registration activation committed successfully.');
 
   // 4. Test Card Inspection on the first activated card mimicking GET /api/admin/cards?serial=...
   const inspectedSerial = targetSerials[0];
-  const inspected = await prisma.bingoCard.findFirst({
-    where: { cardSerial: inspectedSerial },
-    include: {
-      transaction: {
-        select: {
-          id: true,
-          buyerName: true,
-          buyerType: true,
-          studentNumber: true,
-          program: true,
-          yearAndSection: true,
-          affiliation: true,
-          contactInfo: true,
-          createdAt: true,
-          processedByUser: {
-            select: {
-              id: true,
-              fullName: true,
-              email: true,
-              role: true,
-            },
-          },
-        },
-      },
-      pdfBatch: {
-        select: {
-          batchNumber: true,
-          fileName: true,
-        },
-      },
-      stubs: {
-        orderBy: { slotNumber: 'asc' },
-        include: {
-          award: {
-            select: {
-              slotNumber: true,
-              title: true,
-            },
-          },
-          vote: {
-            include: {
-              booth: {
-                select: {
-                  code: true,
-                  projectTitle: true,
-                  capstoneCategory: true,
-                  tableNumber: true,
-                },
-              },
-              scannedByUser: {
-                select: {
-                  id: true,
-                  fullName: true,
-                  email: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
+  const inspectedList = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal('cardSerial', inspectedSerial), Query.limit(1)],
   });
-
+  const inspected = inspectedList.rows[0] || null;
   assert(inspected, 'Inspected card must exist');
   assert(inspected.status === CardStatus.ACTIVATED, 'Card status must be ACTIVATED');
   console.log('[PASS] Card status verified:', inspected.status);
 
+  const inspectedTx = inspected.transactionId
+    ? await tablesDB.getRow<RegistrationTransactionRow>({
+        databaseId,
+        tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+        rowId: inspected.transactionId,
+      })
+    : null;
+  const processedByUser = inspectedTx
+    ? await tablesDB.getRow<UserRow>({
+        databaseId,
+        tableId: CORE_TABLES.USERS,
+        rowId: inspectedTx.processedByUserId,
+      })
+    : null;
+  const inspectedStubs = await listAllRows<TicketStubRow>(
+    CORE_TABLES.TICKET_STUBS,
+    [Query.equal('bingoCardId', inspected.$id), Query.orderAsc('slotNumber')],
+    databaseId
+  );
+
   // 4a. Verify Who Bought
-  assert(inspected.transaction, 'Transaction must be present');
-  assert.strictEqual(inspected.transaction.buyerName, 'Senior Capstone Bulk Delegation');
-  assert.strictEqual(inspected.transaction.buyerType, 'CSD_STUDENT');
-  assert.strictEqual(inspected.transaction.studentNumber, '2023-CS-9999');
-  assert.strictEqual(inspected.transaction.program, 'BSCS');
-  assert.strictEqual(inspected.transaction.yearAndSection, '4A');
+  assert(inspectedTx, 'Transaction must be present');
+  assert.strictEqual(inspectedTx.buyerName, 'Senior Capstone Bulk Delegation');
+  assert.strictEqual(inspectedTx.buyerType, 'CSD_STUDENT');
+  assert.strictEqual(inspectedTx.studentNumber, '2023-CS-9999');
+  assert.strictEqual(inspectedTx.program, 'BSCS');
+  assert.strictEqual(inspectedTx.yearAndSection, '4A');
   console.log('[PASS] Who Bought verified:', {
-    name: inspected.transaction.buyerName,
-    type: inspected.transaction.buyerType,
-    program: inspected.transaction.program,
-    section: inspected.transaction.yearAndSection,
+    name: inspectedTx.buyerName,
+    type: inspectedTx.buyerType,
+    program: inspectedTx.program,
+    section: inspectedTx.yearAndSection,
   });
 
   // 4b. Verify Who Sold
-  assert(inspected.transaction.processedByUser, 'ProcessedByUser (seller) must be present');
-  assert.strictEqual(inspected.transaction.processedByUser.id, adminUser.id);
-  assert.strictEqual(inspected.transaction.processedByUser.role, 'ADMIN');
+  assert(processedByUser, 'ProcessedByUser (seller) must be present');
+  assert.strictEqual(processedByUser.$id, adminUser.$id);
+  assert.strictEqual(processedByUser.role, 'ADMIN');
   console.log('[PASS] Who Sold verified:', {
-    seller: inspected.transaction.processedByUser.fullName,
-    role: inspected.transaction.processedByUser.role,
-    email: inspected.transaction.processedByUser.email,
+    seller: processedByUser.fullName,
+    role: processedByUser.role,
+    email: processedByUser.email,
   });
 
   // 4c. Verify Which is Voted (simulate 1 vote redemption)
-  const firstStub = inspected.stubs[0];
-  const booth = await prisma.booth.findFirst();
+  const firstStub = inspectedStubs[0];
+  const boothList = await tablesDB.listRows<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.limit(1)],
+  });
+  const booth = boothList.rows[0] || null;
   assert(booth, 'Booth must exist');
 
-  await prisma.ticketStub.update({
-    where: { id: firstStub.id },
+  await tablesDB.updateRow({
+    databaseId,
+    tableId: CORE_TABLES.TICKET_STUBS,
+    rowId: firstStub.$id,
     data: { status: StubStatus.REDEEMED },
   });
 
-  await prisma.vote.create({
+  await tablesDB.createRow({
+    databaseId,
+    tableId: CORE_TABLES.VOTES,
+    rowId: firstStub.$id,
     data: {
-      ticketStubId: firstStub.id,
-      boothId: booth.id,
+      ticketStubId: firstStub.$id,
+      boothId: booth.$id,
       awardId: firstStub.awardId!,
-      scannedByUserId: adminUser.id,
+      scannedByUserId: adminUser.$id,
     },
   });
 
   // Re-inspect to verify vote resolution
-  const reInspected = await prisma.bingoCard.findFirst({
-    where: { cardSerial: inspectedSerial },
-    include: {
-      stubs: {
-        orderBy: { slotNumber: 'asc' },
-        include: {
-          award: true,
-          vote: {
-            include: {
-              booth: true,
-              scannedByUser: true,
-            },
-          },
-        },
-      },
-    },
-  });
-
-  assert(reInspected, 'Re-inspected card must exist');
-  const votedStub = reInspected.stubs.find((s) => s.id === firstStub.id);
+  const reInspectedStubs = await listAllRows<TicketStubRow>(
+    CORE_TABLES.TICKET_STUBS,
+    [Query.equal('bingoCardId', inspected.$id), Query.orderAsc('slotNumber')],
+    databaseId
+  );
+  const votedStub = reInspectedStubs.find((s) => s.$id === firstStub.$id);
   assert(votedStub, 'Voted stub must exist');
   assert.strictEqual(votedStub.status, StubStatus.REDEEMED);
-  assert(votedStub.vote, 'Vote record must be linked to redeemed stub');
-  assert.strictEqual(votedStub.vote.booth.code, booth.code);
-  assert.strictEqual(votedStub.vote.scannedByUser.id, adminUser.id);
-  console.log('[PASS] Which is Voted verified: Stub Slot', votedStub.slotNumber, 'voted for Booth', votedStub.vote.booth.code, `(${votedStub.vote.booth.projectTitle})`);
 
-  const unvotedStub = reInspected.stubs.find((s) => s.id !== firstStub.id);
+  const voteRecord = await tablesDB.getRow<VoteRow>({
+    databaseId,
+    tableId: CORE_TABLES.VOTES,
+    rowId: votedStub.$id,
+  });
+  const voteBooth = await tablesDB.getRow<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    rowId: voteRecord.boothId,
+  });
+  assert(voteRecord, 'Vote record must be linked to redeemed stub');
+  assert.strictEqual(voteBooth.code, booth.code);
+  assert.strictEqual(voteRecord.scannedByUserId, adminUser.$id);
+  console.log('[PASS] Which is Voted verified: Stub Slot', votedStub.slotNumber, 'voted for Booth', voteBooth.code, `(${voteBooth.projectTitle})`);
+
+  const unvotedStub = reInspectedStubs.find((s) => s.$id !== firstStub.$id);
   assert(unvotedStub, 'Unvoted stub must exist');
   assert.strictEqual(unvotedStub.status, StubStatus.ACTIVATED);
-  assert.strictEqual(unvotedStub.vote, null);
+  const unvotedVoteList = await tablesDB.listRows<VoteRow>({
+    databaseId,
+    tableId: CORE_TABLES.VOTES,
+    queries: [Query.equal('ticketStubId', unvotedStub.$id), Query.limit(1)],
+  });
+  assert.strictEqual(unvotedVoteList.rows[0] || null, null);
   console.log('[PASS] Unvoted Stub verified: Stub Slot', unvotedStub.slotNumber, 'remains ACTIVATED (not voted yet).');
 
   console.log('--- All Cards Admin Batch Deprecation & Inspection tests PASSED! ---');

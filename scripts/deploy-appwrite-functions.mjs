@@ -34,9 +34,7 @@ async function syncFunctionVariables(endpoint, headers, functionId, envMap) {
   const existingList = await existingRes.json();
   const existingByKey = new Map((existingList.variables || []).map((v) => [v.key, v]));
 
-  const entries = Object.entries(envMap).filter(([key, value]) =>
-    Boolean(value) || (key === 'DATABASE_CA_CERT' && existingByKey.has(key))
-  );
+  const entries = Object.entries(envMap).filter(([, value]) => Boolean(value));
   await Promise.all(
     entries.map(async ([key, value]) => {
       const existing = existingByKey.get(key);
@@ -66,7 +64,16 @@ async function syncFunctionVariables(endpoint, headers, functionId, envMap) {
 
 async function deployFunction(functionDef, envMap, endpoint, headers) {
 
-  const { id, dir, entrypoint, commands, runtime = 'node-26' } = functionDef;
+  const {
+    id,
+    dir,
+    entrypoint,
+    commands,
+    runtime = 'node-26',
+    events,
+    schedule,
+    timeout,
+  } = functionDef;
 
   const getRes = await fetch(`${endpoint}/functions/${id}`, { headers });
   if (!getRes.ok) {
@@ -74,8 +81,15 @@ async function deployFunction(functionDef, envMap, endpoint, headers) {
   }
   const currentFn = await getRes.json();
 
-  if (currentFn.runtime !== runtime) {
-    console.log(`[Appwrite Deploy] Updating ${id} runtime from ${currentFn.runtime} to ${runtime}...`);
+  const desiredEvents = events ?? currentFn.events;
+  const desiredSchedule = schedule ?? currentFn.schedule;
+  const desiredTimeout = timeout ?? currentFn.timeout;
+  const eventsChanged = events !== undefined && JSON.stringify(currentFn.events || []) !== JSON.stringify(events);
+  const scheduleChanged = schedule !== undefined && (currentFn.schedule || '') !== schedule;
+  const timeoutChanged = timeout !== undefined && currentFn.timeout !== timeout;
+
+  if (currentFn.runtime !== runtime || eventsChanged || scheduleChanged || timeoutChanged) {
+    console.log(`[Appwrite Deploy] Updating ${id} configuration (runtime=${runtime})...`);
     const updateRes = await fetch(`${endpoint}/functions/${id}`, {
       method: 'PUT',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -83,8 +97,9 @@ async function deployFunction(functionDef, envMap, endpoint, headers) {
         name: currentFn.name,
         runtime,
         execute: currentFn.execute,
-        events: currentFn.events,
-        timeout: currentFn.timeout,
+        events: desiredEvents,
+        schedule: desiredSchedule,
+        timeout: desiredTimeout,
         enabled: currentFn.enabled,
         logging: currentFn.logging,
         entrypoint,
@@ -94,7 +109,7 @@ async function deployFunction(functionDef, envMap, endpoint, headers) {
       }),
     });
     if (!updateRes.ok) {
-      throw new Error(`Failed to update runtime for ${id}: ${await updateRes.text()}`);
+      throw new Error(`Failed to update configuration for ${id}: ${await updateRes.text()}`);
     }
   }
 
@@ -162,13 +177,14 @@ async function main() {
   }
 
   const envMap = {
-    DATABASE_URL: process.env.DATABASE_URL || '',
-    DATABASE_CA_CERT: process.env.DATABASE_CA_CERT || '',
-    DIRECT_URL: process.env.DIRECT_URL || '',
     EVENT_HMAC_SECRET: process.env.EVENT_HMAC_SECRET || '',
     APPWRITE_ENDPOINT: endpoint,
     APPWRITE_PROJECT_ID: projectId,
     APPWRITE_API_KEY: apiKey,
+    APPWRITE_CORE_DATABASE_ID: process.env.APPWRITE_CORE_DATABASE_ID || 'itech2027-core',
+    KEEP_WARM_SECRET: process.env.KEEP_WARM_SECRET || '',
+    SITE_URL: process.env.SITE_URL || 'https://itech2027-voting.appwrite.network',
+    APPWRITE_SITE_ID: process.env.APPWRITE_SITE_ID || 'itechtivity-2027-site',
     APPWRITE_STORAGE_BUCKET_ID: process.env.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf',
     APPWRITE_DATABASE_ID: process.env.APPWRITE_DATABASE_ID || 'itech2027-db',
     APPWRITE_VOTES_COLLECTION_ID: process.env.APPWRITE_VOTES_COLLECTION_ID || 'votes',
@@ -194,6 +210,15 @@ async function main() {
       dir: 'functions/compute-leaderboard-snapshot',
       entrypoint: 'src/main.js',
       commands: 'npm install',
+      events: ['tablesdb.itech2027-core.tables.votes.rows.*.create'],
+    },
+    {
+      id: 'keep-warm-orchestrator',
+      dir: 'functions/keep-warm-orchestrator',
+      entrypoint: 'src/main.js',
+      commands: 'npm install',
+      schedule: '*/2 * * * *',
+      timeout: 30,
     },
   ];
 
@@ -202,10 +227,10 @@ async function main() {
     'X-Appwrite-Key': apiKey,
   };
 
-  // Deploy all 3 functions concurrently to minimize CI pipeline latency
+  // Deploy all functions concurrently to minimize CI pipeline latency
   await Promise.all(functionsToDeploy.map((fn) => deployFunction(fn, envMap, endpoint, headers)));
 
-  console.log('\nAll 3 Appwrite Serverless Functions deployed and verified READY.');
+  console.log(`\nAll ${functionsToDeploy.length} Appwrite Serverless Functions deployed and verified READY.`);
 }
 
 main().catch((err) => {

@@ -1,9 +1,26 @@
 import 'dotenv/config';
 import assert from 'node:assert';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import prisma from '@/lib/db/prisma';
+import { ID, Query } from 'node-appwrite';
+import {
+  type AwardRow,
+  BatchStatus,
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  type EventConfigRow,
+  type IdempotencyLogRow,
+  type PdfBatchRow,
+  type RegistrationTransactionRow,
+  Role,
+  StubStatus,
+  type TicketStubRow,
+  type UserRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+} from '@/lib/db/tablesdb';
 import { signSession, getSessionSecret } from '@/lib/auth/session';
-import { CardStatus, StubStatus, type Role } from '@prisma/client';
 import { POST as postAdminConfig } from '@/app/api/admin/config/route';
 import { POST as postRegistrationBind } from '@/app/api/registration/bind/route';
 import { rateLimiter } from '@/lib/security/rate-limiter';
@@ -52,14 +69,19 @@ nextHeaders.cookies = async () => ({
 
 async function createSessionToken(user: MockUser): Promise<string> {
 
-  const account = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  const tablesDB = getTablesDB();
+  const account = await tablesDB.getRow<UserRow>({
+    databaseId: getCoreDatabaseId(),
+    tableId: CORE_TABLES.USERS,
+    rowId: user.id,
+  });
   return signSession({
     userId: user.id,
     email: user.email,
     fullName: user.fullName,
     role: user.role,
     boothId: user.boothId,
-    accountVersion: account.updatedAt.toISOString(),
+    accountVersion: account.$updatedAt,
   });
 }
 
@@ -89,24 +111,37 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
   console.log('Starting Adversarial POS Gating & Concurrency Stress Test Suite');
   console.log('================================================================================\n');
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
   const runId = Math.floor(10000 + Math.random() * 89999).toString();
   const testStartTime = new Date();
+  const testStartIso = testStartTime.toISOString();
 
   // 1. Fetch seed users: Administrator, Registration Clerks, Exhibitor, Production
-  const adminRecord = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
+  const adminList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.ADMIN), Query.limit(1)],
+  });
+  const adminRecord = adminList.rows[0] || null;
   assert(adminRecord, 'Prerequisite: Admin user must exist');
   const adminUser: MockUser = {
-    id: adminRecord.id,
+    id: adminRecord.$id,
     email: adminRecord.email,
     fullName: adminRecord.fullName,
     role: adminRecord.role,
     boothId: adminRecord.boothId,
   };
 
-  const regRecords = await prisma.user.findMany({ where: { role: 'REGISTRATION' }, take: 2 });
+  const regList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.REGISTRATION), Query.limit(2)],
+  });
+  const regRecords = regList.rows;
   const clerk1: MockUser = regRecords[0]
     ? {
-        id: regRecords[0].id,
+        id: regRecords[0].$id,
         email: regRecords[0].email,
         fullName: regRecords[0].fullName,
         role: regRecords[0].role,
@@ -118,24 +153,28 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
   let clerk2: MockUser;
   if (regRecords.length > 1) {
     clerk2 = {
-      id: regRecords[1].id,
+      id: regRecords[1].$id,
       email: regRecords[1].email,
       fullName: regRecords[1].fullName,
       role: regRecords[1].role,
       boothId: regRecords[1].boothId,
     };
   } else {
-    const createdUser = await prisma.user.create({
+    const createdUser = await tablesDB.createRow<UserRow>({
+      databaseId,
+      tableId: CORE_TABLES.USERS,
+      rowId: ID.unique(),
       data: {
         email: `clerk2-${runId}@itechtivity.local`,
         passwordHash: 'test-hash-clerk2',
         fullName: 'Clerk Two Mock',
-        role: 'REGISTRATION',
+        role: Role.REGISTRATION,
+        boothId: null,
       },
     });
     temporaryClerk2Created = true;
     clerk2 = {
-      id: createdUser.id,
+      id: createdUser.$id,
       email: createdUser.email,
       fullName: createdUser.fullName,
       role: createdUser.role,
@@ -143,10 +182,15 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     };
   }
 
-  const exhibitorRecord = await prisma.user.findFirst({ where: { role: 'EXHIBITOR' } });
+  const exhibitorList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.EXHIBITOR), Query.limit(1)],
+  });
+  const exhibitorRecord = exhibitorList.rows[0] || null;
   const exhibitorUser: MockUser = exhibitorRecord
     ? {
-        id: exhibitorRecord.id,
+        id: exhibitorRecord.$id,
         email: exhibitorRecord.email,
         fullName: exhibitorRecord.fullName,
         role: exhibitorRecord.role,
@@ -160,10 +204,15 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
         boothId: null,
       };
 
-  const productionRecord = await prisma.user.findFirst({ where: { role: 'PRODUCTION' } });
+  const productionList = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('role', Role.PRODUCTION), Query.limit(1)],
+  });
+  const productionRecord = productionList.rows[0] || null;
   const productionUser: MockUser = productionRecord
     ? {
-        id: productionRecord.id,
+        id: productionRecord.$id,
         email: productionRecord.email,
         fullName: productionRecord.fullName,
         role: productionRecord.role,
@@ -178,27 +227,36 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
       };
 
   // 2. Capture and normalize initial EventConfig
-  const initialConfig = await prisma.eventConfig.findFirst();
+  const initialConfigList = await tablesDB.listRows<EventConfigRow>({
+    databaseId,
+    tableId: CORE_TABLES.EVENT_CONFIG,
+    queries: [Query.limit(1)],
+  });
+  const initialConfig = initialConfigList.rows[0] || null;
   assert(initialConfig, 'Prerequisite: EventConfig record must exist');
   const initialRegistrationOpen = initialConfig.isRegistrationOpen;
 
   // 3. Resolve active awards (slot 1 to 6)
-  const activeAwards = await prisma.award.findMany({
-    where: { isActive: true },
-    orderBy: { slotNumber: 'asc' },
-    take: 6,
+  const activeAwardsList = await tablesDB.listRows<AwardRow>({
+    databaseId,
+    tableId: CORE_TABLES.AWARDS,
+    queries: [Query.equal('isActive', true), Query.orderAsc('slotNumber'), Query.limit(6)],
   });
+  const activeAwards = activeAwardsList.rows;
   assert(activeAwards.length === 6, 'Prerequisite: 6 active awards must be configured');
 
   // 4. Create dedicated adversarial test batch
   const batchNumber = 9000 + (Number(runId) % 900);
-  const testBatch = await prisma.pdfBatch.create({
+  const testBatch = await tablesDB.createRow({
+    databaseId,
+    tableId: CORE_TABLES.PDF_BATCHES,
+    rowId: ID.unique(),
     data: {
       batchNumber,
       fileName: `adversarial-pos-batch-${runId}.pdf`,
       totalCards: 50,
       totalSheets: 25,
-      status: 'COMPLETED',
+      status: BatchStatus.COMPLETED,
     },
   });
 
@@ -208,28 +266,33 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     const createdIds: string[] = [];
 
     for (const serial of serials) {
-      const card = await prisma.bingoCard.create({
+      const card = await tablesDB.createRow({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        rowId: ID.unique(),
         data: {
           cardSerial: serial,
           masterQrHash: `MASTER:${serial}`,
-          pdfBatchId: testBatch.id,
+          pdfBatchId: testBatch.$id,
           status: CardStatus.GENERATED,
         },
       });
-      createdIds.push(card.id);
+      createdIds.push(card.$id);
 
-      for (const award of activeAwards) {
-        await prisma.ticketStub.create({
-          data: {
-            bingoCardId: card.id,
-            slotNumber: award.slotNumber,
-            awardId: award.id,
-            stubSerial: `${serial}-S${award.slotNumber}`,
-            signatureHash: `sig-${serial}-s${award.slotNumber}`,
-            status: StubStatus.INACTIVE,
-          },
-        });
-      }
+      await tablesDB.createRows({
+        databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        rows: activeAwards.map((award) => ({
+          $id: ID.unique(),
+          bingoCardId: card.$id,
+          cardSerial: serial,
+          slotNumber: award.slotNumber,
+          awardId: award.$id,
+          stubSerial: `${serial}-S${award.slotNumber}`,
+          signatureHash: `sig-${serial}-s${award.slotNumber}`,
+          status: StubStatus.INACTIVE,
+        })),
+      });
     }
 
     return createdIds;
@@ -329,27 +392,34 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
 
     // Deep database consistency inspection for all 12 cards and 72 stubs
     for (const res of flapResults) {
-      const cardInDb = await prisma.bingoCard.findUnique({
-        where: { cardSerial: res.serial },
-        include: { stubs: true, transaction: true },
+      const cardList = await tablesDB.listRows<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.equal('cardSerial', res.serial), Query.limit(1)],
       });
-      assert(cardInDb, `Suite 1: Card ${res.serial} must exist in PostgreSQL`);
+      const cardInDb = cardList.rows[0] || null;
+      assert(cardInDb, `Suite 1: Card ${res.serial} must exist in TablesDB`);
+      const cardStubs = await listAllRows<TicketStubRow>(
+        CORE_TABLES.TICKET_STUBS,
+        [Query.equal('bingoCardId', cardInDb.$id)],
+        databaseId
+      );
 
       if (res.status === 200) {
         assertCheck(cardInDb.status === CardStatus.ACTIVATED, `Suite 1: Card ${res.serial} status is ACTIVATED in DB`);
-        assertCheck(cardInDb.stubs.length === 6, `Suite 1: Card ${res.serial} has 6 stubs`);
+        assertCheck(cardStubs.length === 6, `Suite 1: Card ${res.serial} has 6 stubs`);
         assertCheck(
-          cardInDb.stubs.every((s) => s.status === StubStatus.ACTIVATED),
+          cardStubs.every((s) => s.status === StubStatus.ACTIVATED),
           `Suite 1: All 6 stubs for ${res.serial} transitioned to ACTIVATED`
         );
-        assertCheck(cardInDb.transaction !== null, `Suite 1: Card ${res.serial} links to RegistrationTransaction`);
+        assertCheck(cardInDb.transactionId !== null, `Suite 1: Card ${res.serial} links to RegistrationTransaction`);
       } else {
         assertCheck(cardInDb.status === CardStatus.GENERATED, `Suite 1: Gated card ${res.serial} remains GENERATED`);
         assertCheck(
-          cardInDb.stubs.every((s) => s.status === StubStatus.INACTIVE),
+          cardStubs.every((s) => s.status === StubStatus.INACTIVE),
           `Suite 1: All 6 stubs for gated card ${res.serial} remain INACTIVE`
         );
-        assertCheck(cardInDb.transaction === null, `Suite 1: Gated card ${res.serial} has NO transaction linked`);
+        assertCheck(cardInDb.transactionId === null, `Suite 1: Gated card ${res.serial} has NO transaction linked`);
       }
     }
 
@@ -425,23 +495,29 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     }
 
     // Direct database validation: exactly 1 transaction created, card status ACTIVATED
-    const transactionsForCard = await prisma.registrationTransaction.count({
-      where: {
-        cards: {
-          some: { cardSerial: collisionSerial },
-        },
-      },
+    const collisionCardList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal('cardSerial', collisionSerial), Query.limit(1)],
     });
-    assertCheck(transactionsForCard === 1, 'Suite 2: Exactly 1 RegistrationTransaction exists in DB for colliding card');
-
-    const cardAfterCollision = await prisma.bingoCard.findUnique({
-      where: { cardSerial: collisionSerial },
-      include: { stubs: true },
-    });
+    const cardAfterCollision = collisionCardList.rows[0] || null;
     assert(cardAfterCollision, 'Suite 2: Colliding card must exist');
+    const txForCollision = cardAfterCollision.transactionId
+      ? await tablesDB.listRows<RegistrationTransactionRow>({
+          databaseId,
+          tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+          queries: [Query.equal('$id', cardAfterCollision.transactionId), Query.limit(1)],
+        })
+      : { total: 0 };
+    assertCheck(txForCollision.total === 1, 'Suite 2: Exactly 1 RegistrationTransaction exists in DB for colliding card');
+    const collisionStubs = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal('bingoCardId', cardAfterCollision.$id)],
+      databaseId
+    );
     assertCheck(cardAfterCollision.status === CardStatus.ACTIVATED, 'Suite 2: Card status is ACTIVATED');
     assertCheck(
-      cardAfterCollision.stubs.every((s) => s.status === StubStatus.ACTIVATED),
+      collisionStubs.every((s) => s.status === StubStatus.ACTIVATED),
       'Suite 2: All 6 stubs of colliding card are ACTIVATED'
     );
 
@@ -497,9 +573,12 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
 
     // Verify NO idempotencyLog created for failed/paused request
     const scopedKey3A = `reg:${clerk1.id}:${pausedKey}`;
-    const logDuringPause = await prisma.idempotencyLog.findUnique({
-      where: { idempotencyKey: scopedKey3A },
+    const logDuringPauseList = await tablesDB.listRows<IdempotencyLogRow>({
+      databaseId,
+      tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+      queries: [Query.equal('idempotencyKey', scopedKey3A), Query.limit(1)],
     });
+    const logDuringPause = logDuringPauseList.rows[0] || null;
     assertCheck(logDuringPause === null, 'Suite 3A: Zero IdempotencyLog persisted for rejected gated request');
 
     // Re-open registration
@@ -539,9 +618,12 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     const firstTransactionId = res3AReopen.body.transactionId;
 
     // Verify IdempotencyLog now exists
-    const logAfterOpen = await prisma.idempotencyLog.findUnique({
-      where: { idempotencyKey: scopedKey3A },
+    const logAfterOpenList = await tablesDB.listRows<IdempotencyLogRow>({
+      databaseId,
+      tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+      queries: [Query.equal('idempotencyKey', scopedKey3A), Query.limit(1)],
     });
+    const logAfterOpen = logAfterOpenList.rows[0] || null;
     assertCheck(logAfterOpen !== null, 'Suite 3A: IdempotencyLog successfully stored after valid commitment');
 
     // Replay of the same key now that card is already active
@@ -657,10 +739,20 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
       'Suite 3C: All 6 concurrent requests returned the identical transactionId without divergence'
     );
 
-    const countTx3C = await prisma.registrationTransaction.count({
-      where: { cards: { some: { cardSerial: serial3C } } },
+    const card3CList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal('cardSerial', serial3C), Query.limit(1)],
     });
-    assertCheck(countTx3C === 1, 'Suite 3C: Exactly 1 RegistrationTransaction created in DB despite 6 simultaneous requests');
+    const card3C = card3CList.rows[0] || null;
+    const tx3C = card3C?.transactionId
+      ? await tablesDB.listRows<RegistrationTransactionRow>({
+          databaseId,
+          tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+          queries: [Query.equal('$id', card3C.transactionId), Query.limit(1)],
+        })
+      : { total: 0 };
+    assertCheck(tx3C.total === 1, 'Suite 3C: Exactly 1 RegistrationTransaction created in DB despite 6 simultaneous requests');
 
     // Scenario 3D: Clerk Idempotency Isolation (User-Scoped Idempotency)
     const serial3D_A = `ADV-IDEMP-3DA-${runId}`;
@@ -961,10 +1053,18 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     assertCheck(res5APausedBatch.body.error === 'REGISTRATION_CLOSED', 'Suite 5A: Error code is REGISTRATION_CLOSED');
 
     // Verify 100% of all 3 cards and all 18 stubs remain GENERATED and INACTIVE
-    const cards5AInDb = await prisma.bingoCard.findMany({
-      where: { cardSerial: { in: pausedBatchSerials } },
-      include: { stubs: true },
-    });
+    const cards5AInDb = await listAllRows<BingoCardRow>(
+      CORE_TABLES.BINGO_CARDS,
+      [Query.equal('cardSerial', pausedBatchSerials)],
+      databaseId
+    );
+    const stubs5AInDb = cards5AInDb.length > 0
+      ? await listAllRows<TicketStubRow>(
+          CORE_TABLES.TICKET_STUBS,
+          [Query.equal('bingoCardId', cards5AInDb.map((c) => c.$id))],
+          databaseId
+        )
+      : [];
 
     assertCheck(cards5AInDb.length === 3, 'Suite 5A: All 3 cards present in DB');
     assertCheck(
@@ -972,7 +1072,7 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
       'Suite 5A: 100% of cards in paused batch remain GENERATED'
     );
     assertCheck(
-      cards5AInDb.every((c) => c.stubs.every((s) => s.status === StubStatus.INACTIVE)),
+      stubs5AInDb.length === 18 && stubs5AInDb.every((s) => s.status === StubStatus.INACTIVE),
       'Suite 5A: 100% of stubs (18 of 18) remain INACTIVE'
     );
 
@@ -1021,17 +1121,24 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     );
 
     // Ensure validCard5B was NOT partially activated
-    const card5BInDb = await prisma.bingoCard.findUnique({
-      where: { cardSerial: validCard5B },
-      include: { stubs: true },
+    const card5BList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal('cardSerial', validCard5B), Query.limit(1)],
     });
+    const card5BInDb = card5BList.rows[0] || null;
     assert(card5BInDb, 'Suite 5B: Valid card must exist');
+    const stubs5BInDb = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal('bingoCardId', card5BInDb.$id)],
+      databaseId
+    );
     assertCheck(
       card5BInDb.status === CardStatus.GENERATED,
       'Suite 5B: Valid card rolled back cleanly and remains GENERATED'
     );
     assertCheck(
-      card5BInDb.stubs.every((s) => s.status === StubStatus.INACTIVE),
+      stubs5BInDb.every((s) => s.status === StubStatus.INACTIVE),
       'Suite 5B: All 6 stubs for valid card rolled back and remain INACTIVE'
     );
 
@@ -1087,17 +1194,24 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
     );
 
     // Verify freshCard5C was completely rolled back and remains GENERATED/INACTIVE
-    const freshCard5CInDb = await prisma.bingoCard.findUnique({
-      where: { cardSerial: freshCard5C },
-      include: { stubs: true },
+    const freshCard5CList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal('cardSerial', freshCard5C), Query.limit(1)],
     });
+    const freshCard5CInDb = freshCard5CList.rows[0] || null;
     assert(freshCard5CInDb, 'Suite 5C: Fresh card must exist in DB');
+    const freshStubs5C = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal('bingoCardId', freshCard5CInDb.$id)],
+      databaseId
+    );
     assertCheck(
       freshCard5CInDb.status === CardStatus.GENERATED,
       'Suite 5C: Fresh card was NOT partially activated and remains GENERATED'
     );
     assertCheck(
-      freshCard5CInDb.stubs.every((s) => s.status === StubStatus.INACTIVE),
+      freshStubs5C.every((s) => s.status === StubStatus.INACTIVE),
       'Suite 5C: All stubs of fresh card remain INACTIVE'
     );
 
@@ -1200,91 +1314,99 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
 
     // Restore EventConfig
     if (initialConfig) {
-      await prisma.eventConfig.update({
-        where: { id: initialConfig.id },
+      await tablesDB.updateRow({
+        databaseId,
+        tableId: CORE_TABLES.EVENT_CONFIG,
+        rowId: initialConfig.$id,
         data: { isRegistrationOpen: initialRegistrationOpen },
       });
     }
 
     // Teardown created cards and stubs
     if (allCreatedCardIds.length > 0) {
-      const stubs = await prisma.ticketStub.findMany({
-        where: { bingoCardId: { in: allCreatedCardIds } },
-        select: { id: true },
-      });
-      const stubIds = stubs.map((s) => s.id);
+      const stubs = await listAllRows<TicketStubRow>(
+        CORE_TABLES.TICKET_STUBS,
+        [Query.equal('bingoCardId', allCreatedCardIds)],
+        databaseId
+      );
+      const stubIds = stubs.map((s) => s.$id);
 
-      await prisma.vote.deleteMany({
-        where: { ticketStubId: { in: stubIds } },
-      });
+      if (stubIds.length > 0) {
+        await tablesDB.deleteRows({
+          databaseId,
+          tableId: CORE_TABLES.VOTES,
+          queries: [Query.equal('ticketStubId', stubIds)],
+        });
+        await tablesDB.deleteRows({
+          databaseId,
+          tableId: CORE_TABLES.TICKET_STUBS,
+          queries: [Query.equal('$id', stubIds)],
+        });
+      }
 
-      await prisma.ticketStub.deleteMany({
-        where: { id: { in: stubIds } },
-      });
-
-      await prisma.bingoCard.deleteMany({
-        where: { id: { in: allCreatedCardIds } },
+      await tablesDB.deleteRows({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.equal('$id', allCreatedCardIds)],
       });
     }
 
     // Teardown transactions
-    await prisma.registrationTransaction.deleteMany({
-      where: {
-        buyerName: {
-          contains: runId,
-        },
-      },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+      queries: [
+        Query.equal('buyerName', [
+          'Professor X',
+          'Alumni Networker',
+          'Clerk 1 Guest',
+          'Clerk 2 Guest',
+          'Clerk 1 Alumni',
+          'Clerk 2 Alumni',
+          'Security Audit Student',
+          'Gated Multi-Card Buyer',
+          'Poison Pill Tester',
+          'Base Card Holder',
+          'Burst Buyer 31 Restored',
+        ]),
+      ],
     });
-
-    await prisma.registrationTransaction.deleteMany({
-      where: {
-        buyerName: {
-          in: [
-            'Professor X',
-            'Alumni Networker',
-            'Clerk 1 Guest',
-            'Clerk 2 Guest',
-            'Clerk 1 Alumni',
-            'Clerk 2 Alumni',
-            'Security Audit Student',
-            'Gated Multi-Card Buyer',
-            'Poison Pill Tester',
-            'Base Card Holder',
-            'Burst Buyer 31 Restored',
-          ],
-        },
-      },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+      queries: [Query.greaterThanEqual('$createdAt', testStartIso)],
     });
 
     // Teardown test batch
-    await prisma.pdfBatch.deleteMany({
-      where: { id: testBatch.id },
+    await tablesDB.deleteRow({
+      databaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      rowId: testBatch.$id,
     });
 
     // Teardown idempotency logs
-    await prisma.idempotencyLog.deleteMany({
-      where: {
-        idempotencyKey: {
-          contains: runId,
-        },
-      },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+      queries: [Query.greaterThanEqual('$createdAt', testStartIso)],
     });
 
     // Teardown audit logs generated during this test run
-    await prisma.auditLog.deleteMany({
-      where: {
-        createdAt: { gte: testStartTime },
-        OR: [
-          { resource: 'SYSTEM_CONFIG', action: { in: ['ADMIN_PAUSE_REGISTRATION', 'ADMIN_OPEN_REGISTRATION'] } },
-          { resource: 'REGISTRATION', action: 'REGISTRATION_BIND' },
-        ],
-      },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.AUDIT_LOGS,
+      queries: [
+        Query.greaterThanEqual('$createdAt', testStartIso),
+        Query.equal('action', ['ADMIN_PAUSE_REGISTRATION', 'ADMIN_OPEN_REGISTRATION', 'REGISTRATION_BIND']),
+      ],
     });
 
     // Teardown temporary clerk2 user if created
     if (temporaryClerk2Created && clerk2) {
-      await prisma.user.deleteMany({
-        where: { id: clerk2.id },
+      await tablesDB.deleteRow({
+        databaseId,
+        tableId: CORE_TABLES.USERS,
+        rowId: clerk2.id,
       });
     }
 
@@ -1293,12 +1415,10 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
 }
 
 runAdversarialPosConcurrencySuite()
-  .then(async () => {
-    await prisma.$disconnect();
+  .then(() => {
     process.exit(0);
   })
-  .catch(async (error: unknown) => {
+  .catch((error: unknown) => {
     console.error('Adversarial POS concurrency stress test failed:', error);
-    await prisma.$disconnect();
     process.exit(1);
   });

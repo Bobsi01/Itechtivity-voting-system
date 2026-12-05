@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import prisma from '../db/prisma';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -65,5 +64,4 @@ runPhase2Verification()
   .catch((err) => {
     console.error('Phase 2 QA Failed:', err);
     process.exit(1);
-  })
-  .finally(() => prisma.$disconnect());
+  });

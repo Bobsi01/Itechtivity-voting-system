@@ -42,14 +42,14 @@ function loadDotEnv() {
 async function syncSiteVariables(endpoint, headers) {
 
   const desiredVars = {
-    DATABASE_URL: process.env.DATABASE_URL || '',
-    DIRECT_URL: process.env.DIRECT_URL || '',
     EVENT_HMAC_SECRET: process.env.EVENT_HMAC_SECRET || '',
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET || '',
     NEXTAUTH_URL: `https://${PUBLIC_DOMAIN}`,
     APPWRITE_ENDPOINT: endpoint,
     APPWRITE_PROJECT_ID: process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027',
     APPWRITE_API_KEY: process.env.APPWRITE_API_KEY || '',
+    APPWRITE_CORE_DATABASE_ID: process.env.APPWRITE_CORE_DATABASE_ID || 'itech2027-core',
+    KEEP_WARM_SECRET: process.env.KEEP_WARM_SECRET || '',
     APPWRITE_STORAGE_BUCKET_ID: process.env.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf',
     APPWRITE_DATABASE_ID: process.env.APPWRITE_DATABASE_ID || 'itech2027-db',
     APPWRITE_VOTES_COLLECTION_ID: process.env.APPWRITE_VOTES_COLLECTION_ID || 'votes',
@@ -78,7 +78,7 @@ async function syncSiteVariables(endpoint, headers) {
   await Promise.all(
     entries.map(async ([key, value]) => {
       const existing = existingByKey.get(key);
-      const isSecret = key.includes('SECRET') || key.includes('API_KEY') || key.includes('DATABASE_URL') || key.includes('DIRECT_URL');
+      const isSecret = key.includes('SECRET') || key.includes('API_KEY');
 
       if (existing) {
         if (existing.value === value) return;
@@ -156,7 +156,8 @@ async function ensureSiteBuildRuntime(endpoint, headers, targetRuntime = 'node-2
       buildCommand: site.buildCommand || 'npm run build',
       outputDirectory: site.outputDirectory || '.next',
       adapter: site.adapter || 'ssr',
-      buildSpecification: site.buildSpecification || 's-2vcpu-2gb',
+      buildSpecification: site.buildSpecification || 's-4vcpu-4gb',
+      scopes: site.scopes || ['tablesdb.read', 'tablesdb.write', 'files.read', 'files.write', 'functions.execute'],
     }),
   });
 

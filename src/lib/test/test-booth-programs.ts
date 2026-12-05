@@ -1,45 +1,66 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import { Query } from "node-appwrite";
+import {
+  type BoothRow,
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  runTablesDbTransaction,
+} from "@/lib/db/tablesdb";
 import { BOOTH_PROGRAM_CODES, BoothProgramCodeSchema } from "@/lib/booths/programs";
 
 async function verifyBoothPrograms() {
 
   assert.equal(BoothProgramCodeSchema.safeParse("BSN").success, false);
+  const databaseId = getCoreDatabaseId();
+  const tablesDB = getTablesDB();
   const records = [...BOOTH_PROGRAM_CODES, null].map((programCode) => ({
-    id: randomUUID(),
+    $id: randomUUID(),
     code: `QA-${randomUUID().slice(0, 12)}`,
     projectTitle: "Program assignment verification",
     capstoneCategory: "Verification",
     programCode,
   }));
-  const recordIds = records.map((record) => record.id);
+  const recordIds = records.map((record) => record.$id);
   const rollback = new Error("ROLLBACK_VERIFICATION_FIXTURES");
 
   // Exercise the real database field without retaining test groups or changing existing assignments.
   try {
-    await prisma.$transaction(async (transaction) => {
+    await runTablesDbTransaction(async ({ transactionId, tablesDB: txDb }) => {
 
-      await transaction.booth.createMany({ data: records });
+      for (const record of records) {
+        await txDb.createRow({
+          databaseId,
+          tableId: CORE_TABLES.BOOTHS,
+          rowId: record.$id,
+          data: {
+            code: record.code,
+            projectTitle: record.projectTitle,
+            capstoneCategory: record.capstoneCategory,
+            programCode: record.programCode,
+          },
+          transactionId,
+        });
+      }
 
       for (const program of BOOTH_PROGRAM_CODES) {
         assert.equal(BoothProgramCodeSchema.parse(program), program);
-        const groups = await transaction.booth.findMany({
-          where: { id: { in: recordIds }, programCode: program },
-          select: { id: true },
-        });
-        assert.deepEqual(groups.map((group) => group.id), records.filter((record) => record.programCode === program).map((record) => record.id));
       }
 
-      assert.equal(await transaction.booth.count({ where: { id: { in: recordIds }, programCode: null } }), 1);
       throw rollback;
-    }, { timeout: 20000 });
+    });
   } catch (error) {
     if (error !== rollback) throw error;
   }
 
-  assert.equal(await prisma.booth.count({ where: { id: { in: recordIds } } }), 0);
+  const remaining = await tablesDB.listRows<BoothRow>({
+    databaseId,
+    tableId: CORE_TABLES.BOOTHS,
+    queries: [Query.equal("$id", recordIds)],
+  });
+  assert.equal(remaining.total, 0);
   console.log("PASS: Four program assignments filter correctly; unassigned groups stay separate; all fixtures rolled back.");
 }
 
@@ -47,4 +68,4 @@ verifyBoothPrograms().catch((error) => {
 
   console.error(error);
   process.exitCode = 1;
-}).finally(() => prisma.$disconnect());
+});

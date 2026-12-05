@@ -1,7 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  type AcademicProgramRow,
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+} from '@/lib/db/tablesdb';
 import { encodeStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -204,9 +215,16 @@ async function runBrowserQaSuite() {
     assert(true, `Newly created academic program ${testProgramCode} rendered in admin table`);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05_admin_program_added.png') });
 
-    // Verify program exists in PostgreSQL
-    const dbProgram = await prisma.academicProgram.findUnique({ where: { code: testProgramCode } });
-    assert(dbProgram !== null, `Program ${testProgramCode} verified in PostgreSQL database`);
+    // Verify program exists in TablesDB
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const dbProgramList = await tablesDB.listRows<AcademicProgramRow>({
+      databaseId,
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      queries: [Query.equal('code', testProgramCode), Query.limit(1)],
+    });
+    const dbProgram = dbProgramList.rows[0] || null;
+    assert(dbProgram !== null, `Program ${testProgramCode} verified in TablesDB database`);
 
     // -------------------------------------------------------------
     // PHASE 4: Production Station Batch Ticket Sheet Generation
@@ -280,13 +298,14 @@ async function runBrowserQaSuite() {
     console.log('\n--- PHASE 5: Registration Desk Card Activation ---');
 
     // Find freshly generated unactivated card from the DB
-    const freshCard = await prisma.bingoCard.findFirst({
-      where: { status: 'GENERATED' },
-      include: { stubs: true },
-      orderBy: { createdAt: 'desc' },
+    const freshCardList = await tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [Query.equal('status', CardStatus.GENERATED), Query.orderDesc('$createdAt'), Query.limit(1)],
     });
+    const freshCard = freshCardList.rows[0] || null;
 
-    assert(freshCard !== null, 'Found freshly generated unactivated card in PostgreSQL');
+    assert(freshCard !== null, 'Found freshly generated unactivated card in TablesDB');
     const targetCardSerial = freshCard!.cardSerial;
 
     await page.goto(`${BASE_URL}/registration`, { waitUntil: 'networkidle2' });
@@ -353,13 +372,20 @@ async function runBrowserQaSuite() {
     assert(true, 'Registration card successfully activated & bound');
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09_registration_success.png') });
 
-    // Verify PostgreSQL state changed to ACTIVATED
-    const verifiedCard = await prisma.bingoCard.findUnique({
-      where: { id: freshCard!.id },
-      include: { stubs: true },
+    // Verify TablesDB state changed to ACTIVATED
+    const verifiedCardRow = await tablesDB.getRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: freshCard!.$id,
     });
-    assert(verifiedCard?.status === 'ACTIVATED', 'PostgreSQL confirms BingoCard status is ACTIVATED');
-    assert(verifiedCard?.stubs[0].status === 'ACTIVATED', 'PostgreSQL confirms TicketStubs are ACTIVATED');
+    const verifiedStubs = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal('bingoCardId', freshCard!.$id)],
+      databaseId
+    );
+    const verifiedCard = { ...verifiedCardRow, stubs: verifiedStubs };
+    assert(verifiedCard?.status === CardStatus.ACTIVATED, 'TablesDB confirms BingoCard status is ACTIVATED');
+    assert(verifiedCard?.stubs[0]?.status === StubStatus.ACTIVATED, 'TablesDB confirms TicketStubs are ACTIVATED');
 
     // -------------------------------------------------------------
     // PHASE 6: Mobile Exhibitor Scanner & Anti-Double-Spend Defense
@@ -482,9 +508,13 @@ async function runBrowserQaSuite() {
     assert(true, 'Valid stub accepted and vote registered!');
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '12_vote_accepted.png') });
 
-    // Verify stub is marked REDEEMED in PostgreSQL
-    const redeemedStub = await prisma.ticketStub.findUnique({ where: { id: stubSlot1.id } });
-    assert(redeemedStub?.status === 'REDEEMED', 'PostgreSQL confirms TicketStub status transitioned to REDEEMED');
+    // Verify stub is marked REDEEMED in TablesDB
+    const redeemedStub = await tablesDB.getRow<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      rowId: stubSlot1.$id,
+    });
+    assert(redeemedStub?.status === StubStatus.REDEEMED, 'TablesDB confirms TicketStub status transitioned to REDEEMED');
 
     // Crucial: Wait 2.2 seconds to allow scanner 1800ms debounce to reset isProcessingScanRef
     console.log('Waiting for scanner debounce cooldown before double-spend test (2.2s)...');
@@ -530,8 +560,10 @@ async function runBrowserQaSuite() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '14_logout_clean.png') });
 
     // Clean up temporary test academic programs created during QA runs
-    await prisma.academicProgram.deleteMany({
-      where: { code: { startsWith: 'CYBER' } },
+    await tablesDB.deleteRows({
+      databaseId,
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      queries: [Query.startsWith('code', 'CYBER')],
     });
 
     console.log('\n===============================================================');
@@ -544,7 +576,6 @@ async function runBrowserQaSuite() {
     }
   } finally {
     await browser.close();
-    await prisma.$disconnect();
   }
 }
 

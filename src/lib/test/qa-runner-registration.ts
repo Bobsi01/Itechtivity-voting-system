@@ -2,7 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import prisma from "@/lib/db/prisma";
+import { ID, Query } from "node-appwrite";
+import {
+  type BingoCardRow,
+  CORE_TABLES,
+  CardStatus,
+  StubStatus,
+  type TicketStubRow,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+} from "@/lib/db/tablesdb";
 import { generateStubSignature } from "@/lib/crypto/stub-tokens";
 import { runFullStandardsAudit } from "@/lib/test/standards-checker";
 
@@ -11,11 +21,14 @@ const SCREENSHOT_DIR = path.join(process.cwd(), "storage", "qa-screenshots");
 const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
 async function ensureGeneratedCard() {
-  let card = await prisma.bingoCard.findFirst({
-    where: { status: "GENERATED" },
-    include: { stubs: true },
-    orderBy: { createdAt: "desc" },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const cardList = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.equal("status", CardStatus.GENERATED), Query.orderDesc("$createdAt"), Query.limit(1)],
   });
+  let card = cardList.rows[0];
 
   if (!card) {
     console.log("[Agent 3] No GENERATED card found; seeding test card in database...");
@@ -23,22 +36,34 @@ async function ensureGeneratedCard() {
     const cardSerial = `B27-B${batchNum}-0001`;
     const secret = process.env.EVENT_HMAC_SECRET;
     if (!secret || secret.length < 32) throw new Error("Missing test signing secret");
-    card = await prisma.bingoCard.create({
+    card = await tablesDB.createRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: ID.unique(),
       data: {
         cardSerial,
         masterQrHash: `MASTER:${cardSerial}`,
-        status: "GENERATED",
-        stubs: {
-          create: Array.from({ length: 6 }, (_, i) => ({
-            stubSerial: `${cardSerial}-S${i + 1}`,
-            slotNumber: i + 1,
-            status: "INACTIVE",
-            signatureHash: generateStubSignature(`${cardSerial}-S${i + 1}`, i + 1, secret),
-          })),
-        },
+        transactionId: null,
+        pdfBatchId: null,
+        activatedAt: null,
+        status: CardStatus.GENERATED,
       },
-      include: { stubs: true },
     });
+    for (let i = 0; i < 6; i += 1) {
+      await tablesDB.createRow({
+        databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        rowId: ID.unique(),
+        data: {
+          bingoCardId: card.$id,
+          cardSerial,
+          stubSerial: `${cardSerial}-S${i + 1}`,
+          slotNumber: i + 1,
+          status: StubStatus.INACTIVE,
+          signatureHash: generateStubSignature(`${cardSerial}-S${i + 1}`, i + 1, secret),
+        },
+      });
+    }
   }
 
   return card;
@@ -153,11 +178,19 @@ async function main() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "desktop_1080p_08_registration_receipt.png") });
 
     // Verify DB transition
-    const verifiedCard = await prisma.bingoCard.findUnique({
-      where: { id: freshCard.id },
-      include: { stubs: true },
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const verifiedCard = await tablesDB.getRow<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      rowId: freshCard.$id,
     });
-    if (verifiedCard?.status !== "ACTIVATED" || verifiedCard.stubs[0].status !== "ACTIVATED") {
+    const verifiedStubs = await listAllRows<TicketStubRow>(
+      CORE_TABLES.TICKET_STUBS,
+      [Query.equal("bingoCardId", freshCard.$id)],
+      databaseId
+    );
+    if (verifiedCard?.status !== CardStatus.ACTIVATED || verifiedStubs[0]?.status !== StubStatus.ACTIVATED) {
       throw new Error("Database transaction failed: card or stubs not in ACTIVATED status");
     }
     console.log("[Agent 3] Database transaction confirmed: BingoCard and 6 TicketStubs transitioned to ACTIVATED");
@@ -180,7 +213,6 @@ async function main() {
     console.log("===============================================================================");
   } finally {
     await browser.close();
-    await prisma.$disconnect();
     try {
       fs.rmSync(profileDir, { recursive: true, force: true });
     } catch {
