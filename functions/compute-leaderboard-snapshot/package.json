@@ -2,10 +2,9 @@
   "name": "compute-leaderboard-snapshot",
   "version": "1.0.0",
   "type": "module",
-  "description": "Appwrite Function to aggregate live vote rankings from Supabase and cache in Appwrite Database for high-concurrency spectators",
+  "description": "Appwrite Function to aggregate live vote tallies from itech2027-core TablesDB and upsert leaderboard_cache/latest-tally in itech2027-db",
   "main": "src/main.js",
   "dependencies": {
-    "node-appwrite": "^31.3.0",
-    "pg": "^8.23.1"
+    "node-appwrite": "^31.3.0"
   }
 }

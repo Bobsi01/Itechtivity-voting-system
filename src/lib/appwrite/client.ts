@@ -1,4 +1,4 @@
-import { Client, Realtime } from 'appwrite';
+import { Channel, Client, ImageFormat, Realtime, Storage } from 'appwrite';
 import type { RealtimeResponseEvent, RealtimeSubscription } from 'appwrite';
 import {
   VoteBroadcastSchema,
@@ -28,6 +28,7 @@ const ORIGINAL_CLIENT_SUBSCRIBE = Client.prototype.subscribe;
 
 let clientInstance: Client | null = null;
 let realtimeInstance: Realtime | null = null;
+let storageInstance: Storage | null = null;
 
 export function getAppwriteBrowserClient(): Client {
 
@@ -47,6 +48,34 @@ function getAppwriteRealtimeClient(): Realtime {
   }
 
   return realtimeInstance;
+}
+
+function getAppwriteStorageClient(): Storage {
+
+  if (!storageInstance) {
+    storageInstance = new Storage(getAppwriteBrowserClient());
+  }
+
+  return storageInstance;
+}
+
+/**
+ * Returns an optimized WebP preview URL for booth logos via Appwrite Storage.
+ */
+export function getBoothLogoPreviewUrl(
+  fileId: string,
+  options: { width?: number; height?: number; quality?: number } = {}
+): string {
+
+  const bucketId = process.env.NEXT_PUBLIC_APPWRITE_BOOTH_LOGOS_BUCKET_ID || 'booth-logos';
+  return getAppwriteStorageClient().getFilePreview({
+    bucketId,
+    fileId,
+    width: options.width,
+    height: options.height,
+    quality: options.quality ?? 85,
+    output: ImageFormat.Webp,
+  });
 }
 
 function canUseAppwriteRealtime(): boolean {
@@ -74,6 +103,7 @@ const APPWRITE_SYSTEM_FIELDS = new Set([
   '$permissions',
   '$databaseId',
   '$collectionId',
+  '$tableId',
 ]);
 
 const UNSUBSCRIBE_DEFER_MS = 150;
@@ -91,7 +121,7 @@ interface ChannelSubscription {
 const channelSubscriptions = new Map<string, ChannelSubscription>();
 
 /**
- * Strips only Appwrite document system metadata fields from plain objects
+ * Strips only Appwrite row/document system metadata fields from plain objects
  * while preserving all other keys so strict Zod schemas still reject PII.
  */
 export function stripAppwriteDocumentMetadata(raw: unknown): unknown {
@@ -226,7 +256,7 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
 
 /**
  * Subscribes to real-time vote updates via Appwrite Realtime WebSocket.
- * Channel: databases.[id].collections.votes.documents
+ * Channel: tablesdb.[id].tables.votes.rows
  */
 export function subscribeToVoteEvents(
   onVoteUpdate: (data: VoteBroadcastPayload) => void
@@ -238,8 +268,11 @@ export function subscribeToVoteEvents(
     }
 
     const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.NEXT_PUBLIC_APPWRITE_VOTES_COLLECTION_ID || 'votes';
-    const channel = `databases.${databaseId}.collections.${collectionId}.documents`;
+    const tableId =
+      process.env.NEXT_PUBLIC_APPWRITE_VOTES_TABLE_ID ||
+      process.env.NEXT_PUBLIC_APPWRITE_VOTES_COLLECTION_ID ||
+      'votes';
+    const channel = Channel.tablesdb(databaseId).table(tableId).row().toString();
 
     return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
       if (
@@ -263,7 +296,7 @@ export function subscribeToVoteEvents(
 
 /**
  * Subscribes to real-time asynchronous PDF batch completion updates via Appwrite Realtime WebSocket.
- * Channel: databases.[id].collections.pdf_batches.documents
+ * Channel: tablesdb.[id].tables.pdf_batches.rows
  */
 export function subscribeToBatchEvents(
   onBatchUpdate: (data: BatchBroadcastPayload) => void
@@ -275,8 +308,11 @@ export function subscribeToBatchEvents(
     }
 
     const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.NEXT_PUBLIC_APPWRITE_PDF_BATCHES_COLLECTION_ID || 'pdf_batches';
-    const channel = `databases.${databaseId}.collections.${collectionId}.documents`;
+    const tableId =
+      process.env.NEXT_PUBLIC_APPWRITE_PDF_BATCHES_TABLE_ID ||
+      process.env.NEXT_PUBLIC_APPWRITE_PDF_BATCHES_COLLECTION_ID ||
+      'pdf_batches';
+    const channel = Channel.tablesdb(databaseId).table(tableId).row().toString();
 
     return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
       if (
@@ -299,7 +335,7 @@ export function subscribeToBatchEvents(
 }
 
 /**
- * Shared helper for subscribing to system_events collection with strict Zod validation.
+ * Shared helper for subscribing to system_events table with strict Zod validation.
  */
 function subscribeToSystemEvents<T>(
   expectedEventType: string,
@@ -313,8 +349,11 @@ function subscribeToSystemEvents<T>(
     }
 
     const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.NEXT_PUBLIC_APPWRITE_SYSTEM_EVENTS_COLLECTION_ID || 'system_events';
-    const channel = `databases.${databaseId}.collections.${collectionId}.documents`;
+    const tableId =
+      process.env.NEXT_PUBLIC_APPWRITE_SYSTEM_EVENTS_TABLE_ID ||
+      process.env.NEXT_PUBLIC_APPWRITE_SYSTEM_EVENTS_COLLECTION_ID ||
+      'system_events';
+    const channel = Channel.tablesdb(databaseId).table(tableId).row().toString();
 
     return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
       if (
@@ -343,7 +382,7 @@ function subscribeToSystemEvents<T>(
 
 /**
  * Subscribes to real-time registration transaction events via Appwrite Realtime WebSocket.
- * Channel: databases.[id].collections.system_events.documents
+ * Channel: tablesdb.[id].tables.system_events.rows
  */
 export function subscribeToRegistrationEvents(
   onRegistrationUpdate: (payload: RegistrationBroadcastPayload) => void
@@ -358,7 +397,7 @@ export function subscribeToRegistrationEvents(
 
 /**
  * Subscribes to real-time card activation events via Appwrite Realtime WebSocket.
- * Channel: databases.[id].collections.system_events.documents
+ * Channel: tablesdb.[id].tables.system_events.rows
  */
 export function subscribeToCardActivationEvents(
   onCardUpdate: (payload: CardBatchActivatedBroadcastPayload) => void
@@ -373,7 +412,7 @@ export function subscribeToCardActivationEvents(
 
 /**
  * Subscribes to real-time system configuration and voting freeze events via Appwrite Realtime WebSocket.
- * Channel: databases.[id].collections.system_events.documents
+ * Channel: tablesdb.[id].tables.system_events.rows
  */
 export function subscribeToSystemConfigEvents(
   onConfigUpdate: (payload: SystemConfigBroadcastPayload) => void
@@ -388,7 +427,7 @@ export function subscribeToSystemConfigEvents(
 
 /**
  * Subscribes to real-time administrative audit log notification events via Appwrite Realtime WebSocket.
- * Channel: databases.[id].collections.system_events.documents
+ * Channel: tablesdb.[id].tables.system_events.rows
  */
 export function subscribeToAuditEvents(
   onAuditUpdate: (payload: AuditBroadcastPayload) => void

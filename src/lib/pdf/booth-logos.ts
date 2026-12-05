@@ -17,6 +17,8 @@ function isPrintableImage(buffer: Buffer): boolean {
     || (buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255);
 }
 
+const ALLOWED_PREVIEW_PARAMS = new Set(['project', 'output', 'width', 'height', 'quality']);
+
 function getManagedFileId(rawUrl: string): string | null {
 
   try {
@@ -28,14 +30,25 @@ function getManagedFileId(rawUrl: string): string | null {
 
     if (candidate.origin !== endpoint.origin || candidate.username || candidate.password
       || candidate.hash || !candidate.pathname.startsWith(prefix)
-      || candidate.searchParams.get('project') !== projectId
-      || [...candidate.searchParams.keys()].length !== 1) {
+      || candidate.searchParams.get('project') !== projectId) {
       return null;
     }
 
     const suffix = candidate.pathname.slice(prefix.length);
-    const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]{0,35})\/view$/.exec(suffix);
-    return match?.[1] ?? null;
+    const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]{0,35})\/(view|preview)$/.exec(suffix);
+    if (!match) {
+      return null;
+    }
+
+    const paramKeys = [...candidate.searchParams.keys()];
+    if (match[2] === 'view' && paramKeys.length !== 1) {
+      return null;
+    }
+    if (match[2] === 'preview' && !paramKeys.every((key) => ALLOWED_PREVIEW_PARAMS.has(key))) {
+      return null;
+    }
+
+    return match[1];
   } catch {
     return null;
   }

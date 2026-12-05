@@ -1,12 +1,9 @@
 import crypto from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import pg from 'pg';
-import { createDatabasePoolConfig } from './database-config.js';
-import { Client, Storage, Databases, ID } from 'node-appwrite';
+import { ID, Query } from 'node-appwrite';
 import { InputFile } from 'node-appwrite/file';
-
-const { Pool } = pg;
+import { createAppwritePdfConfig } from './database-config.js';
 
 const A4_WIDTH_PT = 595.28;
 const A4_HEIGHT_PT = 841.89;
@@ -22,7 +19,20 @@ const CARD_HEIGHT_PT = PRINTABLE_HEIGHT_PT / CARDS_PER_COL;
 const CUT_VERTICAL_X = A4_WIDTH_PT / 2;
 const CUT_HORIZONTAL_Y = A4_HEIGHT_PT / 2;
 
+// Cap at 140 cards so 140 cards + 840 stubs + 1 batch update = 981 rows (< 1,000 Appwrite Pro tx limit)
+const MAX_BATCH_CARDS = 140;
+const MAX_TX_RETRIES = 3;
+
+const CORE_TABLES = {
+  AWARDS: 'awards',
+  BINGO_CARDS: 'bingo_cards',
+  TICKET_STUBS: 'ticket_stubs',
+  PDF_BATCHES: 'pdf_batches',
+  SEQUENCE_COUNTERS: 'sequence_counters',
+};
+
 function getBoothCode(row, column) {
+
   // Center 2x2 Master QR Block occupies columns 3 & 4 and rows 2 & 3
   if ((column === 3 || column === 4) && (row === 2 || row === 3)) {
     return null;
@@ -84,13 +94,13 @@ function drawSheetGuidelines(doc) {
   doc.moveTo(CUT_VERTICAL_X, 0).lineTo(CUT_VERTICAL_X, A4_HEIGHT_PT).stroke();
   doc.moveTo(0, CUT_HORIZONTAL_Y).lineTo(A4_WIDTH_PT, CUT_HORIZONTAL_Y).stroke();
 
-  const m = MARGIN_PT;
+  const margin = MARGIN_PT;
   const tick = 10;
   doc.undash().strokeColor('#bbbbbb').lineWidth(0.4);
-  doc.moveTo(m - tick, m).lineTo(m, m).lineTo(m, m - tick).stroke();
-  doc.moveTo(A4_WIDTH_PT - m + tick, m).lineTo(A4_WIDTH_PT - m, m).lineTo(A4_WIDTH_PT - m, m - tick).stroke();
-  doc.moveTo(m - tick, A4_HEIGHT_PT - m).lineTo(m, A4_HEIGHT_PT - m).lineTo(m, A4_HEIGHT_PT - m + tick).stroke();
-  doc.moveTo(A4_WIDTH_PT - m + tick, A4_HEIGHT_PT - m).lineTo(A4_WIDTH_PT - m, A4_HEIGHT_PT - m).lineTo(A4_WIDTH_PT - m, A4_HEIGHT_PT - m + tick).stroke();
+  doc.moveTo(margin - tick, margin).lineTo(margin, margin).lineTo(margin, margin - tick).stroke();
+  doc.moveTo(A4_WIDTH_PT - margin + tick, margin).lineTo(A4_WIDTH_PT - margin, margin).lineTo(A4_WIDTH_PT - margin, margin - tick).stroke();
+  doc.moveTo(margin - tick, A4_HEIGHT_PT - margin).lineTo(margin, A4_HEIGHT_PT - margin).lineTo(margin, A4_HEIGHT_PT - margin + tick).stroke();
+  doc.moveTo(A4_WIDTH_PT - margin + tick, A4_HEIGHT_PT - margin).lineTo(A4_WIDTH_PT - margin, A4_HEIGHT_PT - margin).lineTo(A4_WIDTH_PT - margin, A4_HEIGHT_PT - margin + tick).stroke();
   doc.restore();
 }
 
@@ -133,34 +143,31 @@ function renderSingleCardQuadrant(doc, bounds, card) {
   const cellW = gridW / cols;
   const cellH = gridHeight / rows;
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const cx = gridX + c * cellW;
-      const cy = gridY + r * cellH;
-      const isCenterBlock = (c === 3 || c === 4) && (r === 2 || r === 3);
+  for (let rowIndex = 0; rowIndex < rows; rowIndex++) {
+    for (let colIndex = 0; colIndex < cols; colIndex++) {
+      const cellX = gridX + colIndex * cellW;
+      const cellY = gridY + rowIndex * cellH;
+      const isCenterBlock = (colIndex === 3 || colIndex === 4) && (rowIndex === 2 || rowIndex === 3);
 
       if (isCenterBlock) {
-        if (r === 2 && c === 3) {
+        if (rowIndex === 2 && colIndex === 3) {
           const masterW = cellW * 2;
           const masterH = cellH * 2;
           doc.strokeColor('#000000').lineWidth(0.65);
-          doc.rect(cx + 0.5, cy + 0.5, masterW - 1, masterH - 1).stroke();
+          doc.rect(cellX + 0.5, cellY + 0.5, masterW - 1, masterH - 1).stroke();
 
-          // 1. "CSD" label enlarged by 30% (7.8pt) prominently on top
-          const csdY = cy + 2.5;
+          const csdY = cellY + 2.5;
           doc.font('Helvetica-Bold').fontSize(7.8).fillColor('#000000');
-          doc.text('CSD', cx + 1, csdY, { width: masterW - 2, align: 'center' });
+          doc.text('CSD', cellX + 1, csdY, { width: masterW - 2, align: 'center' });
 
-          // 2. Vector QR Code sized for scannability (~44.5pt / 1.57cm)
           const qrSize = 44.5;
-          const qrX = cx + (masterW - qrSize) / 2;
+          const qrX = cellX + (masterW - qrSize) / 2;
           const qrY = csdY + 10.5;
           renderVectorQr(doc, `MASTER:${card.cardSerial}`, qrX, qrY, qrSize);
 
-          // 3. Card serial code directly below the QR
           const serialY = qrY + qrSize + 2.5;
           doc.font('Courier-Bold').fontSize(4.8).fillColor('#000000');
-          doc.text(`#${card.cardSerial}`, cx + 1, serialY, {
+          doc.text(`#${card.cardSerial}`, cellX + 1, serialY, {
             width: masterW - 2,
             align: 'center',
             lineBreak: false,
@@ -170,18 +177,18 @@ function renderSingleCardQuadrant(doc, bounds, card) {
       }
 
       doc.strokeColor('#888888').lineWidth(0.35);
-      doc.rect(cx + 0.5, cy + 0.5, cellW - 1, cellH - 1).stroke();
+      doc.rect(cellX + 0.5, cellY + 0.5, cellW - 1, cellH - 1).stroke();
 
-      const boothCode = getBoothCode(r, c);
+      const boothCode = getBoothCode(rowIndex, colIndex);
       if (!boothCode) continue;
 
       doc.font('Helvetica-Bold').fontSize(5.5).fillColor('#000000');
-      doc.text(boothCode, cx + 1, cy + 2.5, { width: cellW - 2, align: 'center' });
+      doc.text(boothCode, cellX + 1, cellY + 2.5, { width: cellW - 2, align: 'center' });
 
       doc.strokeColor('#bbbbbb').lineWidth(0.25);
-      doc.rect(cx + 3, cy + 9.5, cellW - 6, cellH - 12.5).stroke();
+      doc.rect(cellX + 3, cellY + 9.5, cellW - 6, cellH - 12.5).stroke();
       doc.font('Helvetica').fontSize(4.5).fillColor('#666666');
-      doc.text('STAMP', cx + 3, cy + 15, { width: cellW - 6, align: 'center' });
+      doc.text('STAMP', cellX + 3, cellY + 15, { width: cellW - 6, align: 'center' });
     }
   }
 
@@ -198,45 +205,121 @@ function renderSingleCardQuadrant(doc, bounds, card) {
   const stubY = perforationY + 1;
   const innerStubH = stubHeight - 2;
 
-  for (let s = 0; s < card.stubs.length; s++) {
-    const stub = card.stubs[s];
-    const sx = x + s * stubWidth;
+  for (let stubIndex = 0; stubIndex < card.stubs.length; stubIndex++) {
+    const stub = card.stubs[stubIndex];
+    const stubX = x + stubIndex * stubWidth;
 
-    if (s > 0) {
+    if (stubIndex > 0) {
       doc.strokeColor('#555555').lineWidth(0.4).dash(2, { space: 2 });
-      doc.moveTo(sx, stubY).lineTo(sx, stubY + innerStubH).stroke();
+      doc.moveTo(stubX, stubY).lineTo(stubX, stubY + innerStubH).stroke();
     }
 
     const qrSize = 32;
-    const qrX = sx + (stubWidth - qrSize) / 2;
+    const qrX = stubX + (stubWidth - qrSize) / 2;
     const qrY = stubY + 3;
 
     renderVectorQr(doc, stub.qrPayload, qrX, qrY, qrSize);
 
     doc.undash();
     doc.font('Courier-Bold').fontSize(4.2).fillColor('#000000');
-    doc.text(`#${stub.stubSerial}`, sx + 1, qrY + qrSize + 1.5, { width: stubWidth - 2, align: 'center' });
+    doc.text(`#${stub.stubSerial}`, stubX + 1, qrY + qrSize + 1.5, { width: stubWidth - 2, align: 'center' });
 
     if (stub.verificationCode) {
       doc.font('Courier-Bold').fontSize(4).fillColor('#222222');
-      doc.text(`PIN:${stub.verificationCode}`, sx + 1, qrY + qrSize + 6.5, { width: stubWidth - 2, align: 'center' });
+      doc.text(`PIN:${stub.verificationCode}`, stubX + 1, qrY + qrSize + 6.5, { width: stubWidth - 2, align: 'center' });
     }
 
     doc.font('Helvetica-Bold').fontSize(4.8).fillColor('#000000');
-    doc.text(`SLOT ${stub.slotNumber}`, sx + 1, qrY + qrSize + 12, { width: stubWidth - 2, align: 'center' });
+    doc.text(`SLOT ${stub.slotNumber}`, stubX + 1, qrY + qrSize + 12, { width: stubWidth - 2, align: 'center' });
 
     doc.font('Helvetica-Bold').fontSize(4.3).fillColor('#222222');
-    doc.text(stub.awardTitle.toUpperCase(), sx + 1, qrY + qrSize + 18.5, {
+    doc.text(stub.awardTitle.toUpperCase(), stubX + 1, qrY + qrSize + 18.5, {
       width: stubWidth - 2,
       align: 'center',
       lineGap: 0.5,
     });
 
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#bbbbbb');
-    doc.text('VOTE', sx + 1, stubY + innerStubH - 10, { width: stubWidth - 2, align: 'center' });
+    doc.text('VOTE', stubX + 1, stubY + innerStubH - 10, { width: stubWidth - 2, align: 'center' });
   }
 
   doc.restore();
+}
+
+async function allocateNextBatchNumber(tablesDB, coreDatabaseId) {
+
+  try {
+    const updatedCounter = await tablesDB.incrementRowColumn({
+      databaseId: coreDatabaseId,
+      tableId: CORE_TABLES.SEQUENCE_COUNTERS,
+      rowId: 'pdf_batch_number',
+      column: 'value',
+      value: 1,
+    });
+    return updatedCounter.value;
+  } catch (err) {
+    if (err?.code !== 404) {
+      throw err;
+    }
+
+    const existingBatches = await tablesDB.listRows({
+      databaseId: coreDatabaseId,
+      tableId: CORE_TABLES.PDF_BATCHES,
+      queries: [Query.orderDesc('batchNumber'), Query.limit(1)],
+    });
+    const nextValue = (existingBatches.rows?.[0]?.batchNumber ?? 0) + 1;
+
+    await tablesDB.createRow({
+      databaseId: coreDatabaseId,
+      tableId: CORE_TABLES.SEQUENCE_COUNTERS,
+      rowId: 'pdf_batch_number',
+      data: { value: nextValue },
+    });
+
+    return nextValue;
+  }
+}
+
+async function runTablesDbTransaction(tablesDB, work) {
+
+  let lastError = null;
+
+  for (let attempt = 0; attempt <= MAX_TX_RETRIES; attempt += 1) {
+    const transaction = await tablesDB.createTransaction({ ttl: 60 });
+
+    try {
+      const result = await work(transaction.$id);
+
+      await tablesDB.updateTransaction({
+        transactionId: transaction.$id,
+        commit: true,
+      });
+
+      return result;
+    } catch (err) {
+      lastError = err;
+
+      try {
+        await tablesDB.updateTransaction({
+          transactionId: transaction.$id,
+          rollback: true,
+        });
+      } catch {
+        // Best-effort rollback before retry or re-throw
+      }
+
+      const isConflict = err?.code === 409 && err?.type === 'transaction_conflict';
+      if (isConflict && attempt < MAX_TX_RETRIES) {
+        const backoffMs = 25 * (attempt + 1) + Math.floor(Math.random() * 25);
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+        continue;
+      }
+
+      throw err;
+    }
+  }
+
+  throw lastError;
 }
 
 export default async ({ req, res, log, error }) => {
@@ -253,43 +336,84 @@ export default async ({ req, res, log, error }) => {
     return res.json({ success: false, error: 'INVALID_JSON_PAYLOAD' }, 400);
   }
 
-  const batchId = payload.batchId || null;
-  const batchNumber = Number(payload.batchNumber || 1);
-  const totalCards = Number(payload.totalCards || 20);
-  const totalSheets = Math.ceil(totalCards / CARDS_PER_SHEET);
-  const secretKey = process.env.EVENT_HMAC_SECRET;
-  const fileName = payload.fileName || `bingo-batch-${batchNumber.toString().padStart(3, '0')}-cards-1-${totalCards}.pdf`;
+  const totalCards = Number(payload.totalCards ?? 20);
+  if (!Number.isInteger(totalCards) || totalCards < 4 || totalCards > MAX_BATCH_CARDS || totalCards % 4 !== 0) {
+    error(`Invalid totalCards (${totalCards}). Must be a multiple of 4 between 4 and ${MAX_BATCH_CARDS}.`);
+    return res.json({ success: false, error: 'INVALID_BATCH_SIZE' }, 400);
+  }
 
+  const secretKey = process.env.EVENT_HMAC_SECRET;
   if (!secretKey || secretKey.length < 32) {
     error('Missing or weak EVENT_HMAC_SECRET');
     return res.json({ success: false, error: 'INVALID_HMAC_SECRET' }, 500);
   }
 
-  const awardsList = Array.isArray(payload.awardsList) && payload.awardsList.length > 0
-    ? payload.awardsList
-    : [
-        { slotNumber: 1, title: "People's Choice" },
-        { slotNumber: 2, title: "Dream Team" },
-        { slotNumber: 3, title: "Most Aesthetic Booth" },
-        { slotNumber: 4, title: "Best Interactive Demonstration" },
-        { slotNumber: 5, title: "Best Software Product" },
-        { slotNumber: 6, title: "Best Innovation" },
-      ];
-
-  const appwriteEndpoint = process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
-  const appwriteProjectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
-  const appwriteApiKey = process.env.APPWRITE_API_KEY;
-  const bucketId = process.env.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf';
-  const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-  const batchesCollectionId = process.env.APPWRITE_PDF_BATCHES_COLLECTION_ID || 'pdf_batches';
-  const databaseUrl = process.env.DATABASE_URL;
-
-  if (batchId && !databaseUrl) {
-    error('Missing pooled DATABASE_URL for batch persistence.');
-    return res.json({ success: false, error: 'MISSING_DATABASE_URL' }, 500);
+  if (!process.env.APPWRITE_API_KEY) {
+    error('Missing APPWRITE_API_KEY.');
+    return res.json({ success: false, error: 'MISSING_APPWRITE_API_KEY' }, 500);
   }
 
+  const {
+    tablesDB,
+    storage,
+    coreDatabaseId,
+    realtimeDatabaseId,
+    bucketId,
+    batchesRealtimeTableId,
+  } = createAppwritePdfConfig();
+
+  let activeBatchId = typeof payload.batchId === 'string' && payload.batchId.trim().length > 0
+    ? payload.batchId.trim()
+    : null;
+
   try {
+    const batchNumber = Number.isSafeInteger(Number(payload.batchNumber)) && Number(payload.batchNumber) >= 1
+      ? Number(payload.batchNumber)
+      : await allocateNextBatchNumber(tablesDB, coreDatabaseId);
+
+    const totalSheets = Math.ceil(totalCards / CARDS_PER_SHEET);
+    const fileName = payload.fileName || `bingo-batch-${batchNumber.toString().padStart(3, '0')}-cards-1-${totalCards}.pdf`;
+
+    if (!activeBatchId) {
+      const reservedBatch = await tablesDB.createRow({
+        databaseId: coreDatabaseId,
+        tableId: CORE_TABLES.PDF_BATCHES,
+        rowId: ID.unique(),
+        data: {
+          batchNumber,
+          fileId: null,
+          fileName,
+          fileSize: null,
+          totalCards,
+          totalSheets,
+          status: 'GENERATING',
+        },
+      });
+      activeBatchId = reservedBatch.$id;
+    }
+
+    const coreAwardsResponse = await tablesDB.listRows({
+      databaseId: coreDatabaseId,
+      tableId: CORE_TABLES.AWARDS,
+      queries: [Query.orderAsc('slotNumber'), Query.limit(6)],
+    });
+    const coreAwards = Array.isArray(coreAwardsResponse.rows) ? coreAwardsResponse.rows : [];
+    const awardBySlot = new Map(coreAwards.map((award) => [award.slotNumber, award]));
+
+    const rawAwardsList = Array.isArray(payload.awardsList) && payload.awardsList.length > 0
+      ? payload.awardsList.slice(0, 6)
+      : coreAwards.map((award) => ({
+          awardId: award.$id,
+          slotNumber: award.slotNumber,
+          title: award.title,
+        }));
+
+    const awardsList = rawAwardsList.map((award) => ({
+      awardId: award.awardId || awardBySlot.get(award.slotNumber)?.$id || `slot-${award.slotNumber}`,
+      slotNumber: Number(award.slotNumber),
+      title: String(award.title),
+    }));
+
     log(`Starting vector PDF generation for Batch #${batchNumber} (${totalCards} cards, ${totalSheets} sheets)...`);
 
     const doc = new PDFDocument({
@@ -302,6 +426,8 @@ export default async ({ req, res, log, error }) => {
     doc.on('data', (chunk) => chunks.push(chunk));
 
     let cardSequence = 1;
+    const cardsToInsert = [];
+    const stubsToInsert = [];
 
     for (let sheetIndex = 0; sheetIndex < totalSheets; sheetIndex++) {
       doc.addPage({ size: 'A4', margin: 0 });
@@ -319,9 +445,34 @@ export default async ({ req, res, log, error }) => {
           height: CARD_HEIGHT_PT,
         };
 
+        const cardId = crypto.randomUUID();
         const cardSerial = `B27-B${batchNumber.toString().padStart(2, '0')}-${cardSequence.toString().padStart(4, '0')}`;
-        const stubs = awardsList.slice(0, 6).map((award) => {
+
+        cardsToInsert.push({
+          $id: cardId,
+          cardSerial,
+          masterQrHash: `MASTER:${cardSerial}`,
+          pdfBatchId: activeBatchId,
+          status: 'GENERATED',
+          transactionId: null,
+          activatedAt: null,
+        });
+
+        const renderedStubs = awardsList.map((award) => {
           const stubSerial = `${cardSerial}-S${award.slotNumber}`;
+          const signatureHash = generateStubSignature(stubSerial, award.slotNumber, secretKey);
+
+          stubsToInsert.push({
+            $id: crypto.randomUUID(),
+            bingoCardId: cardId,
+            cardSerial,
+            slotNumber: award.slotNumber,
+            awardId: award.awardId,
+            stubSerial,
+            signatureHash,
+            status: 'INACTIVE',
+          });
+
           return {
             slotNumber: award.slotNumber,
             stubSerial,
@@ -331,7 +482,7 @@ export default async ({ req, res, log, error }) => {
           };
         });
 
-        renderSingleCardQuadrant(doc, bounds, { cardSerial, stubs });
+        renderSingleCardQuadrant(doc, bounds, { cardSerial, stubs: renderedStubs });
         cardSequence++;
       }
     }
@@ -343,60 +494,73 @@ export default async ({ req, res, log, error }) => {
       doc.on('error', reject);
     });
 
-    let uploadedFileId = ID.unique();
+    const inputFile = InputFile.fromBuffer(pdfBuffer, fileName);
+    const uploaded = await storage.createFile({
+      bucketId,
+      fileId: ID.unique(),
+      file: inputFile,
+    });
+    const uploadedFileId = uploaded.$id;
+    log(`Uploaded PDF to Appwrite Storage bucket ${bucketId}: ${uploadedFileId} (${pdfBuffer.length} bytes)`);
 
-    if (appwriteApiKey) {
-      const client = new Client()
-        .setEndpoint(appwriteEndpoint)
-        .setProject(appwriteProjectId)
-        .setKey(appwriteApiKey);
+    // Commit cards, stubs, and batch completion atomically in itech2027-core
+    await runTablesDbTransaction(tablesDB, async (transactionId) => {
 
-      const storage = new Storage(client);
-      const databases = new Databases(client);
-
-      const inputFile = InputFile.fromBuffer(pdfBuffer, fileName);
-      const uploaded = await storage.createFile(bucketId, uploadedFileId, inputFile);
-      uploadedFileId = uploaded.$id;
-      log(`Uploaded PDF to Appwrite Storage bucket ${bucketId}: ${uploadedFileId} (${pdfBuffer.length} bytes)`);
-
-      // Update Supabase PdfBatch record to COMPLETED
-      if (databaseUrl && batchId) {
-        let pool;
-        try {
-          pool = new Pool(createDatabasePoolConfig());
-          await pool.query(
-            `UPDATE "PdfBatch" SET "status" = 'COMPLETED', "fileId" = $1, "fileSize" = $2, "updatedAt" = NOW() WHERE "id" = $3`,
-            [uploadedFileId, pdfBuffer.length, batchId]
-          );
-          log(`Updated Supabase PdfBatch ${batchId} to COMPLETED`);
-        } finally {
-          if (pool) {
-            try {
-              await pool.end();
-            } catch {
-              error('PDF generation database shutdown failed.');
-            }
-          }
-        }
-      }
-
-      // Broadcast batch completion event over Appwrite Realtime WebSockets
-      await databases.createDocument(databaseId, batchesCollectionId, ID.unique(), {
-        batchId: batchId || uploadedFileId,
-        batchNumber,
-        status: 'COMPLETED',
-        fileId: uploadedFileId,
-        fileName,
-        totalCards,
-        totalSheets,
-        fileSize: pdfBuffer.length,
-        updatedAt: new Date().toISOString(),
+      await tablesDB.createRows({
+        databaseId: coreDatabaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        rows: cardsToInsert,
+        transactionId,
       });
+
+      await tablesDB.createRows({
+        databaseId: coreDatabaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        rows: stubsToInsert,
+        transactionId,
+      });
+
+      await tablesDB.updateRow({
+        databaseId: coreDatabaseId,
+        tableId: CORE_TABLES.PDF_BATCHES,
+        rowId: activeBatchId,
+        data: {
+          status: 'COMPLETED',
+          fileId: uploadedFileId,
+          fileSize: pdfBuffer.length,
+          totalSheets,
+        },
+        transactionId,
+      });
+    });
+
+    log(`Committed Batch ${activeBatchId} (${cardsToInsert.length} cards, ${stubsToInsert.length} stubs) in itech2027-core.`);
+
+    // Broadcast batch completion event over Appwrite Realtime WebSockets (non-fatal if broadcast fails)
+    try {
+      await tablesDB.createRow({
+        databaseId: realtimeDatabaseId,
+        tableId: batchesRealtimeTableId,
+        rowId: ID.unique(),
+        data: {
+          batchId: activeBatchId,
+          batchNumber,
+          status: 'COMPLETED',
+          fileId: uploadedFileId,
+          fileName,
+          totalCards,
+          totalSheets,
+          fileSize: pdfBuffer.length,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    } catch (broadcastErr) {
+      error(`Realtime batch broadcast warning: ${broadcastErr?.message || 'unknown'}`);
     }
 
     return res.json({
       success: true,
-      batchId,
+      batchId: activeBatchId,
       batchNumber,
       fileId: uploadedFileId,
       fileName,
@@ -407,24 +571,16 @@ export default async ({ req, res, log, error }) => {
   } catch (err) {
     error('Async PDF generation failed.');
 
-    if (databaseUrl && batchId) {
-      let pool;
+    if (activeBatchId) {
       try {
-        pool = new Pool(createDatabasePoolConfig());
-        await pool.query(
-          `UPDATE "PdfBatch" SET "status" = 'FAILED', "updatedAt" = NOW() WHERE "id" = $1`,
-          [batchId]
-        );
-      } catch (dbErr) {
+        await tablesDB.updateRow({
+          databaseId: coreDatabaseId,
+          tableId: CORE_TABLES.PDF_BATCHES,
+          rowId: activeBatchId,
+          data: { status: 'FAILED' },
+        });
+      } catch {
         error('Failed to persist PDF batch failure status.');
-      } finally {
-        if (pool) {
-          try {
-            await pool.end();
-          } catch {
-            error('PDF failure recovery database shutdown failed.');
-          }
-        }
       }
     }
 

@@ -1,91 +1,134 @@
-import pg from 'pg';
-import { createDatabasePoolConfig } from './database-config.js';
-import { Client, Databases, ID } from 'node-appwrite';
+import { Query } from 'node-appwrite';
+import { createAppwriteTablesDbConfig } from './database-config.js';
 
-const { Pool } = pg;
+const PAGE_SIZE = 100;
+const LEADERBOARD_ROW_ID = 'latest-tally';
 
 /**
- * Aggregates live vote tallies per award and booth from Supabase PostgreSQL
- * and caches the snapshot in Appwrite Database (leaderboard_cache collection).
+ * Fetches all rows from a TablesDB table using cursor pagination (Query.limit(100))
+ * to bypass the default 25-row list ceiling.
+ */
+async function listAllTableRows(tablesDB, databaseId, tableId, baseQueries = []) {
+
+  const collectedRows = [];
+  let cursorAfter = null;
+
+  while (true) {
+    const queries = [
+      ...baseQueries,
+      Query.limit(PAGE_SIZE),
+      ...(cursorAfter ? [Query.cursorAfter(cursorAfter)] : []),
+    ];
+
+    const page = await tablesDB.listRows({
+      databaseId,
+      tableId,
+      queries,
+    });
+
+    const rows = Array.isArray(page.rows) ? page.rows : [];
+    collectedRows.push(...rows);
+
+    if (rows.length < PAGE_SIZE) {
+      break;
+    }
+
+    cursorAfter = rows[rows.length - 1].$id;
+  }
+
+  return collectedRows;
+}
+
+/**
+ * Aggregates live vote tallies per award and booth from itech2027-core TablesDB
+ * and upserts leaderboard_cache/latest-tally in itech2027-db.
  */
 export default async ({ res, log, error }) => {
 
-  const databaseUrl = process.env.DATABASE_URL;
-  const appwriteEndpoint = process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
-  const appwriteProjectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
-  const appwriteApiKey = process.env.APPWRITE_API_KEY;
-  const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-  const collectionId = process.env.APPWRITE_LEADERBOARD_COLLECTION_ID || 'leaderboard_cache';
-
-  if (!databaseUrl || !appwriteApiKey) {
-    error('Missing DATABASE_URL or APPWRITE_API_KEY.');
+  if (!process.env.APPWRITE_API_KEY) {
+    error('Missing APPWRITE_API_KEY.');
     return res.json({ success: false, error: 'MISSING_CONFIGURATION' }, 500);
   }
 
-  let pool;
   try {
-    pool = new Pool(createDatabasePoolConfig());
-    const tallyResult = await pool.query(`
-      SELECT
-        a."id" AS "awardId",
-        a."slotNumber",
-        a."title" AS "awardTitle",
-        b."id" AS "boothId",
-        b."code" AS "boothCode",
-        b."projectTitle",
-        COUNT(v."id")::int AS "voteCount"
-      FROM "Award" a
-      CROSS JOIN "Booth" b
-      LEFT JOIN "Vote" v ON v."awardId" = a."id" AND v."boothId" = b."id"
-      WHERE a."isActive" = true
-      GROUP BY a."id", a."slotNumber", a."title", b."id", b."code", b."projectTitle"
-      HAVING COUNT(v."id") > 0
-      ORDER BY a."slotNumber" ASC, "voteCount" DESC, b."code" ASC
-    `);
+    const {
+      tablesDB,
+      coreDatabaseId,
+      realtimeDatabaseId,
+      leaderboardTableId,
+    } = createAppwriteTablesDbConfig();
 
-    const snapshotPayload = {
-      generatedAt: new Date().toISOString(),
-      standings: tallyResult.rows,
-    };
+    const [tallies, booths, awards] = await Promise.all([
+      listAllTableRows(tablesDB, coreDatabaseId, 'booth_award_tallies', [
+        Query.greaterThan('voteCount', 0),
+      ]),
+      listAllTableRows(tablesDB, coreDatabaseId, 'booths'),
+      listAllTableRows(tablesDB, coreDatabaseId, 'awards', [
+        Query.equal('isActive', true),
+        Query.orderAsc('slotNumber'),
+      ]),
+    ]);
 
-    const client = new Client()
-      .setEndpoint(appwriteEndpoint)
-      .setProject(appwriteProjectId)
-      .setKey(appwriteApiKey);
+    const awardMap = new Map(awards.map((award) => [award.$id, award]));
+    const boothMap = new Map(booths.map((booth) => [booth.$id, booth]));
 
-    const databases = new Databases(client);
+    const standings = [];
+    for (const tally of tallies) {
+      const award = awardMap.get(tally.awardId);
+      const booth = boothMap.get(tally.boothId);
+      const voteCount = Number(tally.voteCount ?? 0);
 
-    const documentId = 'latest-tally';
-    const docData = {
-      cacheKey: 'latest-tally',
-      payloadJson: JSON.stringify(snapshotPayload),
-      updatedAt: snapshotPayload.generatedAt,
-    };
+      if (!award || !booth || voteCount <= 0) {
+        continue;
+      }
 
-    // SEC-07: Upsert single document ID 'latest-tally' to prevent unbounded document creation
-    try {
-      await databases.updateDocument(databaseId, collectionId, documentId, docData);
-    } catch (docErr) {
-      await databases.createDocument(databaseId, collectionId, documentId, docData);
+      standings.push({
+        awardId: award.$id,
+        slotNumber: award.slotNumber,
+        awardTitle: award.title,
+        boothId: booth.$id,
+        boothCode: booth.code,
+        projectTitle: booth.projectTitle,
+        voteCount,
+      });
     }
 
-    log(`Cached leaderboard snapshot with ${tallyResult.rows.length} booth-award entries.`);
+    standings.sort((left, right) => {
+      if (left.slotNumber !== right.slotNumber) {
+        return left.slotNumber - right.slotNumber;
+      }
+      if (right.voteCount !== left.voteCount) {
+        return right.voteCount - left.voteCount;
+      }
+      return String(left.boothCode).localeCompare(String(right.boothCode));
+    });
+
+    const updatedAt = new Date().toISOString();
+    const snapshotPayload = {
+      generatedAt: updatedAt,
+      standings,
+    };
+
+    // Upsert single row 'latest-tally' to prevent unbounded cache row growth
+    await tablesDB.upsertRow({
+      databaseId: realtimeDatabaseId,
+      tableId: leaderboardTableId,
+      rowId: LEADERBOARD_ROW_ID,
+      data: {
+        snapshotJson: JSON.stringify(snapshotPayload),
+        updatedAt,
+      },
+    });
+
+    log(`Cached leaderboard snapshot with ${standings.length} booth-award entries.`);
 
     return res.json({
       success: true,
-      entriesCached: tallyResult.rows.length,
-      updatedAt: snapshotPayload.generatedAt,
+      entriesCached: standings.length,
+      updatedAt,
     });
   } catch (err) {
     error('Leaderboard snapshot operation failed.');
     return res.json({ success: false, error: 'SNAPSHOT_COMPUTATION_FAILED' }, 500);
-  } finally {
-    if (pool) {
-      try {
-        await pool.end();
-      } catch {
-        error('Leaderboard database shutdown failed.');
-      }
-    }
   }
 };

@@ -23,7 +23,7 @@ export type VoteBroadcastPayload = z.infer<typeof VoteBroadcastSchema>;
 export const BatchBroadcastSchema = z.object({
   batchId: z.string().min(1),
   batchNumber: z.number().int().positive(),
-  status: z.enum(['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']),
+  status: z.enum(['PENDING', 'PROCESSING', 'GENERATING', 'COMPLETED', 'FAILED']),
   fileId: z.string().optional(),
   fileName: z.string().min(3).max(255),
   totalCards: z.number().int().positive(),

@@ -1,4 +1,4 @@
-import { Client, Storage, Databases, Functions, ID } from 'node-appwrite';
+import { Client, Storage, TablesDB, Functions, ID } from 'node-appwrite';
 import { InputFile } from 'node-appwrite/file';
 
 export {
@@ -33,7 +33,7 @@ import {
 
 let serverClient: Client | null = null;
 let storageClient: Storage | null = null;
-let databasesClient: Databases | null = null;
+let tablesDBClient: TablesDB | null = null;
 let functionsClient: Functions | null = null;
 
 export function isAppwriteServerConfigured(): boolean {
@@ -57,7 +57,7 @@ export function isAppwriteServerConfigured(): boolean {
 function getServerClient(): {
   client: Client;
   storage: Storage;
-  databases: Databases;
+  tablesDB: TablesDB;
   functions: Functions;
 } {
 
@@ -68,14 +68,14 @@ function getServerClient(): {
       .setKey(process.env.APPWRITE_API_KEY || 'local_appwrite_server_key');
 
     storageClient = new Storage(serverClient);
-    databasesClient = new Databases(serverClient);
+    tablesDBClient = new TablesDB(serverClient);
     functionsClient = new Functions(serverClient);
   }
 
   return {
     client: serverClient,
     storage: storageClient!,
-    databases: databasesClient!,
+    tablesDB: tablesDBClient!,
     functions: functionsClient!,
   };
 }
@@ -92,16 +92,19 @@ export async function broadcastVoteEvent(payload: VoteBroadcastPayload): Promise
       return;
     }
 
-    const { databases } = getServerClient();
+    const { tablesDB } = getServerClient();
     const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.APPWRITE_VOTES_COLLECTION_ID || 'votes';
+    const tableId =
+      process.env.APPWRITE_VOTES_TABLE_ID ||
+      process.env.APPWRITE_VOTES_COLLECTION_ID ||
+      'votes';
 
-    await databases.createDocument(
+    await tablesDB.createRow({
       databaseId,
-      collectionId,
-      ID.unique(),
-      validated
-    );
+      tableId,
+      rowId: ID.unique(),
+      data: validated,
+    });
   } catch (error) {
     console.warn('[Appwrite Realtime Broadcast Fallback]:', payload?.boothCode, payload?.awardTitle, error);
   }
@@ -119,16 +122,19 @@ export async function broadcastBatchEvent(payload: BatchBroadcastPayload): Promi
       return;
     }
 
-    const { databases } = getServerClient();
+    const { tablesDB } = getServerClient();
     const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.APPWRITE_PDF_BATCHES_COLLECTION_ID || 'pdf_batches';
+    const tableId =
+      process.env.APPWRITE_PDF_BATCHES_TABLE_ID ||
+      process.env.APPWRITE_PDF_BATCHES_COLLECTION_ID ||
+      'pdf_batches';
 
-    await databases.createDocument(
+    await tablesDB.createRow({
       databaseId,
-      collectionId,
-      ID.unique(),
-      validated
-    );
+      tableId,
+      rowId: ID.unique(),
+      data: validated,
+    });
   } catch (error) {
     console.warn('[Appwrite Batch Broadcast Fallback]:', payload?.batchNumber, error);
   }
@@ -146,16 +152,19 @@ export async function broadcastRegistrationEvent(payload: RegistrationBroadcastP
       return;
     }
 
-    const { databases } = getServerClient();
+    const { tablesDB } = getServerClient();
     const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID || 'system_events';
+    const tableId =
+      process.env.APPWRITE_SYSTEM_EVENTS_TABLE_ID ||
+      process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID ||
+      'system_events';
 
-    await databases.createDocument(
+    await tablesDB.createRow({
       databaseId,
-      collectionId,
-      ID.unique(),
-      validated
-    );
+      tableId,
+      rowId: ID.unique(),
+      data: validated,
+    });
   } catch (error) {
     console.warn('[Appwrite Registration Broadcast Fallback]:', error);
   }
@@ -173,16 +182,19 @@ export async function broadcastCardActivationEvent(payload: CardBatchActivatedBr
       return;
     }
 
-    const { databases } = getServerClient();
+    const { tablesDB } = getServerClient();
     const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID || 'system_events';
+    const tableId =
+      process.env.APPWRITE_SYSTEM_EVENTS_TABLE_ID ||
+      process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID ||
+      'system_events';
 
-    await databases.createDocument(
+    await tablesDB.createRow({
       databaseId,
-      collectionId,
-      ID.unique(),
-      validated
-    );
+      tableId,
+      rowId: ID.unique(),
+      data: validated,
+    });
   } catch (error) {
     console.warn('[Appwrite Card Activation Broadcast Fallback]:', error);
   }
@@ -207,16 +219,19 @@ export async function broadcastSystemConfigEvent(
       return;
     }
 
-    const { databases } = getServerClient();
+    const { tablesDB } = getServerClient();
     const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID || 'system_events';
+    const tableId =
+      process.env.APPWRITE_SYSTEM_EVENTS_TABLE_ID ||
+      process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID ||
+      'system_events';
 
-    await databases.createDocument(
+    await tablesDB.createRow({
       databaseId,
-      collectionId,
-      ID.unique(),
-      validated
-    );
+      tableId,
+      rowId: ID.unique(),
+      data: validated,
+    });
   } catch (error) {
     console.warn('[Appwrite System Config Broadcast Fallback]:', error);
   }
@@ -234,16 +249,19 @@ export async function broadcastAuditEvent(payload: AuditBroadcastPayload): Promi
       return;
     }
 
-    const { databases } = getServerClient();
+    const { tablesDB } = getServerClient();
     const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const collectionId = process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID || 'system_events';
+    const tableId =
+      process.env.APPWRITE_SYSTEM_EVENTS_TABLE_ID ||
+      process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID ||
+      'system_events';
 
-    await databases.createDocument(
+    await tablesDB.createRow({
       databaseId,
-      collectionId,
-      ID.unique(),
-      validated
-    );
+      tableId,
+      rowId: ID.unique(),
+      data: validated,
+    });
   } catch (error) {
     console.warn('[Appwrite Audit Broadcast Fallback]:', error);
   }
@@ -261,11 +279,11 @@ export async function triggerLeaderboardSnapshot(): Promise<void> {
     }
 
     const { functions } = getServerClient();
-    await functions.createExecution(
-      'compute-leaderboard-snapshot',
-      JSON.stringify({ triggeredAt: new Date().toISOString() }),
-      true
-    );
+    await functions.createExecution({
+      functionId: 'compute-leaderboard-snapshot',
+      body: JSON.stringify({ triggeredAt: new Date().toISOString() }),
+      async: true,
+    });
   } catch (error) {
     console.warn('[Appwrite Leaderboard Snapshot Trigger Fallback]:', error);
   }
@@ -289,7 +307,11 @@ export async function uploadBatchPdfToAppwrite(
     const bucketId = process.env.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf';
     const inputFile = InputFile.fromBuffer(fileBuffer, fileName);
 
-    const uploadedFile = await storage.createFile(bucketId, ID.unique(), inputFile);
+    const uploadedFile = await storage.createFile({
+      bucketId,
+      fileId: ID.unique(),
+      file: inputFile,
+    });
     return uploadedFile.$id;
   } catch (error) {
     console.warn('[Appwrite Storage Upload Fallback]:', error);
@@ -309,7 +331,7 @@ export async function downloadBatchPdfFromAppwrite(fileId: string): Promise<Buff
   try {
     const { storage } = getServerClient();
     const bucketId = process.env.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf';
-    const arrayBuffer = await storage.getFileView(bucketId, fileId);
+    const arrayBuffer = await storage.getFileView({ bucketId, fileId });
     return Buffer.from(arrayBuffer);
   } catch (error) {
     console.warn('[Appwrite Storage Download Fallback]:', error);
@@ -318,8 +340,8 @@ export async function downloadBatchPdfFromAppwrite(fileId: string): Promise<Buff
 }
 
 /**
- * Triggers an asynchronous Appwrite Function execution (xasync: true) for batch PDF generation.
- * The serverless function renders the A4 vector PDF, uploads to Appwrite Storage, updates Supabase,
+ * Triggers an asynchronous Appwrite Function execution (async: true) for batch PDF generation.
+ * The serverless function renders the A4 vector PDF, uploads to Appwrite Storage, updates TablesDB,
  * and broadcasts a Realtime WebSocket notification on completion.
  */
 export async function triggerAppwritePdfGeneration(batchPayload: {
@@ -338,11 +360,11 @@ export async function triggerAppwritePdfGeneration(batchPayload: {
     const { functions } = getServerClient();
     const functionId = process.env.APPWRITE_FUNCTION_ID || 'generate-bingo-pdf';
 
-    const execution = await functions.createExecution(
+    const execution = await functions.createExecution({
       functionId,
-      JSON.stringify(batchPayload),
-      true
-    );
+      body: JSON.stringify(batchPayload),
+      async: true,
+    });
 
     return {
       success: true,
@@ -355,14 +377,49 @@ export async function triggerAppwritePdfGeneration(batchPayload: {
   }
 }
 
+export interface BoothLogoPreviewOptions {
+  width?: number;
+  height?: number;
+  quality?: number;
+}
+
+/**
+ * Builds an Appwrite Storage WebP preview URL for UI booth logo rendering
+ * while preserving raw /view downloads for PDFKit print generation.
+ */
+export function getBoothLogoPreviewUrl(
+  fileId: string,
+  options: BoothLogoPreviewOptions = {}
+): string {
+
+  const endpoint = (process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1').replace(/\/$/, '');
+  const projectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
+  const bucketId = process.env.APPWRITE_BOOTH_LOGOS_BUCKET_ID || 'booth-logos';
+
+  const params = new URLSearchParams({
+    project: projectId,
+    output: 'webp',
+    quality: String(options.quality ?? 85),
+  });
+
+  if (options.width && options.width > 0) {
+    params.set('width', String(options.width));
+  }
+  if (options.height && options.height > 0) {
+    params.set('height', String(options.height));
+  }
+
+  return `${endpoint}/storage/buckets/${encodeURIComponent(bucketId)}/files/${encodeURIComponent(fileId)}/preview?${params.toString()}`;
+}
+
 /**
  * Uploads a booth logo/icon image buffer to Appwrite Cloud Storage (booth-logos bucket).
- * Returns the public view URL and file ID, or null if Appwrite is not configured.
+ * Returns the WebP preview URL, raw view URL, and file ID, or null if Appwrite is not configured.
  */
 export async function uploadBoothLogoToAppwrite(
   fileBuffer: Buffer,
   fileName: string
-): Promise<{ fileId: string; viewUrl: string } | null> {
+): Promise<{ fileId: string; viewUrl: string; previewUrl: string } | null> {
 
   if (!isAppwriteServerConfigured()) {
     return null;
@@ -373,14 +430,20 @@ export async function uploadBoothLogoToAppwrite(
     const bucketId = process.env.APPWRITE_BOOTH_LOGOS_BUCKET_ID || 'booth-logos';
     const inputFile = InputFile.fromBuffer(fileBuffer, fileName);
 
-    const uploadedFile = await storage.createFile(bucketId, ID.unique(), inputFile);
-    const endpoint = process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
+    const uploadedFile = await storage.createFile({
+      bucketId,
+      fileId: ID.unique(),
+      file: inputFile,
+    });
+    const endpoint = (process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1').replace(/\/$/, '');
     const projectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
     const viewUrl = `${endpoint}/storage/buckets/${bucketId}/files/${uploadedFile.$id}/view?project=${projectId}`;
+    const previewUrl = getBoothLogoPreviewUrl(uploadedFile.$id, { width: 256, height: 256 });
 
     return {
       fileId: uploadedFile.$id,
       viewUrl,
+      previewUrl,
     };
   } catch (error) {
     console.warn('[Appwrite Booth Logo Upload Fallback]:', error);
@@ -389,7 +452,7 @@ export async function uploadBoothLogoToAppwrite(
 }
 
 /**
- * Downloads a booth logo buffer from Appwrite Cloud Storage by fileId.
+ * Downloads a raw booth logo buffer from Appwrite Cloud Storage by fileId for PDFKit rendering.
  */
 export async function downloadBoothLogoFromAppwrite(fileId: string): Promise<Buffer | null> {
 
@@ -438,4 +501,3 @@ export async function downloadBoothLogoFromAppwrite(fileId: string): Promise<Buf
     return null;
   }
 }
-

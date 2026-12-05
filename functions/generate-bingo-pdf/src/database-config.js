@@ -1,39 +1,37 @@
-export function createDatabasePoolConfig(environment = process.env) {
+import { Client, Storage, TablesDB } from 'node-appwrite';
 
-  const databaseUrl = environment.DATABASE_URL;
-  if (!databaseUrl) throw new Error('MISSING_DATABASE_URL');
+/**
+ * Builds authenticated Appwrite TablesDB and Storage clients for asynchronous
+ * A4 Bingo Card PDF generation and inventory persistence.
+ */
+export function createAppwritePdfConfig(environment = process.env) {
 
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(databaseUrl);
-  } catch {
-    throw new Error('INVALID_DATABASE_URL');
-  }
-  if (!['postgres:', 'postgresql:'].includes(parsedUrl.protocol) || !parsedUrl.hostname) {
-    throw new Error('INVALID_DATABASE_URL');
+  const apiKey = environment.APPWRITE_API_KEY;
+  if (!apiKey) {
+    throw new Error('MISSING_APPWRITE_API_KEY');
   }
 
-  // pg URL options can replace its explicit SSL object. Always keep transport policy here.
-  const transportOptions = new Set(['ssl', 'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat', 'sslnegotiation']);
-  for (const key of [...parsedUrl.searchParams.keys()]) {
-    if (transportOptions.has(key.toLowerCase())) parsedUrl.searchParams.delete(key);
-  }
+  const endpoint = environment.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
+  const projectId = environment.APPWRITE_PROJECT_ID || 'itechtivity-2027';
+  const coreDatabaseId = environment.APPWRITE_CORE_DATABASE_ID || 'itech2027-core';
+  const realtimeDatabaseId = environment.APPWRITE_DATABASE_ID || 'itech2027-db';
+  const bucketId = environment.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf';
+  const batchesRealtimeTableId =
+    environment.APPWRITE_PDF_BATCHES_TABLE_ID ||
+    environment.APPWRITE_PDF_BATCHES_COLLECTION_ID ||
+    'pdf_batches';
 
-  const certificateAuthority = environment.DATABASE_CA_CERT?.trim();
-  if (certificateAuthority && (certificateAuthority.length > 65536
-    || !certificateAuthority.includes('-----BEGIN CERTIFICATE-----')
-    || !certificateAuthority.includes('-----END CERTIFICATE-----'))) {
-    throw new Error('INVALID_DATABASE_CA_CERT');
-  }
+  const client = new Client()
+    .setEndpoint(endpoint)
+    .setProject(projectId)
+    .setKey(apiKey);
 
   return {
-    connectionString: parsedUrl.toString(),
-    ssl: {
-      rejectUnauthorized: true,
-      ...(certificateAuthority ? { ca: certificateAuthority } : {}),
-    },
-    max: 5,
-    connectionTimeoutMillis: 10000,
-    idleTimeoutMillis: 30000,
+    tablesDB: new TablesDB(client),
+    storage: new Storage(client),
+    coreDatabaseId,
+    realtimeDatabaseId,
+    bucketId,
+    batchesRealtimeTableId,
   };
 }
