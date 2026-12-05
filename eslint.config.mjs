@@ -7,6 +7,7 @@ const eslintConfig = [
       ".next/**",
       "out/**",
       "storage/**",
+      "output/**",
       "certificates/**",
       "functions/**",
       "node_modules/**",

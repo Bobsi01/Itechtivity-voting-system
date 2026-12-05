@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import 'dotenv/config';
 import assert from 'node:assert';
 import { ID, Query } from 'node-appwrite';
 import {
