@@ -9,6 +9,7 @@ import {
   type AuditLogRow,
   type AwardRow,
   type BingoCardRow,
+  type BoothAwardTallyRow,
   type PdfBatchRow,
   type RegistrationTransactionRow,
   type VoteRow,
@@ -72,7 +73,6 @@ export async function GET(request: Request) {
       const queries: string[] = [
         Query.equal('processedByUserId', session.userId),
         Query.orderDesc('$createdAt'),
-        Query.limit(100),
       ];
 
       if (search) {
@@ -87,20 +87,19 @@ export async function GET(request: Request) {
         );
       }
 
-      const txResult = await tablesDB.listRows<RegistrationTransactionRow>({
-        databaseId,
-        tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
-        queries,
-      });
+      const allTransactions = await listAllRows<RegistrationTransactionRow>(
+        CORE_TABLES.REGISTRATION_TRANSACTIONS,
+        queries
+      );
 
-      const transactions = txResult.rows;
-      const totalCardsBound = transactions.reduce((acc, tx) => acc + tx.quantityBought, 0);
+      const totalCardsBound = allTransactions.reduce((acc, tx) => acc + tx.quantityBought, 0);
       const totalCashRevenue = totalCardsBound * 50;
+      const displayedTransactions = allTransactions.slice(0, 100);
 
       return NextResponse.json({
         success: true,
         role: 'REGISTRATION',
-        history: transactions.map((tx) => ({
+        history: displayedTransactions.map((tx) => ({
           id: tx.$id,
           createdAt: tx.$createdAt,
           buyerName: tx.buyerName,
@@ -116,7 +115,7 @@ export async function GET(request: Request) {
             : [],
         })),
         stats: {
-          totalTransactions: transactions.length,
+          totalTransactions: allTransactions.length,
           totalCardsBound,
           totalCashRevenue,
         },
@@ -142,42 +141,65 @@ export async function GET(request: Request) {
         );
       }
 
-      const [firstPage, awards] = await Promise.all([
-        tablesDB.listRows<VoteRow>({
-          databaseId,
-          tableId: CORE_TABLES.VOTES,
-          queries: [...voteFilterQueries, Query.orderDesc('scannedAt'), Query.limit(100)],
-        }),
-        listAllRows<AwardRow>(CORE_TABLES.AWARDS),
-      ]);
-
-      const votes: VoteRow[] = [...firstPage.rows];
-      if (firstPage.rows.length === 100) {
-        const secondPage = await tablesDB.listRows<VoteRow>({
-          databaseId,
-          tableId: CORE_TABLES.VOTES,
-          queries: [
-            ...voteFilterQueries,
-            Query.orderDesc('scannedAt'),
-            Query.limit(100),
-            Query.cursorAfter(firstPage.rows[firstPage.rows.length - 1].$id),
-          ],
-        });
-        votes.push(...secondPage.rows);
-      }
-
+      const awards = await listAllRows<AwardRow>(CORE_TABLES.AWARDS);
       const awardMap = new Map(awards.map((a) => [a.$id, a]));
+
+      let displayedVotes: VoteRow[] = [];
+      let totalVotesScanned = 0;
       const awardCounts: Record<string, number> = {};
 
-      for (const v of votes) {
-        const title = v.awardTitle || awardMap.get(v.awardId)?.title || 'Unknown Award';
-        awardCounts[title] = (awardCounts[title] || 0) + 1;
+      if (search) {
+        const allMatchingVotes = await listAllRows<VoteRow>(CORE_TABLES.VOTES, [
+          ...voteFilterQueries,
+          Query.orderDesc('scannedAt'),
+        ]);
+        displayedVotes = allMatchingVotes.slice(0, 200);
+        totalVotesScanned = allMatchingVotes.length;
+
+        for (const v of allMatchingVotes) {
+          const title = v.awardTitle || awardMap.get(v.awardId)?.title || 'Unknown Award';
+          awardCounts[title] = (awardCounts[title] || 0) + 1;
+        }
+      } else {
+        const [firstPage, tallies] = await Promise.all([
+          tablesDB.listRows<VoteRow>({
+            databaseId,
+            tableId: CORE_TABLES.VOTES,
+            queries: [...voteFilterQueries, Query.orderDesc('scannedAt'), Query.limit(100)],
+          }),
+          listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [
+            Query.equal('boothId', session.boothId),
+          ]),
+        ]);
+
+        displayedVotes = [...firstPage.rows];
+        if (firstPage.rows.length === 100) {
+          const secondPage = await tablesDB.listRows<VoteRow>({
+            databaseId,
+            tableId: CORE_TABLES.VOTES,
+            queries: [
+              ...voteFilterQueries,
+              Query.orderDesc('scannedAt'),
+              Query.limit(100),
+              Query.cursorAfter(firstPage.rows[firstPage.rows.length - 1].$id),
+            ],
+          });
+          displayedVotes.push(...secondPage.rows);
+        }
+
+        for (const tally of tallies) {
+          if (tally.voteCount > 0) {
+            totalVotesScanned += tally.voteCount;
+            const title = awardMap.get(tally.awardId)?.title || 'Unknown Award';
+            awardCounts[title] = (awardCounts[title] || 0) + tally.voteCount;
+          }
+        }
       }
 
       return NextResponse.json({
         success: true,
         role: 'EXHIBITOR',
-        history: votes.map((v) => {
+        history: displayedVotes.map((v) => {
           const award = awardMap.get(v.awardId);
           return {
             id: v.$id,
@@ -189,39 +211,35 @@ export async function GET(request: Request) {
           };
         }),
         stats: {
-          totalVotesScanned: votes.length,
+          totalVotesScanned,
           awardCounts,
         },
       });
     }
 
     if (session.role === 'PRODUCTION') {
-      const batchQueries: string[] = [
-        Query.orderDesc('batchNumber'),
-        Query.limit(100),
-      ];
+      const batchQueries: string[] = [Query.orderDesc('batchNumber')];
       if (search) {
         batchQueries.push(Query.contains('fileName', search));
       }
 
-      const batchesResult = await tablesDB.listRows<PdfBatchRow>({
-        databaseId,
-        tableId: CORE_TABLES.PDF_BATCHES,
-        queries: batchQueries,
-      });
-
-      const batches = batchesResult.rows;
-      const serialRanges = await Promise.all(
-        batches.map((b) => getBatchSerialRange(b.$id))
+      const allBatches = await listAllRows<PdfBatchRow>(
+        CORE_TABLES.PDF_BATCHES,
+        batchQueries
       );
 
-      const totalCards = batches.reduce((acc, b) => acc + b.totalCards, 0);
-      const totalSheets = batches.reduce((acc, b) => acc + b.totalSheets, 0);
+      const totalCards = allBatches.reduce((acc, b) => acc + b.totalCards, 0);
+      const totalSheets = allBatches.reduce((acc, b) => acc + b.totalSheets, 0);
+      const displayedBatches = allBatches.slice(0, 100);
+
+      const serialRanges = await Promise.all(
+        displayedBatches.map((b) => getBatchSerialRange(b.$id))
+      );
 
       return NextResponse.json({
         success: true,
         role: 'PRODUCTION',
-        history: batches.map((b, index) => ({
+        history: displayedBatches.map((b, index) => ({
           id: b.$id,
           batchNumber: b.batchNumber,
           fileName: b.fileName,
@@ -233,7 +251,7 @@ export async function GET(request: Request) {
           createdAt: b.$createdAt,
         })),
         stats: {
-          totalBatches: batches.length,
+          totalBatches: allBatches.length,
           totalCards,
           totalSheets,
         },
