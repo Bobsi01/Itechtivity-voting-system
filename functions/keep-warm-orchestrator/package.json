@@ -1,0 +1,10 @@
+{
+  "name": "keep-warm-orchestrator",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Appwrite CRON Function to keep SSR site warm during Event Performance Mode and auto-scale down on expiration",
+  "main": "src/main.js",
+  "dependencies": {
+    "node-appwrite": "^31.3.0"
+  }
+}

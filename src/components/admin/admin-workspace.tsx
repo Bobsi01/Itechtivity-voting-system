@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { LiveLeaderboard } from './live-leaderboard';
+import { KeepWarmCard } from './keep-warm-card';
 import { CardsAdminControl } from './cards-admin-control';
 import { BoothManagementCard } from './booth-management-card';
 import { AcademicProgramsCard } from './academic-programs-card';
@@ -227,7 +228,12 @@ export function AdminWorkspace() {
         {/* Main Content Area */}
         <main className="flex-1 p-4 lg:p-6 w-full max-w-7xl mx-auto space-y-6">
           <section aria-label={section}>
-            {section === 'Overview' && <LiveLeaderboard />}
+            {section === 'Overview' && (
+              <div className="space-y-6">
+                <KeepWarmCard />
+                <LiveLeaderboard />
+              </div>
+            )}
             {section === 'Cards' && <CardsAdminControl />}
             {section === 'Booths' && <BoothManagementCard />}
             {section === 'Programs' && <AcademicProgramsCard />}
