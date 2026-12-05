@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Databases } from 'node-appwrite';
+import { TablesDB } from 'node-appwrite';
 import type { Models } from 'node-appwrite';
 import { Client } from 'appwrite';
 import type { RealtimeResponseEvent } from 'appwrite';
@@ -326,55 +326,55 @@ async function testVector4MockServerDispatch(): Promise<void> {
   process.env.APPWRITE_PDF_BATCHES_COLLECTION_ID = 'test-pdf_batches';
   process.env.APPWRITE_SYSTEM_EVENTS_COLLECTION_ID = 'test-system_events';
 
-  interface DocumentCallRecord {
+  interface RowCallRecord {
     databaseId: string;
-    collectionId: string;
-    documentId: string;
+    tableId: string;
+    rowId: string;
     data: Record<string, unknown>;
   }
 
-  const recordedCalls: DocumentCallRecord[] = [];
-  const originalCreateDocument = Databases.prototype.createDocument;
+  const recordedCalls: RowCallRecord[] = [];
+  const originalCreateRow = TablesDB.prototype.createRow;
 
-  // Intercept Databases.prototype.createDocument with mock implementation
-  const mockCreateDocument = async function (
+  // Intercept TablesDB.prototype.createRow with mock implementation
+  const mockCreateRow = async function (
     databaseIdOrParams: string | {
       databaseId: string;
-      collectionId: string;
-      documentId: string;
+      tableId: string;
+      rowId: string;
       data: Record<string, unknown>;
       permissions?: string[];
     },
-    collectionIdArg?: string,
-    documentIdArg?: string,
+    tableIdArg?: string,
+    rowIdArg?: string,
     dataArg?: Record<string, unknown>,
     permissionsArg?: string[]
   ) {
     const isParamsObject = typeof databaseIdOrParams === 'object' && databaseIdOrParams !== null;
     const databaseId = isParamsObject ? databaseIdOrParams.databaseId : databaseIdOrParams;
-    const collectionId = isParamsObject ? databaseIdOrParams.collectionId : (collectionIdArg ?? '');
-    const documentId = isParamsObject ? databaseIdOrParams.documentId : (documentIdArg ?? '');
+    const tableId = isParamsObject ? databaseIdOrParams.tableId : (tableIdArg ?? '');
+    const rowId = isParamsObject ? databaseIdOrParams.rowId : (rowIdArg ?? '');
     const data = isParamsObject ? databaseIdOrParams.data : (dataArg ?? {});
     const permissions = isParamsObject ? databaseIdOrParams.permissions : permissionsArg;
 
     recordedCalls.push({
       databaseId,
-      collectionId,
-      documentId,
+      tableId,
+      rowId,
       data,
     });
     return {
-      $id: documentId,
+      $id: rowId,
       $sequence: 0,
       $createdAt: new Date().toISOString(),
       $updatedAt: new Date().toISOString(),
       $permissions: permissions ?? [],
-      $collectionId: collectionId,
+      $tableId: tableId,
       $databaseId: databaseId,
       ...data,
     };
   };
-  Databases.prototype.createDocument = mockCreateDocument as Databases['createDocument'];
+  TablesDB.prototype.createRow = mockCreateRow as TablesDB['createRow'];
 
   try {
     // 1. Test broadcastVoteEvent
@@ -390,14 +390,14 @@ async function testVector4MockServerDispatch(): Promise<void> {
     };
     await broadcastVoteEvent(votePayload);
 
-    assertCondition(recordedCalls.length === 1, 'broadcastVoteEvent triggered exactly 1 createDocument call');
+    assertCondition(recordedCalls.length === 1, 'broadcastVoteEvent triggered exactly 1 createRow call');
     assertCondition(
       recordedCalls[0]?.databaseId === 'test-itech2027-db',
       'broadcastVoteEvent used correct database ID'
     );
     assertCondition(
-      recordedCalls[0]?.collectionId === 'test-votes',
-      'broadcastVoteEvent targeted votes collection'
+      recordedCalls[0]?.tableId === 'test-votes',
+      'broadcastVoteEvent targeted votes table'
     );
     assertCondition(
       recordedCalls[0]?.data.boothCode === 'CS-02' && recordedCalls[0]?.data.totalVotesForAward === 15,
@@ -419,10 +419,10 @@ async function testVector4MockServerDispatch(): Promise<void> {
     };
     await broadcastBatchEvent(batchPayload);
 
-    assertCondition(recordedCalls.length === 1, 'broadcastBatchEvent triggered exactly 1 createDocument call');
+    assertCondition(recordedCalls.length === 1, 'broadcastBatchEvent triggered exactly 1 createRow call');
     assertCondition(
-      recordedCalls[0]?.collectionId === 'test-pdf_batches',
-      'broadcastBatchEvent targeted pdf_batches collection'
+      recordedCalls[0]?.tableId === 'test-pdf_batches',
+      'broadcastBatchEvent targeted pdf_batches table'
     );
     assertCondition(
       recordedCalls[0]?.data.status === 'COMPLETED',
@@ -440,10 +440,10 @@ async function testVector4MockServerDispatch(): Promise<void> {
     };
     await broadcastRegistrationEvent(regPayload);
 
-    assertCondition(recordedCalls.length === 1, 'broadcastRegistrationEvent triggered createDocument');
+    assertCondition(recordedCalls.length === 1, 'broadcastRegistrationEvent triggered createRow');
     assertCondition(
-      recordedCalls[0]?.collectionId === 'test-system_events',
-      'broadcastRegistrationEvent targeted system_events collection'
+      recordedCalls[0]?.tableId === 'test-system_events',
+      'broadcastRegistrationEvent targeted system_events table'
     );
     assertCondition(
       recordedCalls[0]?.data.eventType === 'REGISTRATION_EVENT',
@@ -461,10 +461,10 @@ async function testVector4MockServerDispatch(): Promise<void> {
     };
     await broadcastCardActivationEvent(cardActivationPayload);
 
-    assertCondition(recordedCalls.length === 1, 'broadcastCardActivationEvent triggered createDocument');
+    assertCondition(recordedCalls.length === 1, 'broadcastCardActivationEvent triggered createRow');
     assertCondition(
-      recordedCalls[0]?.collectionId === 'test-system_events',
-      'broadcastCardActivationEvent targeted system_events collection'
+      recordedCalls[0]?.tableId === 'test-system_events',
+      'broadcastCardActivationEvent targeted system_events table'
     );
     assertCondition(
       recordedCalls[0]?.data.activatedCount === 50,
@@ -482,7 +482,7 @@ async function testVector4MockServerDispatch(): Promise<void> {
     };
     await broadcastSystemConfigEvent(configPayload);
 
-    assertCondition(recordedCalls.length === 1, 'broadcastSystemConfigEvent triggered createDocument');
+    assertCondition(recordedCalls.length === 1, 'broadcastSystemConfigEvent triggered createRow');
     assertCondition(
       recordedCalls[0]?.data.isVotingOpen === false && recordedCalls[0]?.data.isAwardsLocked === true,
       'broadcastSystemConfigEvent transmitted emergency freeze state'
@@ -498,14 +498,14 @@ async function testVector4MockServerDispatch(): Promise<void> {
     };
     await broadcastAuditEvent(auditPayload);
 
-    assertCondition(recordedCalls.length === 1, 'broadcastAuditEvent triggered createDocument');
+    assertCondition(recordedCalls.length === 1, 'broadcastAuditEvent triggered createRow');
     assertCondition(
       recordedCalls[0]?.data.action === 'SYSTEM_CONFIG_UPDATED',
       'broadcastAuditEvent transmitted sanitized audit action'
     );
 
     // 7. Non-blocking error handling: Appwrite failure must not throw uncaught error
-    Databases.prototype.createDocument = async function <TDocument extends Models.Document>(): Promise<TDocument> {
+    TablesDB.prototype.createRow = async function <TRow extends Models.Row>(): Promise<TRow> {
       throw new Error('Simulated Appwrite cluster rate limit error');
     };
 
@@ -534,7 +534,7 @@ async function testVector4MockServerDispatch(): Promise<void> {
     );
   } finally {
     // Restore original prototype
-    Databases.prototype.createDocument = originalCreateDocument;
+    TablesDB.prototype.createRow = originalCreateRow;
   }
 }
 
@@ -587,7 +587,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       if (!listeners) return;
 
       const responseEvent: RealtimeResponseEvent<never> = {
-        events: [`databases.test-itech2027-db.collections.${channel.split('.').at(-2) || 'unknown'}.documents.${action}`],
+        events: [`tablesdb.test-itech2027-db.tables.${channel.split('.').at(-2) || 'unknown'}.rows.${action}`],
         channels: [channel],
         timestamp: new Date().toISOString(),
         payload: payload as never,
@@ -614,7 +614,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       timestamp: new Date().toISOString(),
     };
 
-    emitMockEvent('databases.test-itech2027-db.collections.test-votes.documents', mockVotePayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-votes.rows', mockVotePayload);
     assertCondition(
       receivedVote !== null && (receivedVote as VoteBroadcastPayload).boothCode === 'CS-03',
       'subscribeToVoteEvents receives and parses incoming vote event'
@@ -623,7 +623,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
     // Verify unsubscribe stops invocation
     receivedVote = null;
     unsubVote();
-    emitMockEvent('databases.test-itech2027-db.collections.test-votes.documents', mockVotePayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-votes.rows', mockVotePayload);
     assertCondition(
       receivedVote === null,
       'Unsubscribing from subscribeToVoteEvents detaches listener and halts notifications'
@@ -643,7 +643,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       timestamp: new Date().toISOString(),
     };
 
-    emitMockEvent('databases.test-itech2027-db.collections.test-system_events.documents', mockConfigPayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', mockConfigPayload);
     assertCondition(
       receivedConfig !== null && (receivedConfig as SystemConfigBroadcastPayload).isVotingOpen === false,
       'subscribeToSystemConfigEvents receives emergency voting freeze event'
@@ -664,7 +664,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       processedByRole: 'REGISTRATION',
     };
 
-    emitMockEvent('databases.test-itech2027-db.collections.test-system_events.documents', mockRegPayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', mockRegPayload);
     assertCondition(
       receivedReg !== null && (receivedReg as RegistrationBroadcastPayload).quantity === 10,
       'subscribeToRegistrationEvents receives sanitized registration signal'
@@ -685,7 +685,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       timestamp: new Date().toISOString(),
     };
 
-    emitMockEvent('databases.test-itech2027-db.collections.test-system_events.documents', mockActivationPayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', mockActivationPayload);
     assertCondition(
       receivedActivation !== null && (receivedActivation as CardBatchActivatedBroadcastPayload).activatedCount === 200,
       'subscribeToCardActivationEvents receives card activation signal'
@@ -705,7 +705,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       timestamp: new Date().toISOString(),
     };
 
-    emitMockEvent('databases.test-itech2027-db.collections.test-system_events.documents', mockAuditPayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', mockAuditPayload);
     assertCondition(
       receivedAudit !== null && (receivedAudit as AuditBroadcastPayload).action === 'VOTE_SUBMITTED',
       'subscribeToAuditEvents receives sanitized audit event signal'
@@ -728,7 +728,7 @@ function testVector5MockClientSubscriptionIngestion(): void {
       updatedAt: new Date().toISOString(),
     };
 
-    emitMockEvent('databases.test-itech2027-db.collections.test-pdf_batches.documents', mockBatchPayload);
+    emitMockEvent('tablesdb.test-itech2027-db.tables.test-pdf_batches.rows', mockBatchPayload);
     assertCondition(
       receivedBatch !== null && (receivedBatch as BatchBroadcastPayload).status === 'PROCESSING',
       'subscribeToBatchEvents receives PROCESSING batch status progression'
@@ -786,7 +786,7 @@ function testVector6MalformedPayloadProtection(): void {
       if (!listeners) return;
 
       const responseEvent: RealtimeResponseEvent<never> = {
-        events: [`databases.test-itech2027-db.collections.${channel.split('.').at(-2) || 'unknown'}.documents.${action}`],
+        events: [`tablesdb.test-itech2027-db.tables.${channel.split('.').at(-2) || 'unknown'}.rows.${action}`],
         channels: [channel],
         timestamp: new Date().toISOString(),
         payload: payload as never,
@@ -804,7 +804,7 @@ function testVector6MalformedPayloadProtection(): void {
 
     // 1. Missing required fields in vote payload
     voteCallbackInvoked = false;
-    emitRawEvent('databases.test-itech2027-db.collections.test-votes.documents', {
+    emitRawEvent('tablesdb.test-itech2027-db.tables.test-votes.rows', {
       totalVotesForAward: 10,
     });
     assertCondition(
@@ -818,7 +818,7 @@ function testVector6MalformedPayloadProtection(): void {
       voteCallbackInvoked = false;
       let crashed = false;
       try {
-        emitRawEvent('databases.test-itech2027-db.collections.test-votes.documents', corrupt);
+        emitRawEvent('tablesdb.test-itech2027-db.tables.test-votes.rows', corrupt);
       } catch {
         crashed = true;
       }
@@ -831,7 +831,7 @@ function testVector6MalformedPayloadProtection(): void {
     // 3. Delete action ignored by subscription
     voteCallbackInvoked = false;
     emitRawEvent(
-      'databases.test-itech2027-db.collections.test-votes.documents',
+      'tablesdb.test-itech2027-db.tables.test-votes.rows',
       {
         boothId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
         boothCode: 'CS-01',
@@ -857,7 +857,7 @@ function testVector6MalformedPayloadProtection(): void {
 
     // Emit AUDIT_EVENT on system_events channel
     regCallbackInvoked = false;
-    emitRawEvent('databases.test-itech2027-db.collections.test-system_events.documents', {
+    emitRawEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', {
       eventType: 'AUDIT_EVENT',
       action: 'ADMIN_LOGIN',
       resource: 'AUTH',
@@ -870,7 +870,7 @@ function testVector6MalformedPayloadProtection(): void {
 
     // Emit malformed target event with corrupt transactionId
     regCallbackInvoked = false;
-    emitRawEvent('databases.test-itech2027-db.collections.test-system_events.documents', {
+    emitRawEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', {
       eventType: 'REGISTRATION_EVENT',
       transactionId: 'invalid-non-uuid-string',
       quantity: -5,
@@ -1135,7 +1135,7 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
       if (!listeners) return;
 
       const responseEvent: RealtimeResponseEvent<never> = {
-        events: [`databases.test-itech2027-db.collections.${channel.split('.').at(-2) || 'unknown'}.documents.create`],
+        events: [`tablesdb.test-itech2027-db.tables.${channel.split('.').at(-2) || 'unknown'}.rows.create`],
         channels: [channel],
         timestamp: new Date().toISOString(),
         payload: payload as never,
@@ -1184,7 +1184,7 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
       timestamp: new Date().toISOString(),
     };
 
-    emitEvent('databases.test-itech2027-db.collections.test-votes.documents', votePayloadWithMeta);
+    emitEvent('tablesdb.test-itech2027-db.tables.test-votes.rows', votePayloadWithMeta);
     assertCondition(
       receivedVote !== null && (receivedVote as VoteBroadcastPayload).boothCode === 'CS-04',
       'subscribeToVoteEvents accepts Appwrite $* document metadata'
@@ -1192,7 +1192,7 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
 
     // 2. Vote event with Appwrite $* metadata AND injected PII is still rejected
     receivedVote = null;
-    emitEvent('databases.test-itech2027-db.collections.test-votes.documents', {
+    emitEvent('tablesdb.test-itech2027-db.tables.test-votes.rows', {
       ...votePayloadWithMeta,
       voterName: 'Unauthorized Voter',
     });
@@ -1235,7 +1235,7 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
       'Multiple system_events listeners share one multiplexed client.subscribe socket'
     );
 
-    emitEvent('databases.test-itech2027-db.collections.test-system_events.documents', {
+    emitEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', {
       ...appwriteMetadata,
       $collectionId: 'test-system_events',
       eventType: 'REGISTRATION_EVENT',
@@ -1251,7 +1251,7 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
 
     // PII on system_events with $* metadata still fails
     regReceived = false;
-    emitEvent('databases.test-itech2027-db.collections.test-system_events.documents', {
+    emitEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', {
       ...appwriteMetadata,
       $collectionId: 'test-system_events',
       eventType: 'REGISTRATION_EVENT',

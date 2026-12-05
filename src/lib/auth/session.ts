@@ -29,7 +29,7 @@ const SessionPayloadSchema = z.object({
   role: z.enum(['ADMIN', 'PRODUCTION', 'REGISTRATION', 'EXHIBITOR']),
   boothId: z.string().regex(APPWRITE_ID_REGEX).nullable(),
   expiresAt: z.number().int().positive().finite(),
-  accountVersion: z.string().datetime(),
+  accountVersion: z.string().datetime({ offset: true }),
 }).strict();
 
 const SESSION_COOKIE_NAME = 'itech2027_session';

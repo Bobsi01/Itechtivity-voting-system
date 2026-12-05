@@ -1,10 +1,11 @@
+import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { Query } from 'node-appwrite';
 import type { PdfBatchRow } from '../db/tablesdb';
 
 async function main() {
 
-  process.env.EVENT_HMAC_SECRET = 'audit-hmac-539bfe825ee34e0dae4b1400a6f48ec0';
+  process.env.EVENT_HMAC_SECRET = process.env.EVENT_HMAC_SECRET || 'audit-hmac-539bfe825ee34e0dae4b1400a6f48ec0';
   process.env.APPWRITE_ENDPOINT = process.env.APPWRITE_ENDPOINT || 'http://localhost:8080/v1';
   process.env.APPWRITE_API_KEY = process.env.APPWRITE_API_KEY || 'local_appwrite_server_key';
   Object.assign(process.env, { NODE_ENV: 'test' });
@@ -52,6 +53,8 @@ async function main() {
   }
   console.log('PASS concurrent batches have distinct numbers and four committed cards each');
   Object.assign(process.env, { NODE_ENV: 'production' });
+  const originalBucketId = process.env.APPWRITE_STORAGE_BUCKET_ID;
+  process.env.APPWRITE_STORAGE_BUCKET_ID = 'invalid-bucket-id-for-qa';
   const latestList = await tablesDB.listRows<PdfBatchRow>({
     databaseId,
     tableId: CORE_TABLES.PDF_BATCHES,
@@ -59,6 +62,11 @@ async function main() {
   });
   const latest = latestList.rows[0];
   await assert.rejects(generateCardBatch({ totalCards: 4 }), /PDF_STORAGE_FAILED/);
+  if (originalBucketId !== undefined) {
+    process.env.APPWRITE_STORAGE_BUCKET_ID = originalBucketId;
+  } else {
+    delete process.env.APPWRITE_STORAGE_BUCKET_ID;
+  }
   const failedList = await tablesDB.listRows<PdfBatchRow>({
     databaseId,
     tableId: CORE_TABLES.PDF_BATCHES,
