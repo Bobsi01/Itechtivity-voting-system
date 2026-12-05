@@ -1,7 +1,17 @@
 import { NextResponse } from 'next/server';
+import { Query } from 'node-appwrite';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { z } from 'zod';
-import prisma from '@/lib/db/prisma';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  listAllRows,
+  runTablesDbTransaction,
+  type AwardRow,
+  type EventConfigRow,
+} from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { broadcastSystemConfigEvent, broadcastAuditEvent } from '@/lib/appwrite/server';
@@ -21,6 +31,32 @@ const UpdateConfigSchema = z.object({
     .optional(),
 });
 
+async function readEventConfig(
+  tablesDB: ReturnType<typeof getTablesDB>,
+  databaseId: string
+): Promise<EventConfigRow | null> {
+
+  try {
+    return await tablesDB.getRow<EventConfigRow>({
+      databaseId,
+      tableId: CORE_TABLES.EVENT_CONFIG,
+      rowId: 'singleton',
+    });
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      throw error;
+    }
+
+    const list = await tablesDB.listRows<EventConfigRow>({
+      databaseId,
+      tableId: CORE_TABLES.EVENT_CONFIG,
+      queries: [Query.limit(1)],
+    });
+
+    return list.rows[0] ?? null;
+  }
+}
+
 export async function POST(request: Request) {
 
   const session = await getCurrentUser();
@@ -36,42 +72,63 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'INVALID_CONFIG_INPUT' }, { status: 400 });
     }
 
-    const firstConfig = await prisma.eventConfig.findFirst();
-    if (!firstConfig) {
-      return NextResponse.json({ success: false, error: 'CONFIG_NOT_FOUND' }, { status: 404 });
-    }
-
     const { isAwardsLocked, isVotingOpen, isRegistrationOpen, awardUpdates } = parsed.data;
-
-    // Prevent modifying award titles if awards configuration is locked to physical print
-    if (awardUpdates && awardUpdates.length > 0 && firstConfig.isAwardsLocked && isAwardsLocked !== false) {
-      return NextResponse.json(
-        { success: false, error: 'AWARDS_CONFIGURATION_LOCKED' },
-        { status: 403 }
-      );
-    }
-
     const clientIp = getClientIp(request);
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const outcome = await runTablesDbTransaction(async (tx) => {
+
+      const firstConfig = await readEventConfig(tx.tablesDB, tx.databaseId);
+      if (!firstConfig) {
+        return { kind: 'not_found' as const };
+      }
+
+      // Prevent modifying award titles if awards configuration is locked to physical print
+      if (awardUpdates && awardUpdates.length > 0 && firstConfig.isAwardsLocked && isAwardsLocked !== false) {
+        return { kind: 'locked' as const };
+      }
 
       if (awardUpdates && awardUpdates.length > 0) {
+        const awards = await listAllRows<AwardRow>(
+          CORE_TABLES.AWARDS,
+          [Query.orderAsc('slotNumber')],
+          tx.databaseId
+        );
+        const awardBySlot = new Map<number, AwardRow>();
+        for (const award of awards) {
+          awardBySlot.set(award.slotNumber, award);
+        }
+
         for (const item of awardUpdates) {
-          await tx.award.update({
-            where: { slotNumber: item.slotNumber },
-            data: { title: item.title },
-          });
+          const targetAward = awardBySlot.get(item.slotNumber);
+          if (targetAward) {
+            await tx.tablesDB.updateRow<AwardRow>({
+              databaseId: tx.databaseId,
+              tableId: CORE_TABLES.AWARDS,
+              rowId: targetAward.$id,
+              data: { title: item.title },
+              transactionId: tx.transactionId,
+            });
+          }
         }
       }
 
-      const updatedConfig = await tx.eventConfig.update({
-        where: { id: firstConfig.id },
-        data: {
-          ...(isAwardsLocked !== undefined ? { isAwardsLocked } : {}),
-          ...(isVotingOpen !== undefined ? { isVotingOpen } : {}),
-          ...(isRegistrationOpen !== undefined ? { isRegistrationOpen } : {}),
-        },
-      });
+      const configUpdates: Partial<Pick<EventConfigRow, 'isAwardsLocked' | 'isVotingOpen' | 'isRegistrationOpen'>> = {
+        ...(isAwardsLocked !== undefined ? { isAwardsLocked } : {}),
+        ...(isVotingOpen !== undefined ? { isVotingOpen } : {}),
+        ...(isRegistrationOpen !== undefined ? { isRegistrationOpen } : {}),
+      };
+
+      if (Object.keys(configUpdates).length > 0) {
+        await tx.tablesDB.updateRow<EventConfigRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.EVENT_CONFIG,
+          rowId: firstConfig.$id,
+          data: configUpdates,
+          transactionId: tx.transactionId,
+        });
+      }
+
+      const auditActionsToBroadcast: string[] = [];
 
       if (isRegistrationOpen !== undefined && isRegistrationOpen !== firstConfig.isRegistrationOpen) {
         const actionName = isRegistrationOpen ? 'ADMIN_OPEN_REGISTRATION' : 'ADMIN_PAUSE_REGISTRATION';
@@ -79,104 +136,130 @@ export async function POST(request: Request) {
           ? `${session.fullName} (${session.role}) opened event registration: cashier card sales and attendee activations are active.`
           : `${session.fullName} (${session.role}) paused event registration: all cashier card sales and activations paused.`;
 
-        await tx.auditLog.create({
-          data: {
-            userId: session.userId,
-            actorName: session.fullName,
-            actorEmail: session.email,
-            actorRole: session.role,
-            action: actionName,
-            resource: 'SYSTEM_CONFIG',
-            summary,
-            details: JSON.stringify({
-              previous: firstConfig.isRegistrationOpen,
-              current: isRegistrationOpen,
-            }),
-            ipAddress: clientIp,
+        await recordAuditLog({
+          userId: session.userId,
+          actorName: session.fullName,
+          actorEmail: session.email,
+          actorRole: session.role,
+          action: actionName,
+          resource: 'SYSTEM_CONFIG',
+          summary,
+          details: {
+            previous: firstConfig.isRegistrationOpen,
+            current: isRegistrationOpen,
           },
+          ipAddress: clientIp,
+          transactionId: tx.transactionId,
         });
+        auditActionsToBroadcast.push(actionName);
       }
 
-      return updatedConfig;
+      if (isVotingOpen !== undefined && isVotingOpen !== firstConfig.isVotingOpen) {
+        const actionName = isVotingOpen ? 'ADMIN_UNFREEZE_VOTING' : 'ADMIN_FREEZE_VOTING';
+        await recordAuditLog({
+          userId: session.userId,
+          actorName: session.fullName,
+          actorEmail: session.email,
+          actorRole: session.role,
+          action: actionName,
+          resource: 'SYSTEM_CONFIG',
+          summary: createHumanReadableSummary(actionName, {
+            actorName: session.fullName,
+            actorRole: session.role,
+          }),
+          details: { previous: firstConfig.isVotingOpen, current: isVotingOpen },
+          ipAddress: clientIp,
+          transactionId: tx.transactionId,
+        });
+        auditActionsToBroadcast.push(actionName);
+      }
+
+      if (isAwardsLocked !== undefined && isAwardsLocked !== firstConfig.isAwardsLocked) {
+        const actionName = isAwardsLocked ? 'ADMIN_LOCK_AWARDS' : 'ADMIN_UNLOCK_AWARDS';
+        await recordAuditLog({
+          userId: session.userId,
+          actorName: session.fullName,
+          actorEmail: session.email,
+          actorRole: session.role,
+          action: actionName,
+          resource: 'SYSTEM_CONFIG',
+          summary: createHumanReadableSummary(actionName, {
+            actorName: session.fullName,
+            actorRole: session.role,
+          }),
+          details: { previous: firstConfig.isAwardsLocked, current: isAwardsLocked },
+          ipAddress: clientIp,
+          transactionId: tx.transactionId,
+        });
+        auditActionsToBroadcast.push(actionName);
+      }
+
+      if (awardUpdates && awardUpdates.length > 0) {
+        const updateSummary = awardUpdates.map((u) => `Slot ${u.slotNumber}: "${u.title}"`).join(', ');
+        await recordAuditLog({
+          userId: session.userId,
+          actorName: session.fullName,
+          actorEmail: session.email,
+          actorRole: session.role,
+          action: 'ADMIN_UPDATE_AWARDS',
+          resource: 'SYSTEM_CONFIG',
+          summary: createHumanReadableSummary('ADMIN_UPDATE_AWARDS', {
+            actorName: session.fullName,
+            actorRole: session.role,
+            details: updateSummary,
+          }),
+          details: { updates: awardUpdates },
+          ipAddress: clientIp,
+          transactionId: tx.transactionId,
+        });
+        auditActionsToBroadcast.push('ADMIN_UPDATE_AWARDS');
+      }
+
+      const updatedConfig = {
+        ...firstConfig,
+        ...configUpdates,
+        id: firstConfig.$id,
+      };
+
+      return {
+        kind: 'updated' as const,
+        updatedConfig,
+        auditActionsToBroadcast,
+      };
     });
 
-    if (isRegistrationOpen !== undefined && isRegistrationOpen !== firstConfig.isRegistrationOpen) {
-      const actionName = isRegistrationOpen ? 'ADMIN_OPEN_REGISTRATION' : 'ADMIN_PAUSE_REGISTRATION';
+    if (outcome.kind === 'not_found') {
+      return NextResponse.json({ success: false, error: 'CONFIG_NOT_FOUND' }, { status: 404 });
+    }
+    if (outcome.kind === 'locked') {
+      return NextResponse.json(
+        { success: false, error: 'AWARDS_CONFIGURATION_LOCKED' },
+        { status: 403 }
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    for (const actionName of outcome.auditActionsToBroadcast) {
       void broadcastAuditEvent({
         eventType: 'AUDIT_EVENT',
         action: actionName,
         resource: 'SYSTEM_CONFIG',
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    if (isVotingOpen !== undefined && isVotingOpen !== firstConfig.isVotingOpen) {
-      const actionName = isVotingOpen ? 'ADMIN_UNFREEZE_VOTING' : 'ADMIN_FREEZE_VOTING';
-      await recordAuditLog({
-        userId: session.userId,
-        actorName: session.fullName,
-        actorEmail: session.email,
-        actorRole: session.role,
-        action: actionName,
-        resource: 'SYSTEM_CONFIG',
-        summary: createHumanReadableSummary(actionName, {
-          actorName: session.fullName,
-          actorRole: session.role,
-        }),
-        details: { previous: firstConfig.isVotingOpen, current: isVotingOpen },
-        ipAddress: clientIp,
-      });
-    }
-
-    if (isAwardsLocked !== undefined && isAwardsLocked !== firstConfig.isAwardsLocked) {
-      const actionName = isAwardsLocked ? 'ADMIN_LOCK_AWARDS' : 'ADMIN_UNLOCK_AWARDS';
-      await recordAuditLog({
-        userId: session.userId,
-        actorName: session.fullName,
-        actorEmail: session.email,
-        actorRole: session.role,
-        action: actionName,
-        resource: 'SYSTEM_CONFIG',
-        summary: createHumanReadableSummary(actionName, {
-          actorName: session.fullName,
-          actorRole: session.role,
-        }),
-        details: { previous: firstConfig.isAwardsLocked, current: isAwardsLocked },
-        ipAddress: clientIp,
-      });
-    }
-
-    if (awardUpdates && awardUpdates.length > 0) {
-      const updateSummary = awardUpdates.map((u) => `Slot ${u.slotNumber}: "${u.title}"`).join(', ');
-      await recordAuditLog({
-        userId: session.userId,
-        actorName: session.fullName,
-        actorEmail: session.email,
-        actorRole: session.role,
-        action: 'ADMIN_UPDATE_AWARDS',
-        resource: 'SYSTEM_CONFIG',
-        summary: createHumanReadableSummary('ADMIN_UPDATE_AWARDS', {
-          actorName: session.fullName,
-          actorRole: session.role,
-          details: updateSummary,
-        }),
-        details: { updates: awardUpdates },
-        ipAddress: clientIp,
+        timestamp: nowIso,
       });
     }
 
     // Broadcast updated system configuration and voting freeze state to all clients
     await broadcastSystemConfigEvent({
       eventType: 'SYSTEM_CONFIG_EVENT',
-      isVotingOpen: updated.isVotingOpen,
-      isAwardsLocked: updated.isAwardsLocked,
-      isRegistrationOpen: updated.isRegistrationOpen,
-      timestamp: new Date().toISOString(),
+      isVotingOpen: outcome.updatedConfig.isVotingOpen,
+      isAwardsLocked: outcome.updatedConfig.isAwardsLocked,
+      isRegistrationOpen: outcome.updatedConfig.isRegistrationOpen,
+      timestamp: nowIso,
     });
 
     return NextResponse.json({
       success: true,
-      config: updated,
+      config: outcome.updatedConfig,
     });
   } catch (error) {
     console.error('Update config error:', error);
@@ -195,18 +278,23 @@ export async function GET() {
   }
 
   try {
-    const config = await prisma.eventConfig.findFirst();
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const config = await readEventConfig(tablesDB, databaseId);
+
     if (!config) {
       return NextResponse.json({ success: false, error: 'CONFIG_NOT_FOUND' }, { status: 404 });
     }
 
     return NextResponse.json({
       success: true,
-      config,
+      config: {
+        ...config,
+        id: config.$id,
+      },
     });
   } catch (error) {
     console.error('Fetch config error:', error);
     return NextResponse.json({ success: false, error: 'FETCH_CONFIG_FAILED' }, { status: 500 });
   }
 }
-

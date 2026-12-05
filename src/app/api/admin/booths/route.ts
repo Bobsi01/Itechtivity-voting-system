@@ -1,11 +1,22 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { ID, Query } from 'node-appwrite';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import prisma from '@/lib/db/prisma';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  listAllRows,
+  Role,
+  runTablesDbTransaction,
+  type BoothAwardTallyRow,
+  type BoothRow,
+  type UserRow,
+} from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { broadcastAuditEvent } from '@/lib/appwrite/server';
 import { getClientIp } from '@/lib/security/rate-limiter';
 import { BoothProgramCodeSchema } from '@/lib/booths/programs';
 
@@ -47,27 +58,40 @@ export async function GET() {
   }
 
   try {
-    const booths = await prisma.booth.findMany({
-      orderBy: { code: 'asc' },
-      include: {
-        users: {
-          where: { role: 'EXHIBITOR' },
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-          },
-        },
-        _count: {
-          select: { votes: true },
-        },
-      },
-    });
+    const databaseId = getCoreDatabaseId();
+
+    const [booths, exhibitors, tallies] = await Promise.all([
+      listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')], databaseId),
+      listAllRows<UserRow>(
+        CORE_TABLES.USERS,
+        [Query.equal('role', Role.EXHIBITOR)],
+        databaseId
+      ),
+      listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [], databaseId),
+    ]);
+
+    const voteCountByBoothId = new Map<string, number>();
+    for (const tally of tallies) {
+      const current = voteCountByBoothId.get(tally.boothId) ?? 0;
+      voteCountByBoothId.set(tally.boothId, current + (tally.voteCount ?? 0));
+    }
+
+    const exhibitorsByBoothId = new Map<string, Array<{ id: string; email: string; fullName: string }>>();
+    for (const user of exhibitors) {
+      if (!user.boothId) continue;
+      const list = exhibitorsByBoothId.get(user.boothId) ?? [];
+      list.push({
+        id: user.$id,
+        email: user.email,
+        fullName: user.fullName,
+      });
+      exhibitorsByBoothId.set(user.boothId, list);
+    }
 
     return NextResponse.json({
       success: true,
       booths: booths.map((booth) => ({
-        id: booth.id,
+        id: booth.$id,
         code: booth.code,
         projectTitle: booth.projectTitle,
         capstoneCategory: booth.capstoneCategory,
@@ -76,8 +100,8 @@ export async function GET() {
         tableNumber: booth.tableNumber,
         logoUrl: booth.logoUrl,
         mapSlot: booth.mapSlot,
-        voteCount: booth._count.votes,
-        exhibitors: booth.users,
+        voteCount: voteCountByBoothId.get(booth.$id) ?? 0,
+        exhibitors: exhibitorsByBoothId.get(booth.$id) ?? [],
       })),
     });
   } catch (error) {
@@ -121,58 +145,92 @@ export async function POST(request: Request) {
       exhibitorPassword,
     } = parsed.data;
 
+    const clientIp = getClientIp(request);
+
     // Atomically upsert the capstone booth and optional exhibitor account
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await runTablesDbTransaction(async (tx) => {
+
       const normalizedMapSlot = mapSlot && mapSlot.length > 0 ? mapSlot : null;
 
       // Verify mapSlot is unoccupied or already assigned to the same booth code
       if (normalizedMapSlot) {
-        const existingSlotBooth = await tx.booth.findFirst({
-          where: {
-            mapSlot: normalizedMapSlot,
-            code: { not: code },
-          },
+        const slotMatches = await tx.tablesDB.listRows<BoothRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTHS,
+          queries: [Query.equal('mapSlot', normalizedMapSlot), Query.limit(1)],
         });
-
-        if (existingSlotBooth) {
+        const existingSlotBooth = slotMatches.rows[0];
+        if (existingSlotBooth && existingSlotBooth.code !== code) {
           throw new Error(
             `MAP_SLOT_OCCUPIED: Slot ${normalizedMapSlot} is already assigned to booth ${existingSlotBooth.code}`
           );
         }
       }
 
-      const upsertedBooth = await tx.booth.upsert({
-        where: { code },
-        update: {
-          projectTitle,
-          capstoneCategory,
-          programCode,
-          teamMembers: teamMembers || null,
-          tableNumber: tableNumber || null,
-          logoUrl: logoUrl !== undefined ? (logoUrl || null) : undefined,
-          mapSlot: mapSlot !== undefined ? normalizedMapSlot : undefined,
-        },
-        create: {
-          code,
-          projectTitle,
-          capstoneCategory,
-          programCode: programCode ?? null,
-          teamMembers: teamMembers || null,
-          tableNumber: tableNumber || `Booth-${code}`,
-          logoUrl: logoUrl || null,
-          mapSlot: normalizedMapSlot,
-        },
+      const existingBoothList = await tx.tablesDB.listRows<BoothRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.BOOTHS,
+        queries: [Query.equal('code', code), Query.limit(1)],
       });
+      const existingBooth = existingBoothList.rows[0];
+
+      const boothId = existingBooth ? existingBooth.$id : ID.unique();
+      const resolvedLogoUrl =
+        logoUrl !== undefined ? (logoUrl || null) : (existingBooth?.logoUrl ?? null);
+      const resolvedMapSlot =
+        mapSlot !== undefined ? normalizedMapSlot : (existingBooth?.mapSlot ?? null);
+      const resolvedProgramCode =
+        programCode !== undefined ? programCode : (existingBooth?.programCode ?? null);
+      const resolvedTableNumber = existingBooth
+        ? (tableNumber || null)
+        : (tableNumber || `Booth-${code}`);
+
+      const boothData = {
+        code,
+        projectTitle,
+        description: existingBooth?.description ?? null,
+        websiteUrl: existingBooth?.websiteUrl ?? null,
+        coverUrl: existingBooth?.coverUrl ?? null,
+        capstoneCategory,
+        programCode: resolvedProgramCode,
+        teamMembers: teamMembers || null,
+        tableNumber: resolvedTableNumber,
+        logoUrl: resolvedLogoUrl,
+        mapSlot: resolvedMapSlot,
+      };
+
+      if (existingBooth) {
+        await tx.tablesDB.updateRow<BoothRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTHS,
+          rowId: boothId,
+          data: boothData,
+          transactionId: tx.transactionId,
+        });
+      } else {
+        await tx.tablesDB.createRow<BoothRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTHS,
+          rowId: boothId,
+          data: boothData,
+          transactionId: tx.transactionId,
+        });
+      }
 
       if (exhibitorEmail && exhibitorEmail.length > 0) {
         const normalizedEmail = exhibitorEmail.toLowerCase();
-        const existingUser = await tx.user.findUnique({
-          where: { email: normalizedEmail },
+        const userList = await tx.tablesDB.listRows<UserRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.USERS,
+          queries: [Query.equal('email', normalizedEmail), Query.limit(1)],
         });
+        const existingUser = userList.rows[0];
 
         if (existingUser) {
-          if (existingUser.role !== 'EXHIBITOR') {
-            throw new Error(`CANNOT_REASSIGN_PRIVILEGED_USER: User with email ${normalizedEmail} holds role ${existingUser.role}`);
+          if (existingUser.role !== Role.EXHIBITOR) {
+            throw new Error(
+              `CANNOT_REASSIGN_PRIVILEGED_USER: User with email ${normalizedEmail} holds role ${existingUser.role}`
+            );
           }
 
           const passwordHash =
@@ -180,14 +238,17 @@ export async function POST(request: Request) {
               ? await bcrypt.hash(exhibitorPassword, 10)
               : existingUser.passwordHash;
 
-          await tx.user.update({
-            where: { id: existingUser.id },
+          await tx.tablesDB.updateRow<UserRow>({
+            databaseId: tx.databaseId,
+            tableId: CORE_TABLES.USERS,
+            rowId: existingUser.$id,
             data: {
               fullName: exhibitorName?.trim() || existingUser.fullName,
               passwordHash,
-              role: 'EXHIBITOR',
-              boothId: upsertedBooth.id,
+              role: Role.EXHIBITOR,
+              boothId,
             },
+            transactionId: tx.transactionId,
           });
         } else {
           const rawPassword =
@@ -196,46 +257,60 @@ export async function POST(request: Request) {
               : crypto.randomBytes(12).toString('base64url');
           const passwordHash = await bcrypt.hash(rawPassword, 10);
 
-          await tx.user.create({
+          await tx.tablesDB.createRow<UserRow>({
+            databaseId: tx.databaseId,
+            tableId: CORE_TABLES.USERS,
+            rowId: ID.unique(),
             data: {
               email: normalizedEmail,
               fullName: exhibitorName?.trim() || `${code} Booth Lead`,
               passwordHash,
-              role: 'EXHIBITOR',
-              boothId: upsertedBooth.id,
+              role: Role.EXHIBITOR,
+              boothId,
             },
+            transactionId: tx.transactionId,
           });
         }
       }
 
-      return upsertedBooth;
+      await recordAuditLog({
+        userId: session.userId,
+        actorName: session.fullName,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: 'ADMIN_BOOTH_UPSERT',
+        resource: 'BOOTHS',
+        summary: createHumanReadableSummary('ADMIN_BOOTH_UPSERT', {
+          actorName: session.fullName,
+          actorRole: session.role,
+          boothCode: code,
+          projectTitle,
+        }),
+        details: {
+          boothId,
+          code,
+          projectTitle,
+          mapSlot: resolvedMapSlot,
+          exhibitorEmail: exhibitorEmail || null,
+          programCode: resolvedProgramCode,
+          passwordUpdated: Boolean(exhibitorPassword && exhibitorPassword.length >= 6),
+          logoUpdated: Boolean(logoUrl),
+        },
+        ipAddress: clientIp,
+        transactionId: tx.transactionId,
+      });
+
+      return {
+        id: boothId,
+        ...boothData,
+      };
     });
 
-    const clientIp = getClientIp(request);
-    await recordAuditLog({
-      userId: session.userId,
-      actorName: session.fullName,
-      actorEmail: session.email,
-      actorRole: session.role,
+    void broadcastAuditEvent({
+      eventType: 'AUDIT_EVENT',
       action: 'ADMIN_BOOTH_UPSERT',
       resource: 'BOOTHS',
-      summary: createHumanReadableSummary('ADMIN_BOOTH_UPSERT', {
-        actorName: session.fullName,
-        actorRole: session.role,
-        boothCode: result.code,
-        projectTitle: result.projectTitle,
-      }),
-      details: {
-        boothId: result.id,
-        code: result.code,
-        projectTitle: result.projectTitle,
-        mapSlot: result.mapSlot,
-        exhibitorEmail: exhibitorEmail || null,
-        programCode: result.programCode,
-        passwordUpdated: Boolean(exhibitorPassword && exhibitorPassword.length >= 6),
-        logoUpdated: Boolean(logoUrl),
-      },
-      ipAddress: clientIp,
+      timestamp: new Date().toISOString(),
     });
 
     return NextResponse.json({

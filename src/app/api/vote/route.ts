@@ -1,37 +1,100 @@
 import { NextResponse } from 'next/server';
+import { Query } from 'node-appwrite';
 import { z } from 'zod';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
-import { lockAndReadIdempotency, fingerprintRequest, encodeIdempotencyResponse, IdempotencyConflictError } from '@/lib/security/idempotency';
-import prisma from '@/lib/db/prisma';
+import {
+  buildScopedIdempotencyKey,
+  fingerprintRequest,
+  IdempotencyConflictError,
+  isIdempotencyDuplicateCommitError,
+  readIdempotencyReceipt,
+  resolveIdempotencyConflict,
+  stageIdempotencyReceipt,
+  validateIdempotencyKey,
+} from '@/lib/security/idempotency';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  isUniqueViolationError,
+  runTablesDbTransaction,
+  StubStatus,
+  type AwardRow,
+  type BingoCardRow,
+  type BoothAwardTallyRow,
+  type BoothRow,
+  type EventConfigRow,
+  type TicketStubRow,
+  type VoteRow,
+} from '@/lib/db/tablesdb';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
 import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
 import { broadcastVoteEvent, triggerLeaderboardSnapshot, broadcastAuditEvent } from '@/lib/appwrite/server';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
-import { createHumanReadableSummary } from '@/lib/audit/log';
+import { createHumanReadableSummary, recordAuditLog } from '@/lib/audit/log';
 
 const VoteRequestSchema = z.object({
   qrPayload: z.string().min(5).max(512),
-  boothId: z.string().uuid(),
+  boothId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_.-]+$/),
 });
-
-const IdempotencyKeySchema = z
-  .string()
-  .trim()
-  .min(8)
-  .max(128)
-  .regex(/^[a-zA-Z0-9:._-]+$/);
 
 const VoteResponseSchema = z.object({
-  success: z.literal(true), message: z.string(), voteId: z.string(), stubSerial: z.string(),
-  awardTitle: z.string(), slotNumber: z.number(), boothCode: z.string(), projectTitle: z.string(),
-  totalVotesForAward: z.number(), scannedAt: z.string(),
+  success: z.literal(true),
+  message: z.string(),
+  voteId: z.string(),
+  stubSerial: z.string(),
+  awardTitle: z.string(),
+  slotNumber: z.number(),
+  boothCode: z.string(),
+  projectTitle: z.string(),
+  totalVotesForAward: z.number(),
+  scannedAt: z.string(),
 });
 
-interface UpdatedStubRow {
-  id: string;
-  awardId: string | null;
-  bingoCardId: string;
-  slotNumber: number;
+type VoteResponsePayload = z.infer<typeof VoteResponseSchema>;
+
+type VoteTransactionOutcome =
+  | {
+      kind: 'success';
+      responsePayload: VoteResponsePayload;
+      boothCode: string;
+      awardId: string;
+      awardTitle: string;
+      slotNumber: number;
+      totalVotesForAward: number;
+    }
+  | {
+      kind: 'error';
+      errorStatus: string;
+      httpCode: number;
+      message?: string;
+    };
+
+async function readEventConfigInTx(
+  tablesDB: ReturnType<typeof getTablesDB>,
+  databaseId: string
+): Promise<EventConfigRow | null> {
+
+  try {
+    return await tablesDB.getRow<EventConfigRow>({
+      databaseId,
+      tableId: CORE_TABLES.EVENT_CONFIG,
+      rowId: 'singleton',
+    });
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      throw error;
+    }
+
+    const list = await tablesDB.listRows<EventConfigRow>({
+      databaseId,
+      tableId: CORE_TABLES.EVENT_CONFIG,
+      queries: [Query.limit(1)],
+    });
+
+    return list.rows[0] ?? null;
+  }
 }
 
 export async function POST(request: Request) {
@@ -72,15 +135,17 @@ export async function POST(request: Request) {
   }
 
   // Enforce mandatory and bounded Idempotency-Key header for network retry safety
-  const rawIdempotencyHeader = request.headers.get('idempotency-key');
-  const parsedIdempotencyKey = IdempotencyKeySchema.safeParse(rawIdempotencyHeader);
-  if (!parsedIdempotencyKey.success) {
+  const rawIdempotencyKey = validateIdempotencyKey(request.headers.get('idempotency-key'));
+  if (!rawIdempotencyKey) {
     return NextResponse.json(
       { success: false, error: 'MISSING_IDEMPOTENCY_KEY' },
       { status: 400 }
     );
   }
-  const rawIdempotencyKey = parsedIdempotencyKey.data;
+
+  let scopedIdempotencyKey = '';
+  let requestFingerprint = '';
+  let parsedStubSerial = '';
 
   try {
     const body = await readBoundedJson(request);
@@ -116,6 +181,7 @@ export async function POST(request: Request) {
     }
 
     const { stubSerial, slotNumber } = cryptoCheck.data;
+    parsedStubSerial = stubSerial;
 
     // Both signatures are checked before the account or ticket database is touched.
     // Fresh account state still determines whether these claims retain authorization.
@@ -132,187 +198,286 @@ export async function POST(request: Request) {
     }
 
     // Scope idempotency key to boothId to prevent cross-booth key replay
-    const scopedIdempotencyKey = rawIdempotencyKey.startsWith(`${boothId}:`)
+    scopedIdempotencyKey = rawIdempotencyKey.startsWith(`${boothId}:`)
       ? rawIdempotencyKey
-      : `${boothId}:${rawIdempotencyKey}`;
+      : buildScopedIdempotencyKey(boothId, rawIdempotencyKey);
 
-    const requestFingerprint = fingerprintRequest({ boothId, stubSerial, slotNumber });
+    requestFingerprint = fingerprintRequest({ boothId, stubSerial, slotNumber });
+
+    const cachedReceipt = await readIdempotencyReceipt(
+      scopedIdempotencyKey,
+      requestFingerprint,
+      VoteResponseSchema
+    );
+    if (cachedReceipt) {
+      return NextResponse.json(cachedReceipt.body, {
+        status: cachedReceipt.status || 200,
+      });
+    }
 
     // Step 3: Execute stub redemption, award lookup, vote recording, and idempotency log atomically
-    const transactionResult = await prisma.$transaction(async (tx) => {
+    const transactionResult = await runTablesDbTransaction<VoteTransactionOutcome>(async (tx) => {
 
-      const cached = await lockAndReadIdempotency(tx, scopedIdempotencyKey, requestFingerprint, VoteResponseSchema);
-      if (cached) return { cachedPayload: cached.body, httpCode: cached.status };
+      const eventConfig = await readEventConfigInTx(tx.tablesDB, tx.databaseId);
+      if (!eventConfig?.isVotingOpen) {
+        return { kind: 'error', errorStatus: 'VOTING_IS_CLOSED', httpCode: 403 };
+      }
 
-      const configs = await tx.$queryRaw<Array<{ isVotingOpen: boolean }>>`
-        SELECT "isVotingOpen" FROM "EventConfig" LIMIT 1 FOR SHARE
-      `;
-      if (!configs[0]?.isVotingOpen) return { errorStatus: 'VOTING_IS_CLOSED', httpCode: 403 };
+      const stubList = await tx.tablesDB.listRows<TicketStubRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        queries: [Query.equal('stubSerial', stubSerial), Query.limit(1)],
+      });
+      const stub = stubList.rows[0];
 
-      // 1. Atomic conditional update: only succeeds if currently ACTIVATED and parent BingoCard is ACTIVATED
-      const updatedRows = await tx.$queryRaw<UpdatedStubRow[]>`
-        UPDATE "TicketStub"
-        SET "status" = 'REDEEMED', "updatedAt" = NOW()
-        WHERE "stubSerial" = ${stubSerial}
-          AND "status" = 'ACTIVATED'
-          AND "bingoCardId" IN (
-            SELECT "id" FROM "BingoCard" WHERE "status" = 'ACTIVATED'
-          )
-        RETURNING "id", "awardId", "bingoCardId", "slotNumber";
-      `;
+      if (!stub) {
+        return { kind: 'error', errorStatus: 'TICKET_NOT_FOUND', httpCode: 404 };
+      }
 
-      if (!updatedRows || updatedRows.length === 0) {
-        const existingStub = await tx.ticketStub.findUnique({
-          where: { stubSerial },
-          select: {
-            status: true,
-            bingoCard: {
-              select: { status: true },
-            },
-          },
-        });
+      if (stub.status === StubStatus.REDEEMED) {
+        return { kind: 'error', errorStatus: 'TICKET_ALREADY_REDEEMED', httpCode: 409 };
+      }
 
-        if (!existingStub) {
-          return { errorStatus: 'TICKET_NOT_FOUND', httpCode: 404 };
-        }
-
-        if (existingStub.status === 'REDEEMED') {
-          return { errorStatus: 'TICKET_ALREADY_REDEEMED', httpCode: 409 };
-        }
-
+      if (stub.status !== StubStatus.ACTIVATED) {
         return {
+          kind: 'error',
           errorStatus: 'TICKET_NOT_ACTIVATED',
           message: 'Ticket stub has not been activated at the registration desk.',
           httpCode: 400,
         };
       }
 
-      const stub = updatedRows[0];
+      let bingoCard: BingoCardRow;
+      try {
+        bingoCard = await tx.tablesDB.getRow<BingoCardRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BINGO_CARDS,
+          rowId: stub.bingoCardId,
+        });
+      } catch (error) {
+        if (isNotFoundError(error)) {
+          return {
+            kind: 'error',
+            errorStatus: 'TICKET_NOT_ACTIVATED',
+            message: 'Ticket stub has not been activated at the registration desk.',
+            httpCode: 400,
+          };
+        }
+        throw error;
+      }
 
-      // 2. Resolve target award definition
-      let award = stub.awardId
-        ? await tx.award.findUnique({ where: { id: stub.awardId } })
-        : await tx.award.findUnique({ where: { slotNumber: stub.slotNumber } });
+      if (bingoCard.status !== 'ACTIVATED') {
+        return {
+          kind: 'error',
+          errorStatus: 'TICKET_NOT_ACTIVATED',
+          message: 'Ticket stub has not been activated at the registration desk.',
+          httpCode: 400,
+        };
+      }
+
+      if (stub.slotNumber !== slotNumber) {
+        return { kind: 'error', errorStatus: 'AWARD_SLOT_MISMATCH', httpCode: 400 };
+      }
+
+      let booth: BoothRow;
+      try {
+        booth = await tx.tablesDB.getRow<BoothRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTHS,
+          rowId: boothId,
+        });
+      } catch (error) {
+        if (isNotFoundError(error)) {
+          return { kind: 'error', errorStatus: 'BOOTH_NOT_FOUND', httpCode: 404 };
+        }
+        throw error;
+      }
+
+      let award: AwardRow | undefined;
+      if (stub.awardId) {
+        try {
+          award = await tx.tablesDB.getRow<AwardRow>({
+            databaseId: tx.databaseId,
+            tableId: CORE_TABLES.AWARDS,
+            rowId: stub.awardId,
+          });
+        } catch (error) {
+          if (!isNotFoundError(error)) {
+            throw error;
+          }
+        }
+      }
 
       if (!award) {
-        award = await tx.award.findUnique({ where: { slotNumber } });
+        const awardList = await tx.tablesDB.listRows<AwardRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.AWARDS,
+          queries: [Query.equal('slotNumber', stub.slotNumber || slotNumber), Query.limit(1)],
+        });
+        award = awardList.rows[0];
       }
 
       if (!award || !award.isActive) {
-        throw new Error('AWARD_SLOT_NOT_CONFIGURED');
+        return { kind: 'error', errorStatus: 'AWARD_SLOT_NOT_CONFIGURED', httpCode: 400 };
       }
 
-      // 3. Insert vote record protected by database UNIQUE(ticketStubId)
-      const voteRecord = await tx.vote.create({
-        data: {
-          ticketStubId: stub.id,
-          boothId: boothId,
-          awardId: award.id,
-          scannedByUserId: session.userId,
-        },
-        include: {
-          booth: true,
-          award: true,
-          ticketStub: true,
-        },
-      });
+      const tallyRowId = `${boothId}_${award.$id}`;
+      let totalVotesForAward = 1;
+      let tallyExists = false;
 
-      const totalVotesForAward = await tx.vote.count({
-        where: {
-          boothId,
-          awardId: award.id,
-        },
-      });
+      try {
+        const existingTally = await tx.tablesDB.getRow<BoothAwardTallyRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
+          rowId: tallyRowId,
+        });
+        tallyExists = true;
+        totalVotesForAward = (existingTally.voteCount ?? 0) + 1;
+      } catch (error) {
+        if (!isNotFoundError(error)) {
+          throw error;
+        }
+      }
 
-      const payload = {
+      const scannedAt = new Date().toISOString();
+      const responsePayload: VoteResponsePayload = {
         success: true,
         message: 'VOTE_ACCEPTED',
-        voteId: voteRecord.id,
-        stubSerial: stubSerial,
-        awardTitle: voteRecord.award.title,
-        slotNumber: voteRecord.award.slotNumber,
-        boothCode: voteRecord.booth.code,
-        projectTitle: voteRecord.booth.projectTitle,
+        voteId: stub.$id,
+        stubSerial,
+        awardTitle: award.title,
+        slotNumber: award.slotNumber,
+        boothCode: booth.code,
+        projectTitle: booth.projectTitle,
         totalVotesForAward,
-        scannedAt: voteRecord.scannedAt.toISOString(),
+        scannedAt,
       };
 
-      // 4. Persist idempotency log atomically inside the same transaction
-      await tx.idempotencyLog.create({
-        data: {
-          idempotencyKey: scopedIdempotencyKey,
-          responseStatus: 200,
-          responseBody: encodeIdempotencyResponse(requestFingerprint, payload),
-        },
+      // Stage atomic state transition, deterministic vote creation, tally update, idempotency, and audit log
+      await tx.tablesDB.updateRow<TicketStubRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.TICKET_STUBS,
+        rowId: stub.$id,
+        data: { status: StubStatus.REDEEMED },
+        transactionId: tx.transactionId,
       });
 
-      await tx.auditLog.create({
+      await tx.tablesDB.createRow<VoteRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.VOTES,
+        rowId: stub.$id,
         data: {
-          userId: session.userId,
-          actorName: session.fullName,
-          actorEmail: session.email,
-          actorRole: session.role,
-          action: 'VOTE_CAST',
-          resource: 'VOTING',
-          summary: createHumanReadableSummary('VOTE_CAST', {
-            boothCode: voteRecord.booth.code,
-            projectTitle: voteRecord.booth.projectTitle,
-            stubSerial: voteRecord.ticketStub.stubSerial,
-            awardTitle: voteRecord.award.title,
-            slotNumber: voteRecord.award.slotNumber,
-          }),
-          details: JSON.stringify({
-            voteId: voteRecord.id,
-            ticketStubId: voteRecord.ticketStubId,
-            stubSerial: voteRecord.ticketStub.stubSerial,
-            boothId: voteRecord.boothId,
-            boothCode: voteRecord.booth.code,
-            awardId: voteRecord.awardId,
-            awardTitle: voteRecord.award.title,
-            slotNumber: voteRecord.award.slotNumber,
-            totalVotesForAward,
-          }),
-          ipAddress: clientIp,
+          ticketStubId: stub.$id,
+          boothId,
+          awardId: award.$id,
+          scannedByUserId: session.userId,
+          stubSerial,
+          cardSerial: bingoCard.cardSerial,
+          awardTitle: award.title,
+          scannedAt,
         },
+        transactionId: tx.transactionId,
+      });
+
+      if (tallyExists) {
+        await tx.tablesDB.incrementRowColumn<BoothAwardTallyRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
+          rowId: tallyRowId,
+          column: 'voteCount',
+          value: 1,
+          transactionId: tx.transactionId,
+        });
+      } else {
+        await tx.tablesDB.createRow<BoothAwardTallyRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
+          rowId: tallyRowId,
+          data: {
+            boothId,
+            awardId: award.$id,
+            voteCount: 1,
+          },
+          transactionId: tx.transactionId,
+        });
+      }
+
+      await stageIdempotencyReceipt(tx, {
+        scopedKey: scopedIdempotencyKey,
+        requestFingerprint,
+        responseStatus: 200,
+        body: responsePayload,
+      });
+
+      await recordAuditLog({
+        userId: session.userId,
+        actorName: session.fullName,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: 'VOTE_CAST',
+        resource: 'VOTING',
+        summary: createHumanReadableSummary('VOTE_CAST', {
+          boothCode: booth.code,
+          projectTitle: booth.projectTitle,
+          stubSerial,
+          awardTitle: award.title,
+          slotNumber: award.slotNumber,
+        }),
+        details: {
+          voteId: stub.$id,
+          ticketStubId: stub.$id,
+          stubSerial,
+          boothId,
+          boothCode: booth.code,
+          awardId: award.$id,
+          awardTitle: award.title,
+          slotNumber: award.slotNumber,
+          totalVotesForAward,
+        },
+        ipAddress: clientIp,
+        transactionId: tx.transactionId,
       });
 
       return {
-        vote: voteRecord,
+        kind: 'success',
+        responsePayload,
+        boothCode: booth.code,
+        awardId: award.$id,
+        awardTitle: award.title,
+        slotNumber: award.slotNumber,
         totalVotesForAward,
-        responsePayload: payload,
       };
     });
 
-    if ('cachedPayload' in transactionResult) {
-      return NextResponse.json(transactionResult.cachedPayload, {
-        status: transactionResult.httpCode || 200,
-      });
-    }
-
-    if ('errorStatus' in transactionResult) {
-      const errorPayload: { success: boolean; error: string; message?: string } = {
+    if (transactionResult.kind === 'error') {
+      const errorPayload: { success: false; error: string; message?: string } = {
         success: false,
-        error: transactionResult.errorStatus || "TRANSACTION_FAILED",
+        error: transactionResult.errorStatus,
       };
 
-      if ('message' in transactionResult && typeof transactionResult.message === 'string') {
+      if (transactionResult.message) {
         errorPayload.message = transactionResult.message;
       }
 
       return NextResponse.json(errorPayload, { status: transactionResult.httpCode });
     }
 
-    const { vote, totalVotesForAward, responsePayload } = transactionResult;
+    const { responsePayload, boothCode, awardId, awardTitle, slotNumber: resolvedSlot, totalVotesForAward } = transactionResult;
 
-    void broadcastAuditEvent({ eventType: 'AUDIT_EVENT', action: 'VOTE_CAST', resource: 'VOTING', timestamp: responsePayload.scannedAt });
+    void broadcastAuditEvent({
+      eventType: 'AUDIT_EVENT',
+      action: 'VOTE_CAST',
+      resource: 'VOTING',
+      timestamp: responsePayload.scannedAt,
+    });
 
     // Step 4: Dispatch live WebSocket event to Appwrite Realtime and refresh leaderboard snapshot
     await broadcastVoteEvent({
       boothId,
-      boothCode: vote.booth.code,
-      awardId: vote.award.id,
-      awardTitle: vote.award.title,
-      slotNumber: vote.award.slotNumber,
+      boothCode,
+      awardId,
+      awardTitle,
+      slotNumber: resolvedSlot,
       totalVotesForAward,
       timestamp: responsePayload.scannedAt,
     });
@@ -327,6 +492,45 @@ export async function POST(request: Request) {
     if (error instanceof IdempotencyConflictError) {
       return NextResponse.json({ success: false, error: 'IDEMPOTENCY_KEY_CONFLICT' }, { status: 409 });
     }
+
+    if (isIdempotencyDuplicateCommitError(error) || isUniqueViolationError(error)) {
+      if (scopedIdempotencyKey && requestFingerprint) {
+        try {
+          const recovered = await resolveIdempotencyConflict(
+            scopedIdempotencyKey,
+            requestFingerprint,
+            VoteResponseSchema
+          );
+          if (recovered) {
+            return NextResponse.json(recovered.body, { status: recovered.status || 200 });
+          }
+        } catch (conflictError) {
+          if (conflictError instanceof IdempotencyConflictError) {
+            return NextResponse.json({ success: false, error: 'IDEMPOTENCY_KEY_CONFLICT' }, { status: 409 });
+          }
+          throw conflictError;
+        }
+      }
+
+      if (parsedStubSerial) {
+        try {
+          const tablesDB = getTablesDB();
+          const stubList = await tablesDB.listRows<TicketStubRow>({
+            databaseId: getCoreDatabaseId(),
+            tableId: CORE_TABLES.TICKET_STUBS,
+            queries: [Query.equal('stubSerial', parsedStubSerial), Query.limit(1)],
+          });
+          if (stubList.rows[0]?.status === StubStatus.REDEEMED) {
+            return NextResponse.json({ success: false, error: 'TICKET_ALREADY_REDEEMED' }, { status: 409 });
+          }
+        } catch (lookupError) {
+          console.error('Vote conflict stub lookup failed:', lookupError);
+        }
+      }
+
+      return NextResponse.json({ success: false, error: 'TICKET_ALREADY_REDEEMED' }, { status: 409 });
+    }
+
     console.error('Vote processing error:', error);
     return NextResponse.json(
       { success: false, error: 'VOTE_PROCESSING_ERROR' },
