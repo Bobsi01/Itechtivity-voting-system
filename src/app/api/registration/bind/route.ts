@@ -477,31 +477,26 @@ export async function GET(request: Request) {
       baseQueries.push(Query.equal('processedByUserId', session.userId));
     }
 
-    const hasSearch = Boolean(searchQuery && searchQuery.length >= 2);
-    const listLimit = hasSearch ? 100 : 20;
+    if (searchQuery && searchQuery.length >= 2) {
+      baseQueries.push(
+        Query.or([
+          Query.contains('buyerName', searchQuery),
+          Query.contains('studentNumber', searchQuery),
+          Query.contains('cardSerialsText', searchQuery.toUpperCase()),
+        ])
+      );
+    }
 
     const [eventConfig, txList] = await Promise.all([
       readEventConfig(tablesDB, databaseId),
       tablesDB.listRows<RegistrationTransactionRow>({
         databaseId,
         tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
-        queries: [...baseQueries, Query.limit(listLimit)],
+        queries: [...baseQueries, Query.limit(20)],
       }),
     ]);
 
-    const normalizedNeedle = searchQuery?.toLowerCase() ?? '';
-    const filteredRows = hasSearch
-      ? txList.rows
-          .filter((row) => {
-            const nameMatch = row.buyerName.toLowerCase().includes(normalizedNeedle);
-            const studentMatch = (row.studentNumber ?? '').toLowerCase().includes(normalizedNeedle);
-            const serialMatch = (row.cardSerialsText ?? '').toLowerCase().includes(normalizedNeedle);
-            return nameMatch || studentMatch || serialMatch;
-          })
-          .slice(0, 20)
-      : txList.rows;
-
-    const transactions = filteredRows.map((row) => ({
+    const transactions = txList.rows.map((row) => ({
       id: row.$id,
       buyerName: row.buyerName,
       buyerType: row.buyerType,
