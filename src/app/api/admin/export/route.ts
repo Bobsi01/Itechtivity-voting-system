@@ -1,9 +1,20 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import { z } from 'zod';
+import {
+  CORE_TABLES,
+  listAllRows,
+  type AuditLogRow,
+  type AwardRow,
+  type BoothAwardTallyRow,
+  type BoothRow,
+  type RegistrationTransactionRow,
+  type UserRow,
+  type VoteRow,
+} from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
-import { z } from 'zod';
 
 function escapeCsvField(field: unknown): string {
 
@@ -58,29 +69,23 @@ export async function GET(request: Request) {
   });
 
   if (type === 'standings') {
-    const [booths, awards, votes] = await Promise.all([
-      prisma.booth.findMany({ orderBy: { code: 'asc' } }),
-      prisma.award.findMany({ orderBy: { slotNumber: 'asc' } }),
-      prisma.vote.findMany({
-        select: {
-          boothId: true,
-          awardId: true,
-        },
-      }),
+    const [booths, awards, tallies] = await Promise.all([
+      listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')]),
+      listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
+      listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES),
     ]);
 
-    // Map votes by boothId and awardId
     const boothVoteCounts = new Map<string, { total: number; awards: Map<string, number> }>();
     for (const b of booths) {
-      boothVoteCounts.set(b.id, { total: 0, awards: new Map() });
+      boothVoteCounts.set(b.$id, { total: 0, awards: new Map() });
     }
 
-    for (const v of votes) {
-      const bData = boothVoteCounts.get(v.boothId);
+    for (const tally of tallies) {
+      const bData = boothVoteCounts.get(tally.boothId);
       if (bData) {
-        bData.total += 1;
-        const currentCount = bData.awards.get(v.awardId) || 0;
-        bData.awards.set(v.awardId, currentCount + 1);
+        bData.total += tally.voteCount;
+        const currentCount = bData.awards.get(tally.awardId) || 0;
+        bData.awards.set(tally.awardId, currentCount + tally.voteCount);
       }
     }
 
@@ -97,15 +102,15 @@ export async function GET(request: Request) {
     ];
 
     const sortedBooths = [...booths].sort((a, b) => {
-      const totalA = boothVoteCounts.get(a.id)?.total || 0;
-      const totalB = boothVoteCounts.get(b.id)?.total || 0;
+      const totalA = boothVoteCounts.get(a.$id)?.total || 0;
+      const totalB = boothVoteCounts.get(b.$id)?.total || 0;
       return totalB - totalA;
     });
 
     const rows = sortedBooths.map((booth, idx) => {
-      const bData = boothVoteCounts.get(booth.id);
+      const bData = boothVoteCounts.get(booth.$id);
       const total = bData?.total || 0;
-      const awardCols = awards.map((a) => bData?.awards.get(a.id) || 0);
+      const awardCols = awards.map((a) => bData?.awards.get(a.$id) || 0);
 
       return [
         idx + 1,
@@ -133,20 +138,16 @@ export async function GET(request: Request) {
   }
 
   if (type === 'votes') {
-    const votes = await prisma.vote.findMany({
-      orderBy: { scannedAt: 'asc' },
-      include: {
-        booth: { select: { code: true, projectTitle: true } },
-        award: { select: { slotNumber: true, title: true } },
-        ticketStub: {
-          select: {
-            stubSerial: true,
-            bingoCard: { select: { cardSerial: true } },
-          },
-        },
-        scannedByUser: { select: { fullName: true, email: true } },
-      },
-    });
+    const [votes, booths, awards, users] = await Promise.all([
+      listAllRows<VoteRow>(CORE_TABLES.VOTES, [Query.orderAsc('scannedAt')]),
+      listAllRows<BoothRow>(CORE_TABLES.BOOTHS),
+      listAllRows<AwardRow>(CORE_TABLES.AWARDS),
+      listAllRows<UserRow>(CORE_TABLES.USERS),
+    ]);
+
+    const boothMap = new Map(booths.map((b) => [b.$id, b]));
+    const awardMap = new Map(awards.map((a) => [a.$id, a]));
+    const userMap = new Map(users.map((u) => [u.$id, u]));
 
     const headerRow = [
       'Vote ID',
@@ -160,21 +161,25 @@ export async function GET(request: Request) {
       'Scanned By User',
     ];
 
-    const rows = votes.map((v) =>
-      [
-        v.id,
-        v.scannedAt.toISOString(),
-        v.ticketStub.stubSerial,
-        v.ticketStub.bingoCard.cardSerial,
-        v.booth.code,
-        v.booth.projectTitle,
-        v.award.slotNumber,
-        v.award.title,
-        v.scannedByUser.fullName,
+    const rows = votes.map((v) => {
+      const booth = boothMap.get(v.boothId);
+      const award = awardMap.get(v.awardId);
+      const scanner = userMap.get(v.scannedByUserId);
+
+      return [
+        v.$id,
+        v.scannedAt || v.$createdAt,
+        v.stubSerial || '',
+        v.cardSerial || '',
+        booth?.code || '',
+        booth?.projectTitle || '',
+        award?.slotNumber ?? '',
+        v.awardTitle || award?.title || '',
+        scanner?.fullName || '',
       ]
         .map(escapeCsvField)
-        .join(',')
-    );
+        .join(',');
+    });
 
     const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
 
@@ -188,13 +193,14 @@ export async function GET(request: Request) {
   }
 
   if (type === 'registrations') {
-    const transactions = await prisma.registrationTransaction.findMany({
-      orderBy: { createdAt: 'desc' },
-      include: {
-        processedByUser: { select: { fullName: true } },
-        cards: { select: { cardSerial: true } },
-      },
-    });
+    const [transactions, users] = await Promise.all([
+      listAllRows<RegistrationTransactionRow>(CORE_TABLES.REGISTRATION_TRANSACTIONS, [
+        Query.orderDesc('$createdAt'),
+      ]),
+      listAllRows<UserRow>(CORE_TABLES.USERS),
+    ]);
+
+    const userMap = new Map(users.map((u) => [u.$id, u]));
 
     const headerRow = [
       'Transaction ID',
@@ -211,10 +217,12 @@ export async function GET(request: Request) {
       'Processed By Desk Officer',
     ];
 
-    const rows = transactions.map((t) =>
-      [
-        t.id,
-        t.createdAt.toISOString(),
+    const rows = transactions.map((t) => {
+      const clerk = userMap.get(t.processedByUserId);
+
+      return [
+        t.$id,
+        t.$createdAt,
         t.buyerType,
         t.buyerName,
         t.studentNumber || '',
@@ -223,12 +231,12 @@ export async function GET(request: Request) {
         t.affiliation || '',
         t.contactInfo || '',
         t.quantityBought,
-        t.cards.map((c) => c.cardSerial).join('; '),
-        t.processedByUser.fullName,
+        t.cardSerialsText || '',
+        clerk?.fullName || '',
       ]
         .map(escapeCsvField)
-        .join(',')
-    );
+        .join(',');
+    });
 
     const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
 
@@ -242,9 +250,9 @@ export async function GET(request: Request) {
   }
 
   if (type === 'audit') {
-    const logs = await prisma.auditLog.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
+    const logs = await listAllRows<AuditLogRow>(CORE_TABLES.AUDIT_LOGS, [
+      Query.orderDesc('$createdAt'),
+    ]);
 
     const headerRow = [
       'Timestamp',
@@ -259,7 +267,7 @@ export async function GET(request: Request) {
 
     const rows = logs.map((log) =>
       [
-        log.createdAt.toISOString(),
+        log.$createdAt,
         log.action,
         log.resource,
         log.actorName || 'System',

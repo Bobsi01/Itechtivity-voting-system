@@ -1,7 +1,14 @@
-import prisma from "@/lib/db/prisma";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { Query } from "node-appwrite";
+import {
+  CORE_TABLES,
+  listAllRows,
+  type AcademicProgramRow,
+  type AwardRow,
+  type BoothRow,
+} from "@/lib/db/tablesdb";
 import { BoothDirectory, type PublicBoothItem, type PublicAwardItem } from "@/components/public/booth-directory";
 import styles from "./projects.module.css";
 
@@ -27,42 +34,20 @@ export default async function ProjectsPage({ searchParams }: {
   const activeView = PROJECT_VIEWS.find((item) => item.id === view)?.id ?? "directory";
 
   const [booths, awards, activePrograms] = await Promise.all([
-    prisma.booth.findMany({
-      orderBy: { code: "asc" },
-      select: {
-        id: true,
-        code: true,
-        projectTitle: true,
-        description: true,
-        websiteUrl: true,
-        coverUrl: true,
-        mapSlot: true,
-        capstoneCategory: true,
-        programCode: true,
-        teamMembers: true,
-        tableNumber: true,
-        logoUrl: true,
-      },
-    }),
-    prisma.award.findMany({
-      where: { isActive: true },
-      orderBy: { slotNumber: "asc" },
-      select: {
-        id: true,
-        slotNumber: true,
-        title: true,
-        description: true,
-      },
-    }),
-    prisma.academicProgram.findMany({
-      where: { isActive: true },
-      orderBy: [{ order: "asc" }, { code: "asc" }],
-      select: { code: true },
-    }),
+    listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc("code")]),
+    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [
+      Query.equal("isActive", true),
+      Query.orderAsc("slotNumber"),
+    ]),
+    listAllRows<AcademicProgramRow>(CORE_TABLES.ACADEMIC_PROGRAMS, [
+      Query.equal("isActive", true),
+      Query.orderAsc("order"),
+      Query.orderAsc("code"),
+    ]),
   ]);
 
   const publicBooths: PublicBoothItem[] = booths.map((b) => ({
-    id: b.id,
+    id: b.$id,
     code: b.code,
     projectTitle: b.projectTitle,
     description: b.description,
@@ -77,7 +62,7 @@ export default async function ProjectsPage({ searchParams }: {
   }));
 
   const publicAwards: PublicAwardItem[] = awards.map((a) => ({
-    id: a.id,
+    id: a.$id,
     slotNumber: a.slotNumber,
     title: a.title,
     description: a.description,

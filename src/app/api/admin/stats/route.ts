@@ -1,5 +1,18 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+  type AwardRow,
+  type BingoCardRow,
+  type BoothAwardTallyRow,
+  type BoothRow,
+  type DemographicStatRow,
+  type EventConfigRow,
+  type RegistrationTransactionRow,
+} from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { formatProgramYearSection } from '@/lib/utils/format';
 
@@ -11,102 +24,100 @@ export async function GET() {
   }
 
   try {
-    // 1. Event config
-    const config = await prisma.eventConfig.findFirst();
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
 
-    // 2. High-level card and vote counters
-    const totalCards = await prisma.bingoCard.count();
-    const activatedCards = await prisma.bingoCard.count({ where: { status: 'ACTIVATED' } });
-    const totalVotes = await prisma.vote.count();
-
-    // 3. Demographic breakdown by buyer category
-    const demographicsRaw = await prisma.registrationTransaction.groupBy({
-      by: ['buyerType'],
-      _sum: { quantityBought: true },
-      _count: { id: true },
-    });
-
-    const demographics = demographicsRaw.map((d) => ({
-      buyerType: d.buyerType,
-      cardsBought: d._sum.quantityBought ?? 0,
-      transactionsCount: d._count.id,
-    }));
-
-    // 4. Awards definition list
-    const awards = await prisma.award.findMany({
-      orderBy: { slotNumber: 'asc' },
-      include: {
-        _count: { select: { votes: true } },
-      },
-    });
-
-    const awardTitleMap = new Map<string, string>();
-    for (const award of awards) {
-      awardTitleMap.set(award.id, award.title);
-    }
-
-    // 5. Database-level aggregation to preserve memory ceiling on stateless containers (SEC-12)
-    const [booths, voteTallies, recentTransactions] = await Promise.all([
-      prisma.booth.findMany({
-        select: {
-          id: true,
-          code: true,
-          projectTitle: true,
-          capstoneCategory: true,
-          tableNumber: true,
-          teamMembers: true,
-          _count: { select: { votes: true } },
-        },
-        orderBy: { code: 'asc' },
+    const [
+      configResult,
+      totalCardsResult,
+      activatedCardsResult,
+      demographicsRaw,
+      awards,
+      booths,
+      tallies,
+      recentTransactionsResult,
+    ] = await Promise.all([
+      tablesDB.listRows<EventConfigRow>({
+        databaseId,
+        tableId: CORE_TABLES.EVENT_CONFIG,
+        queries: [Query.limit(1)],
       }),
-      prisma.vote.groupBy({
-        by: ['boothId', 'awardId'],
-        _count: { id: true },
+      tablesDB.listRows<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.limit(1)],
       }),
-      prisma.registrationTransaction.findMany({
-        take: 12,
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          buyerName: true,
-          buyerType: true,
-          studentNumber: true,
-          program: true,
-          yearAndSection: true,
-          affiliation: true,
-          quantityBought: true,
-          createdAt: true,
-        },
+      tablesDB.listRows<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.equal('status', 'ACTIVATED'), Query.limit(1)],
+      }),
+      listAllRows<DemographicStatRow>(CORE_TABLES.DEMOGRAPHIC_STATS),
+      listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
+      listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')]),
+      listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES),
+      tablesDB.listRows<RegistrationTransactionRow>({
+        databaseId,
+        tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+        queries: [Query.orderDesc('$createdAt'), Query.limit(12)],
       }),
     ]);
 
-    // Map aggregated tallies into booth leaderboard
+    const config = configResult.rows[0] ?? null;
+    const totalCards = totalCardsResult.total;
+    const activatedCards = activatedCardsResult.total;
+
+    const demographics = demographicsRaw.map((d) => ({
+      buyerType: d.buyerType,
+      cardsBought: d.cardsSold,
+      transactionsCount: d.transactionCount,
+    }));
+
+    const awardTitleMap = new Map<string, string>();
+    for (const award of awards) {
+      awardTitleMap.set(award.$id, award.title);
+    }
+
+    let totalVotes = 0;
+    const awardVoteCounts = new Map<string, number>();
+    const boothVoteTotals = new Map<string, number>();
     const boothAwardCountsMap = new Map<string, Record<string, number>>();
-    for (const tally of voteTallies) {
+
+    for (const tally of tallies) {
+      totalVotes += tally.voteCount;
+      awardVoteCounts.set(
+        tally.awardId,
+        (awardVoteCounts.get(tally.awardId) || 0) + tally.voteCount
+      );
+      boothVoteTotals.set(
+        tally.boothId,
+        (boothVoteTotals.get(tally.boothId) || 0) + tally.voteCount
+      );
+
       let boothCounts = boothAwardCountsMap.get(tally.boothId);
       if (!boothCounts) {
         boothCounts = {};
         boothAwardCountsMap.set(tally.boothId, boothCounts);
       }
       const awardTitle = awardTitleMap.get(tally.awardId) || 'Unknown Award';
-      boothCounts[awardTitle] = tally._count.id;
+      boothCounts[awardTitle] = (boothCounts[awardTitle] || 0) + tally.voteCount;
     }
 
     const leaderboard = booths
       .map((booth) => ({
-        boothId: booth.id,
+        boothId: booth.$id,
         code: booth.code,
         projectTitle: booth.projectTitle,
         category: booth.capstoneCategory,
         tableNumber: booth.tableNumber,
         teamMembers: booth.teamMembers,
-        totalVotes: booth._count.votes,
-        awardCounts: boothAwardCountsMap.get(booth.id) || {},
+        totalVotes: boothVoteTotals.get(booth.$id) || 0,
+        awardCounts: boothAwardCountsMap.get(booth.$id) || {},
       }))
       .sort((a, b) => b.totalVotes - a.totalVotes);
 
-    const formattedLogs = recentTransactions.map((tx) => ({
-      id: tx.id,
+    const formattedLogs = recentTransactionsResult.rows.map((tx) => ({
+      id: tx.$id,
       buyerName: tx.buyerName,
       buyerType: tx.buyerType,
       studentNumber: tx.studentNumber,
@@ -115,7 +126,7 @@ export async function GET() {
       classFormat: formatProgramYearSection(tx.program, tx.yearAndSection),
       affiliation: tx.affiliation,
       quantityBought: tx.quantityBought,
-      createdAt: tx.createdAt,
+      createdAt: tx.$createdAt,
     }));
 
     return NextResponse.json({
@@ -135,11 +146,11 @@ export async function GET() {
       leaderboard,
       recentRegistrations: formattedLogs,
       awards: awards.map((a) => ({
-        id: a.id,
+        id: a.$id,
         slotNumber: a.slotNumber,
         title: a.title,
         description: a.description,
-        voteCount: a._count.votes,
+        voteCount: awardVoteCounts.get(a.$id) || 0,
       })),
     });
   } catch (error) {
@@ -150,4 +161,3 @@ export async function GET() {
     );
   }
 }
-

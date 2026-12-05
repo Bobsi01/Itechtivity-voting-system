@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  type BoothRow,
+  type UserRow,
+} from '@/lib/db/tablesdb';
 import { setSessionCookie } from '@/lib/auth/session';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
@@ -66,11 +74,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Retrieve user and active booth association
-    const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      include: { booth: true },
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const userResult = await tablesDB.listRows<UserRow>({
+      databaseId,
+      tableId: CORE_TABLES.USERS,
+      queries: [Query.equal('email', normalizedEmail), Query.limit(1)],
     });
+    const user = userResult.rows[0] ?? null;
 
     if (!user) {
       // SEC-09: Perform dummy bcrypt comparison to neutralize timing side-channel attacks
@@ -95,7 +106,7 @@ export async function POST(request: Request) {
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
     if (!isPasswordValid) {
       await recordAuditLog({
-        userId: user.id,
+        userId: user.$id,
         actorName: user.fullName,
         actorEmail: user.email,
         actorRole: user.role,
@@ -116,22 +127,37 @@ export async function POST(request: Request) {
       );
     }
 
+    let booth: BoothRow | null = null;
+    if (user.boothId) {
+      try {
+        booth = await tablesDB.getRow<BoothRow>({
+          databaseId,
+          tableId: CORE_TABLES.BOOTHS,
+          rowId: user.boothId,
+        });
+      } catch (boothError) {
+        if (!isNotFoundError(boothError)) {
+          throw boothError;
+        }
+      }
+    }
+
     // Reset rate limiters on successful login
     rateLimiter.reset(rateLimitKey);
     rateLimiter.reset(emailRateKey);
 
     // Bind the signed session to the current account revision so account changes revoke it.
     await setSessionCookie({
-      userId: user.id,
+      userId: user.$id,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
-      boothId: user.boothId,
-      accountVersion: user.updatedAt.toISOString(),
+      boothId: user.boothId ?? null,
+      accountVersion: user.$updatedAt,
     });
 
     await recordAuditLog({
-      userId: user.id,
+      userId: user.$id,
       actorName: user.fullName,
       actorEmail: user.email,
       actorRole: user.role,
@@ -144,7 +170,7 @@ export async function POST(request: Request) {
       }),
       details: {
         role: user.role,
-        boothCode: user.booth?.code ?? null,
+        boothCode: booth?.code ?? null,
       },
       ipAddress: clientIp,
     });
@@ -152,12 +178,12 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       user: {
-        id: user.id,
+        id: user.$id,
         email: user.email,
         fullName: user.fullName,
         role: user.role,
-        boothId: user.boothId,
-        boothCode: user.booth?.code ?? null,
+        boothId: user.boothId ?? null,
+        boothCode: booth?.code ?? null,
       },
     });
   } catch (error) {

@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server';
-import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { Query } from 'node-appwrite';
 import { z } from 'zod';
-import prisma from '@/lib/db/prisma';
-import { getCurrentUser } from '@/lib/auth/session';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  type BoothRow,
+} from '@/lib/db/tablesdb';
+import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { getCurrentUser, type SessionPayload } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { getClientIp } from '@/lib/security/rate-limiter';
 
@@ -36,6 +43,45 @@ const ExhibitorBoothUpdateSchema = z.object({
     .optional(),
 });
 
+function formatBoothResponse(booth: BoothRow) {
+
+  return {
+    id: booth.$id,
+    code: booth.code,
+    projectTitle: booth.projectTitle,
+    description: booth.description,
+    websiteUrl: booth.websiteUrl,
+    coverUrl: booth.coverUrl,
+    mapSlot: booth.mapSlot,
+    capstoneCategory: booth.capstoneCategory,
+    programCode: booth.programCode,
+    teamMembers: booth.teamMembers,
+    tableNumber: booth.tableNumber,
+    logoUrl: booth.logoUrl,
+    createdAt: booth.$createdAt,
+    updatedAt: booth.$updatedAt,
+  };
+}
+
+async function resolveTargetBoothId(session: SessionPayload): Promise<string | null> {
+
+  if (session.boothId) {
+    return session.boothId;
+  }
+
+  if (session.role === 'ADMIN') {
+    const tablesDB = getTablesDB();
+    const firstBoothResult = await tablesDB.listRows<BoothRow>({
+      databaseId: getCoreDatabaseId(),
+      tableId: CORE_TABLES.BOOTHS,
+      queries: [Query.orderAsc('code'), Query.limit(1)],
+    });
+    return firstBoothResult.rows[0]?.$id ?? null;
+  }
+
+  return null;
+}
+
 export async function GET() {
 
   const session = await getCurrentUser();
@@ -47,12 +93,7 @@ export async function GET() {
     return NextResponse.json({ success: false, error: 'FORBIDDEN_ROLE' }, { status: 403 });
   }
 
-  let targetBoothId = session.boothId;
-  if (!targetBoothId && session.role === 'ADMIN') {
-    const firstBooth = await prisma.booth.findFirst({ orderBy: { code: 'asc' } });
-    targetBoothId = firstBooth?.id ?? null;
-  }
-
+  const targetBoothId = await resolveTargetBoothId(session);
   if (!targetBoothId) {
     return NextResponse.json(
       { success: false, error: 'NO_BOOTH_ASSIGNED', message: 'No booth is assigned to this account.' },
@@ -60,36 +101,27 @@ export async function GET() {
     );
   }
 
-  const booth = await prisma.booth.findUnique({
-    where: { id: targetBoothId },
-    select: {
-      id: true,
-      code: true,
-      projectTitle: true,
-      description: true,
-      websiteUrl: true,
-      coverUrl: true,
-      mapSlot: true,
-      capstoneCategory: true,
-      programCode: true,
-      teamMembers: true,
-      tableNumber: true,
-      logoUrl: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
-
-  if (!booth) {
-    return NextResponse.json(
-      { success: false, error: 'BOOTH_NOT_FOUND', message: 'Assigned booth record not found.' },
-      { status: 404 }
-    );
+  const tablesDB = getTablesDB();
+  let booth: BoothRow;
+  try {
+    booth = await tablesDB.getRow<BoothRow>({
+      databaseId: getCoreDatabaseId(),
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: targetBoothId,
+    });
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return NextResponse.json(
+        { success: false, error: 'BOOTH_NOT_FOUND', message: 'Assigned booth record not found.' },
+        { status: 404 }
+      );
+    }
+    throw error;
   }
 
   return NextResponse.json({
     success: true,
-    booth,
+    booth: formatBoothResponse(booth),
   });
 }
 
@@ -105,12 +137,7 @@ export async function PATCH(request: Request) {
   }
 
   // Zero-trust BOLA defense: Derive target booth strictly from verified session
-  let targetBoothId = session.boothId;
-  if (!targetBoothId && session.role === 'ADMIN') {
-    const firstBooth = await prisma.booth.findFirst({ orderBy: { code: 'asc' } });
-    targetBoothId = firstBooth?.id ?? null;
-  }
-
+  const targetBoothId = await resolveTargetBoothId(session);
   if (!targetBoothId) {
     return NextResponse.json(
       { success: false, error: 'NO_BOOTH_ASSIGNED', message: 'No booth is assigned to this exhibitor account.' },
@@ -141,14 +168,12 @@ export async function PATCH(request: Request) {
   }
 
   const validated = parseResult.data;
-  const updateData: {
-    projectTitle?: string;
-    description?: string | null;
-    websiteUrl?: string | null;
-    logoUrl?: string | null;
-    coverUrl?: string | null;
-    teamMembers?: string | null;
-  } = {};
+  const updateData: Partial<
+    Pick<
+      BoothRow,
+      'projectTitle' | 'description' | 'websiteUrl' | 'logoUrl' | 'coverUrl' | 'teamMembers'
+    >
+  > = {};
 
   if (validated.projectTitle !== undefined) {
     updateData.projectTitle = validated.projectTitle;
@@ -182,25 +207,12 @@ export async function PATCH(request: Request) {
   }
 
   try {
-    const updatedBooth = await prisma.booth.update({
-      where: { id: targetBoothId },
+    const tablesDB = getTablesDB();
+    const updatedBooth = await tablesDB.updateRow<BoothRow>({
+      databaseId: getCoreDatabaseId(),
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: targetBoothId,
       data: updateData,
-      select: {
-        id: true,
-        code: true,
-        projectTitle: true,
-        description: true,
-        websiteUrl: true,
-        coverUrl: true,
-        mapSlot: true,
-        capstoneCategory: true,
-        programCode: true,
-        teamMembers: true,
-        tableNumber: true,
-        logoUrl: true,
-        createdAt: true,
-        updatedAt: true,
-      },
     });
 
     const clientIp = getClientIp(request);
@@ -220,7 +232,7 @@ export async function PATCH(request: Request) {
         details: `Updated fields: ${Object.keys(updateData).join(', ')}`,
       }),
       details: {
-        boothId: updatedBooth.id,
+        boothId: updatedBooth.$id,
         boothCode: updatedBooth.code,
         updatedFields: Object.keys(updateData),
         clientIp,
@@ -230,9 +242,15 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({
       success: true,
-      booth: updatedBooth,
+      booth: formatBoothResponse(updatedBooth),
     });
   } catch (error) {
+    if (isNotFoundError(error)) {
+      return NextResponse.json(
+        { success: false, error: 'BOOTH_NOT_FOUND', message: 'Assigned booth record not found.' },
+        { status: 404 }
+      );
+    }
     console.error('Failed to update exhibitor booth:', error);
     return NextResponse.json(
       { success: false, error: 'UPDATE_FAILED', message: 'Database error occurred while updating booth.' },

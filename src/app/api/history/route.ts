@@ -1,7 +1,51 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/db/prisma';
-import { getCurrentUser } from '@/lib/auth/session';
+import { Query } from 'node-appwrite';
 import { z } from 'zod';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+  type AuditLogRow,
+  type AwardRow,
+  type BingoCardRow,
+  type PdfBatchRow,
+  type RegistrationTransactionRow,
+  type VoteRow,
+} from '@/lib/db/tablesdb';
+import { getCurrentUser } from '@/lib/auth/session';
+
+async function getBatchSerialRange(batchId: string): Promise<string> {
+
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
+  const [firstResult, lastResult] = await Promise.all([
+    tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [
+        Query.equal('pdfBatchId', batchId),
+        Query.orderAsc('cardSerial'),
+        Query.limit(1),
+      ],
+    }),
+    tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [
+        Query.equal('pdfBatchId', batchId),
+        Query.orderDesc('cardSerial'),
+        Query.limit(1),
+      ],
+    }),
+  ]);
+
+  const firstSerial = firstResult.rows[0]?.cardSerial;
+  const lastSerial = lastResult.rows[0]?.cardSerial;
+
+  return firstSerial && lastSerial ? `${firstSerial} — ${lastSerial}` : 'N/A';
+}
 
 export async function GET(request: Request) {
 
@@ -20,37 +64,36 @@ export async function GET(request: Request) {
   }
   const search = parsedSearch.data;
 
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
   try {
     if (session.role === 'REGISTRATION') {
-      // Fetch registrations processed by this clerk or all registrations
-      const transactions = await prisma.registrationTransaction.findMany({
-        where: {
-          processedByUserId: session.userId,
-          ...(search
-            ? {
-                OR: [
-                  { buyerName: { contains: search, mode: 'insensitive' } },
-                  { studentNumber: { contains: search, mode: 'insensitive' } },
-                  { program: { contains: search, mode: 'insensitive' } },
-                  { affiliation: { contains: search, mode: 'insensitive' } },
-                  { cards: { some: { cardSerial: { contains: search, mode: 'insensitive' } } } },
-                ],
-              }
-            : {}),
-        },
-        include: {
-          cards: {
-            select: {
-              cardSerial: true,
-              status: true,
-              activatedAt: true,
-            },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 100,
+      const queries: string[] = [
+        Query.equal('processedByUserId', session.userId),
+        Query.orderDesc('$createdAt'),
+        Query.limit(100),
+      ];
+
+      if (search) {
+        queries.push(
+          Query.or([
+            Query.contains('buyerName', search),
+            Query.contains('studentNumber', search),
+            Query.contains('program', search),
+            Query.contains('affiliation', search),
+            Query.contains('cardSerialsText', search),
+          ])
+        );
+      }
+
+      const txResult = await tablesDB.listRows<RegistrationTransactionRow>({
+        databaseId,
+        tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+        queries,
       });
 
+      const transactions = txResult.rows;
       const totalCardsBound = transactions.reduce((acc, tx) => acc + tx.quantityBought, 0);
       const totalCashRevenue = totalCardsBound * 50;
 
@@ -58,8 +101,8 @@ export async function GET(request: Request) {
         success: true,
         role: 'REGISTRATION',
         history: transactions.map((tx) => ({
-          id: tx.id,
-          createdAt: tx.createdAt.toISOString(),
+          id: tx.$id,
+          createdAt: tx.$createdAt,
           buyerName: tx.buyerName,
           buyerType: tx.buyerType,
           studentNumber: tx.studentNumber,
@@ -68,7 +111,9 @@ export async function GET(request: Request) {
           affiliation: tx.affiliation,
           quantityBought: tx.quantityBought,
           amountDue: tx.quantityBought * 50,
-          cardSerials: tx.cards.map((c) => c.cardSerial),
+          cardSerials: tx.cardSerialsText
+            ? tx.cardSerialsText.split(/[\s,;]+/).filter(Boolean)
+            : [],
         })),
         stats: {
           totalTransactions: transactions.length,
@@ -86,60 +131,63 @@ export async function GET(request: Request) {
         );
       }
 
-      const votes = await prisma.vote.findMany({
-        where: {
-          boothId: session.boothId,
-          ...(search
-            ? {
-                OR: [
-                  { ticketStub: { stubSerial: { contains: search, mode: 'insensitive' } } },
-                  { award: { title: { contains: search, mode: 'insensitive' } } },
-                ],
-              }
-            : {}),
-        },
-        include: {
-          award: {
-            select: {
-              id: true,
-              title: true,
-              slotNumber: true,
-            },
-          },
-          ticketStub: {
-            select: {
-              stubSerial: true,
-              slotNumber: true,
-              bingoCard: {
-                select: {
-                  cardSerial: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: { scannedAt: 'desc' },
-        take: 200,
-      });
+      const voteFilterQueries: string[] = [Query.equal('boothId', session.boothId)];
+      if (search) {
+        voteFilterQueries.push(
+          Query.or([
+            Query.contains('stubSerial', search),
+            Query.contains('awardTitle', search),
+            Query.contains('cardSerial', search),
+          ])
+        );
+      }
 
-      // Award tally counts for this booth
+      const [firstPage, awards] = await Promise.all([
+        tablesDB.listRows<VoteRow>({
+          databaseId,
+          tableId: CORE_TABLES.VOTES,
+          queries: [...voteFilterQueries, Query.orderDesc('scannedAt'), Query.limit(100)],
+        }),
+        listAllRows<AwardRow>(CORE_TABLES.AWARDS),
+      ]);
+
+      const votes: VoteRow[] = [...firstPage.rows];
+      if (firstPage.rows.length === 100) {
+        const secondPage = await tablesDB.listRows<VoteRow>({
+          databaseId,
+          tableId: CORE_TABLES.VOTES,
+          queries: [
+            ...voteFilterQueries,
+            Query.orderDesc('scannedAt'),
+            Query.limit(100),
+            Query.cursorAfter(firstPage.rows[firstPage.rows.length - 1].$id),
+          ],
+        });
+        votes.push(...secondPage.rows);
+      }
+
+      const awardMap = new Map(awards.map((a) => [a.$id, a]));
       const awardCounts: Record<string, number> = {};
+
       for (const v of votes) {
-        const title = v.award.title;
+        const title = v.awardTitle || awardMap.get(v.awardId)?.title || 'Unknown Award';
         awardCounts[title] = (awardCounts[title] || 0) + 1;
       }
 
       return NextResponse.json({
         success: true,
         role: 'EXHIBITOR',
-        history: votes.map((v) => ({
-          id: v.id,
-          scannedAt: v.scannedAt.toISOString(),
-          stubSerial: v.ticketStub.stubSerial,
-          cardSerial: v.ticketStub.bingoCard.cardSerial,
-          slotNumber: v.award.slotNumber,
-          awardTitle: v.award.title,
-        })),
+        history: votes.map((v) => {
+          const award = awardMap.get(v.awardId);
+          return {
+            id: v.$id,
+            scannedAt: v.scannedAt || v.$createdAt,
+            stubSerial: v.stubSerial || 'N/A',
+            cardSerial: v.cardSerial || 'N/A',
+            slotNumber: award?.slotNumber ?? 0,
+            awardTitle: v.awardTitle || award?.title || 'Unknown Award',
+          };
+        }),
         stats: {
           totalVotesScanned: votes.length,
           awardCounts,
@@ -148,23 +196,24 @@ export async function GET(request: Request) {
     }
 
     if (session.role === 'PRODUCTION') {
-      const batches = await prisma.pdfBatch.findMany({
-        where: search
-          ? {
-              OR: [
-                { fileName: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {},
-        include: {
-          cards: {
-            select: { cardSerial: true },
-            orderBy: { cardSerial: 'asc' },
-          },
-        },
-        orderBy: { batchNumber: 'desc' },
-        take: 100,
+      const batchQueries: string[] = [
+        Query.orderDesc('batchNumber'),
+        Query.limit(100),
+      ];
+      if (search) {
+        batchQueries.push(Query.contains('fileName', search));
+      }
+
+      const batchesResult = await tablesDB.listRows<PdfBatchRow>({
+        databaseId,
+        tableId: CORE_TABLES.PDF_BATCHES,
+        queries: batchQueries,
       });
+
+      const batches = batchesResult.rows;
+      const serialRanges = await Promise.all(
+        batches.map((b) => getBatchSerialRange(b.$id))
+      );
 
       const totalCards = batches.reduce((acc, b) => acc + b.totalCards, 0);
       const totalSheets = batches.reduce((acc, b) => acc + b.totalSheets, 0);
@@ -172,23 +221,17 @@ export async function GET(request: Request) {
       return NextResponse.json({
         success: true,
         role: 'PRODUCTION',
-        history: batches.map((b) => {
-          const serials = b.cards.map((c) => c.cardSerial);
-          const firstSerial = serials[0] || 'N/A';
-          const lastSerial = serials[serials.length - 1] || 'N/A';
-
-          return {
-            id: b.id,
-            batchNumber: b.batchNumber,
-            fileName: b.fileName,
-            fileSize: b.fileSize,
-            totalCards: b.totalCards,
-            totalSheets: b.totalSheets,
-            status: b.status,
-            serialRange: serials.length > 0 ? `${firstSerial} — ${lastSerial}` : 'N/A',
-            createdAt: b.createdAt.toISOString(),
-          };
-        }),
+        history: batches.map((b, index) => ({
+          id: b.$id,
+          batchNumber: b.batchNumber,
+          fileName: b.fileName,
+          fileSize: b.fileSize,
+          totalCards: b.totalCards,
+          totalSheets: b.totalSheets,
+          status: b.status,
+          serialRange: serialRanges[index] || 'N/A',
+          createdAt: b.$createdAt,
+        })),
         stats: {
           totalBatches: batches.length,
           totalCards,
@@ -198,22 +241,23 @@ export async function GET(request: Request) {
     }
 
     if (session.role === 'ADMIN') {
-      const recentAuditLogs = await prisma.auditLog.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 50,
+      const logsResult = await tablesDB.listRows<AuditLogRow>({
+        databaseId,
+        tableId: CORE_TABLES.AUDIT_LOGS,
+        queries: [Query.orderDesc('$createdAt'), Query.limit(50)],
       });
 
       return NextResponse.json({
         success: true,
         role: 'ADMIN',
-        history: recentAuditLogs.map((log) => ({
-          id: log.id,
+        history: logsResult.rows.map((log) => ({
+          id: log.$id,
           action: log.action,
           resource: log.resource,
           summary: log.summary || log.action,
           actorName: log.actorName,
           actorRole: log.actorRole,
-          createdAt: log.createdAt.toISOString(),
+          createdAt: log.$createdAt,
         })),
       });
     }

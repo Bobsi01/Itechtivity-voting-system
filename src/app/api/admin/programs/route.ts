@@ -1,10 +1,21 @@
 import { NextResponse } from 'next/server';
-import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { ID, Query } from 'node-appwrite';
 import { z } from 'zod';
-import prisma from '@/lib/db/prisma';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  isUniqueViolationError,
+  listAllRows,
+  type AcademicProgramRow,
+} from '@/lib/db/tablesdb';
+import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { getClientIp } from '@/lib/security/rate-limiter';
+
+const PROGRAM_ID_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
 
 const CreateProgramSchema = z.object({
   code: z.string().trim().min(2).max(15).transform((s) => s.toUpperCase()),
@@ -13,12 +24,25 @@ const CreateProgramSchema = z.object({
 });
 
 const UpdateProgramSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().trim().regex(PROGRAM_ID_REGEX),
   code: z.string().trim().min(2).max(15).transform((s) => s.toUpperCase()).optional(),
   name: z.string().trim().min(2).max(100).optional(),
   isActive: z.boolean().optional(),
   order: z.number().int().optional(),
 });
+
+function formatProgramRow(row: AcademicProgramRow) {
+
+  return {
+    id: row.$id,
+    code: row.code,
+    name: row.name,
+    isActive: row.isActive,
+    order: row.order,
+    createdAt: row.$createdAt,
+    updatedAt: row.$updatedAt,
+  };
+}
 
 export async function GET() {
 
@@ -28,15 +52,17 @@ export async function GET() {
   }
 
   try {
-    const programs = await prisma.academicProgram.findMany({
-      orderBy: [{ order: 'asc' }, { code: 'asc' }],
-    });
+    const programs = await listAllRows<AcademicProgramRow>(
+      CORE_TABLES.ACADEMIC_PROGRAMS,
+      [Query.orderAsc('order'), Query.orderAsc('code')]
+    );
 
     return NextResponse.json({
       success: true,
-      programs,
+      programs: programs.map(formatProgramRow),
     });
   } catch (error) {
+    console.error('Failed to fetch admin programs:', error);
     return NextResponse.json({ success: false, error: 'FAILED_TO_FETCH_PROGRAMS' }, { status: 500 });
   }
 }
@@ -60,19 +86,26 @@ export async function POST(request: Request) {
     }
 
     const { code, name, order } = parsed.data;
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
 
-    const existing = await prisma.academicProgram.findUnique({
-      where: { code },
+    const existingResult = await tablesDB.listRows<AcademicProgramRow>({
+      databaseId,
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      queries: [Query.equal('code', code), Query.limit(1)],
     });
 
-    if (existing) {
+    if (existingResult.rows.length > 0) {
       return NextResponse.json(
         { success: false, error: 'PROGRAM_CODE_ALREADY_EXISTS' },
         { status: 400 }
       );
     }
 
-    const program = await prisma.academicProgram.create({
+    const created = await tablesDB.createRow<AcademicProgramRow>({
+      databaseId,
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      rowId: ID.unique(),
       data: {
         code,
         name,
@@ -94,18 +127,25 @@ export async function POST(request: Request) {
         actorRole: session.role,
         details: `Added new academic degree program ${code} (${name})`,
       }),
-      details: { programId: program.id, code, name, order },
+      details: { programId: created.$id, code, name, order },
       ipAddress: clientIp,
     });
 
     return NextResponse.json({
       success: true,
-      program,
+      program: formatProgramRow(created),
     });
   } catch (error) {
     if (error instanceof RequestBodyError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
+    if (isUniqueViolationError(error)) {
+      return NextResponse.json(
+        { success: false, error: 'PROGRAM_CODE_ALREADY_EXISTS' },
+        { status: 400 }
+      );
+    }
+    console.error('Failed to create program:', error);
     return NextResponse.json({ success: false, error: 'FAILED_TO_CREATE_PROGRAM' }, { status: 500 });
   }
 }
@@ -128,11 +168,29 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const { id, ...data } = parsed.data;
+    const { id, code, name, isActive, order } = parsed.data;
+    const updateData: Partial<Pick<AcademicProgramRow, 'code' | 'name' | 'isActive' | 'order'>> = {};
 
-    const updated = await prisma.academicProgram.update({
-      where: { id },
-      data,
+    if (code !== undefined) {
+      updateData.code = code;
+    }
+    if (name !== undefined) {
+      updateData.name = name;
+    }
+    if (isActive !== undefined) {
+      updateData.isActive = isActive;
+    }
+    if (order !== undefined) {
+      updateData.order = order;
+    }
+
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const updated = await tablesDB.updateRow<AcademicProgramRow>({
+      databaseId,
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      rowId: id,
+      data: updateData,
     });
 
     const clientIp = getClientIp(request);
@@ -148,18 +206,28 @@ export async function PATCH(request: Request) {
         actorRole: session.role,
         details: `Updated degree program ${updated.code} (Active: ${updated.isActive})`,
       }),
-      details: { programId: updated.id, code: updated.code, updates: data },
+      details: { programId: updated.$id, code: updated.code, updates: updateData },
       ipAddress: clientIp,
     });
 
     return NextResponse.json({
       success: true,
-      program: updated,
+      program: formatProgramRow(updated),
     });
   } catch (error) {
     if (error instanceof RequestBodyError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
+    if (isNotFoundError(error)) {
+      return NextResponse.json({ success: false, error: 'PROGRAM_NOT_FOUND' }, { status: 404 });
+    }
+    if (isUniqueViolationError(error)) {
+      return NextResponse.json(
+        { success: false, error: 'PROGRAM_CODE_ALREADY_EXISTS' },
+        { status: 400 }
+      );
+    }
+    console.error('Failed to update program:', error);
     return NextResponse.json({ success: false, error: 'FAILED_TO_UPDATE_PROGRAM' }, { status: 500 });
   }
 }
@@ -174,14 +242,17 @@ export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    const parsedId = z.string().uuid().safeParse(id);
+    const parsedId = z.string().trim().regex(PROGRAM_ID_REGEX).safeParse(id);
 
     if (!parsedId.success) {
       return NextResponse.json({ success: false, error: 'INVALID_OR_MISSING_ID' }, { status: 400 });
     }
 
-    await prisma.academicProgram.delete({
-      where: { id: parsedId.data },
+    const tablesDB = getTablesDB();
+    await tablesDB.deleteRow({
+      databaseId: getCoreDatabaseId(),
+      tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+      rowId: parsedId.data,
     });
 
     const clientIp = getClientIp(request);
@@ -206,7 +277,10 @@ export async function DELETE(request: Request) {
       message: 'PROGRAM_DELETED',
     });
   } catch (error) {
+    if (isNotFoundError(error)) {
+      return NextResponse.json({ success: false, error: 'PROGRAM_NOT_FOUND' }, { status: 404 });
+    }
+    console.error('Failed to delete program:', error);
     return NextResponse.json({ success: false, error: 'FAILED_TO_DELETE_PROGRAM' }, { status: 500 });
   }
 }
-

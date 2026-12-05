@@ -1,9 +1,20 @@
 import { NextResponse } from 'next/server';
-import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { ID, Query } from 'node-appwrite';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import prisma from '@/lib/db/prisma';
-import { getCurrentUser } from '@/lib/auth/session';
+import {
+  CORE_TABLES,
+  Role,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  isUniqueViolationError,
+  listAllRows,
+  type BoothRow,
+  type UserRow,
+} from '@/lib/db/tablesdb';
+import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { getCurrentUser, type SessionPayload } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { getClientIp } from '@/lib/security/rate-limiter';
 
@@ -24,6 +35,38 @@ const CreateCoExhibitorSchema = z.object({
     .max(100, 'Password cannot exceed 100 characters.'),
 });
 
+function formatMemberResponse(user: UserRow) {
+
+  return {
+    id: user.$id,
+    email: user.email,
+    fullName: user.fullName,
+    role: user.role,
+    boothId: user.boothId,
+    createdAt: user.$createdAt,
+    updatedAt: user.$updatedAt,
+  };
+}
+
+async function resolveTargetBoothId(session: SessionPayload): Promise<string | null> {
+
+  if (session.boothId) {
+    return session.boothId;
+  }
+
+  if (session.role === 'ADMIN') {
+    const tablesDB = getTablesDB();
+    const firstBoothResult = await tablesDB.listRows<BoothRow>({
+      databaseId: getCoreDatabaseId(),
+      tableId: CORE_TABLES.BOOTHS,
+      queries: [Query.orderAsc('code'), Query.limit(1)],
+    });
+    return firstBoothResult.rows[0]?.$id ?? null;
+  }
+
+  return null;
+}
+
 export async function GET() {
 
   const session = await getCurrentUser();
@@ -35,12 +78,7 @@ export async function GET() {
     return NextResponse.json({ success: false, error: 'FORBIDDEN_ROLE' }, { status: 403 });
   }
 
-  let targetBoothId = session.boothId;
-  if (!targetBoothId && session.role === 'ADMIN') {
-    const firstBooth = await prisma.booth.findFirst({ orderBy: { code: 'asc' } });
-    targetBoothId = firstBooth?.id ?? null;
-  }
-
+  const targetBoothId = await resolveTargetBoothId(session);
   if (!targetBoothId) {
     return NextResponse.json(
       { success: false, error: 'NO_BOOTH_ASSIGNED', message: 'No booth is assigned to this account.' },
@@ -48,26 +86,15 @@ export async function GET() {
     );
   }
 
-  const members = await prisma.user.findMany({
-    where: {
-      boothId: targetBoothId,
-      role: 'EXHIBITOR',
-    },
-    select: {
-      id: true,
-      email: true,
-      fullName: true,
-      role: true,
-      boothId: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-    orderBy: { createdAt: 'asc' },
-  });
+  const members = await listAllRows<UserRow>(CORE_TABLES.USERS, [
+    Query.equal('boothId', targetBoothId),
+    Query.equal('role', Role.EXHIBITOR),
+    Query.orderAsc('$createdAt'),
+  ]);
 
   return NextResponse.json({
     success: true,
-    members,
+    members: members.map(formatMemberResponse),
   });
 }
 
@@ -83,12 +110,7 @@ export async function POST(request: Request) {
   }
 
   // Derive target booth strictly from verified session
-  let targetBoothId = session.boothId;
-  if (!targetBoothId && session.role === 'ADMIN') {
-    const firstBooth = await prisma.booth.findFirst({ orderBy: { code: 'asc' } });
-    targetBoothId = firstBooth?.id ?? null;
-  }
-
+  const targetBoothId = await resolveTargetBoothId(session);
   if (!targetBoothId) {
     return NextResponse.json(
       { success: false, error: 'NO_BOOTH_ASSIGNED', message: 'No booth is assigned to this exhibitor account.' },
@@ -119,13 +141,17 @@ export async function POST(request: Request) {
   }
 
   const { email, fullName, password } = parseResult.data;
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
 
   // Verify email is not already registered in the system
-  const existingUser = await prisma.user.findUnique({
-    where: { email },
+  const existingUsers = await tablesDB.listRows<UserRow>({
+    databaseId,
+    tableId: CORE_TABLES.USERS,
+    queries: [Query.equal('email', email), Query.limit(1)],
   });
 
-  if (existingUser) {
+  if (existingUsers.rows.length > 0) {
     return NextResponse.json(
       {
         success: false,
@@ -137,37 +163,36 @@ export async function POST(request: Request) {
   }
 
   // Verify target booth exists
-  const booth = await prisma.booth.findUnique({
-    where: { id: targetBoothId },
-    select: { id: true, code: true, projectTitle: true },
-  });
-
-  if (!booth) {
-    return NextResponse.json(
-      { success: false, error: 'BOOTH_NOT_FOUND', message: 'Assigned booth record not found.' },
-      { status: 404 }
-    );
+  let booth: BoothRow;
+  try {
+    booth = await tablesDB.getRow<BoothRow>({
+      databaseId,
+      tableId: CORE_TABLES.BOOTHS,
+      rowId: targetBoothId,
+    });
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return NextResponse.json(
+        { success: false, error: 'BOOTH_NOT_FOUND', message: 'Assigned booth record not found.' },
+        { status: 404 }
+      );
+    }
+    throw error;
   }
 
   try {
     const passwordHash = await bcrypt.hash(password, 10);
 
-    const newMember = await prisma.user.create({
+    const newMember = await tablesDB.createRow<UserRow>({
+      databaseId,
+      tableId: CORE_TABLES.USERS,
+      rowId: ID.unique(),
       data: {
         email,
         fullName,
         passwordHash,
-        role: 'EXHIBITOR',
+        role: Role.EXHIBITOR,
         boothId: targetBoothId,
-      },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        role: true,
-        boothId: true,
-        createdAt: true,
-        updatedAt: true,
       },
     });
 
@@ -190,7 +215,7 @@ export async function POST(request: Request) {
       details: {
         boothId: targetBoothId,
         boothCode: booth.code,
-        newUserId: newMember.id,
+        newUserId: newMember.$id,
         newUserEmail: newMember.email,
         newUserName: newMember.fullName,
         clientIp,
@@ -201,11 +226,21 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: true,
-        member: newMember,
+        member: formatMemberResponse(newMember),
       },
       { status: 201 }
     );
   } catch (error) {
+    if (isUniqueViolationError(error)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'EMAIL_ALREADY_EXISTS',
+          message: 'A user account with this email address already exists.',
+        },
+        { status: 409 }
+      );
+    }
     console.error('Failed to create co-exhibitor user:', error);
     return NextResponse.json(
       { success: false, error: 'CREATION_FAILED', message: 'Database error occurred while creating member.' },

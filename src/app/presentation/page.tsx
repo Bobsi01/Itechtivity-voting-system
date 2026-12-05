@@ -1,5 +1,12 @@
 import { redirect } from "next/navigation";
-import prisma from "@/lib/db/prisma";
+import { Query } from "node-appwrite";
+import {
+  CORE_TABLES,
+  listAllRows,
+  type AwardRow,
+  type BoothAwardTallyRow,
+  type BoothRow,
+} from "@/lib/db/tablesdb";
 import { getCurrentUser } from "@/lib/auth/session";
 import { AwardsStage, type StageAwardData } from "@/components/presentation/awards-stage";
 
@@ -12,37 +19,22 @@ export default async function PresentationPage() {
     redirect("/login?redirect=/presentation");
   }
 
-  const [awards, booths, groupedVotes] = await Promise.all([
-    prisma.award.findMany({
-      where: { isActive: true },
-      orderBy: { slotNumber: "asc" },
-    }),
-    prisma.booth.findMany({
-      select: {
-        id: true,
-        code: true,
-        projectTitle: true,
-        capstoneCategory: true,
-        teamMembers: true,
-        tableNumber: true,
-      },
-    }),
-    prisma.vote.groupBy({
-      by: ["boothId", "awardId"],
-      _count: {
-        id: true,
-      },
-    }),
+  const [awards, booths, tallies] = await Promise.all([
+    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [
+      Query.equal("isActive", true),
+      Query.orderAsc("slotNumber"),
+    ]),
+    listAllRows<BoothRow>(CORE_TABLES.BOOTHS),
+    listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES),
   ]);
 
-  const boothMap = new Map(booths.map((b) => [b.id, b]));
+  const boothMap = new Map(booths.map((b) => [b.$id, b]));
 
   const stageAwards: StageAwardData[] = awards.map((award) => {
-    // Aggregate pre-grouped votes for this specific award per booth
     const tallyMap = new Map<string, number>();
-    for (const group of groupedVotes) {
-      if (group.awardId === award.id) {
-        tallyMap.set(group.boothId, group._count.id);
+    for (const tally of tallies) {
+      if (tally.awardId === award.$id && tally.voteCount > 0) {
+        tallyMap.set(tally.boothId, (tallyMap.get(tally.boothId) || 0) + tally.voteCount);
       }
     }
 
@@ -66,7 +58,7 @@ export default async function PresentationPage() {
       }));
 
     return {
-      id: award.id,
+      id: award.$id,
       slotNumber: award.slotNumber,
       title: award.title,
       description: award.description,

@@ -1,8 +1,48 @@
 import { NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  listAllRows,
+  type BingoCardRow,
+  type PdfBatchRow,
+} from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+
+async function getBatchSerialRange(batchId: string): Promise<string | undefined> {
+
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
+  const [firstResult, lastResult] = await Promise.all([
+    tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [
+        Query.equal('pdfBatchId', batchId),
+        Query.orderAsc('cardSerial'),
+        Query.limit(1),
+      ],
+    }),
+    tablesDB.listRows<BingoCardRow>({
+      databaseId,
+      tableId: CORE_TABLES.BINGO_CARDS,
+      queries: [
+        Query.equal('pdfBatchId', batchId),
+        Query.orderDesc('cardSerial'),
+        Query.limit(1),
+      ],
+    }),
+  ]);
+
+  const firstSerial = firstResult.rows[0]?.cardSerial;
+  const lastSerial = lastResult.rows[0]?.cardSerial;
+
+  return firstSerial && lastSerial ? `${firstSerial} — ${lastSerial}` : undefined;
+}
 
 export async function GET() {
 
@@ -15,21 +55,18 @@ export async function GET() {
   }
 
   try {
-    const batches = await prisma.pdfBatch.findMany({
-      orderBy: { batchNumber: 'desc' },
-      include: {
-        _count: { select: { cards: true } },
-        cards: {
-          select: { cardSerial: true },
-          orderBy: { cardSerial: 'asc' },
-        },
-      },
-    });
+    const batches = await listAllRows<PdfBatchRow>(CORE_TABLES.PDF_BATCHES, [
+      Query.orderDesc('batchNumber'),
+    ]);
+
+    const serialRanges = await Promise.all(
+      batches.map((batch) => getBatchSerialRange(batch.$id))
+    );
 
     // SEC-03: Private storage directory outside public/
     const storageDir = path.join(process.cwd(), 'storage', 'private-pdfs');
 
-    const files = batches.map((batch) => {
+    const files = batches.map((batch, index) => {
       const localPath = path.join(storageDir, batch.fileName);
       const exists = fs.existsSync(localPath);
       let calculatedSize = batch.fileSize ?? 0;
@@ -38,20 +75,16 @@ export async function GET() {
         calculatedSize = fs.statSync(localPath).size;
       }
 
-      const firstSerial = batch.cards[0]?.cardSerial;
-      const lastSerial = batch.cards[batch.cards.length - 1]?.cardSerial;
-      const serialRange = firstSerial && lastSerial ? `${firstSerial} — ${lastSerial}` : undefined;
-
       return {
-        id: batch.id,
+        id: batch.$id,
         batchNumber: batch.batchNumber,
         fileName: batch.fileName,
         totalCards: batch.totalCards,
         totalSheets: batch.totalSheets,
         fileSizeBytes: calculatedSize,
         status: batch.status,
-        serialRange,
-        createdAt: batch.createdAt.toISOString(),
+        serialRange: serialRanges[index],
+        createdAt: batch.$createdAt,
         downloadUrl: `/api/production/files/${batch.fileName}?download=1`,
         previewUrl: `/api/production/files/${batch.fileName}`,
       };
@@ -62,6 +95,7 @@ export async function GET() {
       files,
     });
   } catch (error) {
+    console.error('Failed to list production PDF files:', error);
     return NextResponse.json(
       { success: false, error: 'FAILED_TO_LIST_FILES' },
       { status: 500 }

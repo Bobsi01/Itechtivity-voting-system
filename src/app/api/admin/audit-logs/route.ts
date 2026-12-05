@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/db/prisma';
-import { getCurrentUser } from '@/lib/auth/session';
-import { Prisma } from '@prisma/client';
+import { Query } from 'node-appwrite';
 import { z } from 'zod';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  type AuditLogRow,
+} from '@/lib/db/tablesdb';
+import { getCurrentUser } from '@/lib/auth/session';
 
 const AuditQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -30,58 +35,73 @@ export async function GET(request: Request) {
     }
     const { page, limit, resource, actorRole, search } = parsedQuery.data;
 
-    const where: Prisma.AuditLogWhereInput = {};
+    const filterQueries: string[] = [];
 
     if (resource !== 'ALL') {
-      where.resource = resource;
+      filterQueries.push(Query.equal('resource', resource));
     }
 
     if (actorRole !== 'ALL') {
-      where.actorRole = actorRole;
+      filterQueries.push(Query.equal('actorRole', actorRole));
     }
 
     if (search) {
-      where.OR = [
-        { summary: { contains: search, mode: 'insensitive' } },
-        { action: { contains: search, mode: 'insensitive' } },
-        { actorName: { contains: search, mode: 'insensitive' } },
-        { actorEmail: { contains: search, mode: 'insensitive' } },
-        { ipAddress: { contains: search } },
-        { details: { contains: search, mode: 'insensitive' } },
-      ];
+      filterQueries.push(
+        Query.or([
+          Query.contains('summary', search),
+          Query.contains('action', search),
+          Query.contains('actorName', search),
+          Query.contains('actorEmail', search),
+          Query.contains('ipAddress', search),
+          Query.contains('details', search),
+        ])
+      );
     }
 
-    const [totalCount, logs, totalAllLogs, todayLogs] = await Promise.all([
-      prisma.auditLog.count({ where }),
-      prisma.auditLog.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
+    const tablesDB = getTablesDB();
+    const databaseId = getCoreDatabaseId();
+    const startOfDayIso = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+
+    const [logsResult, allLogsResult, todayLogsResult] = await Promise.all([
+      tablesDB.listRows<AuditLogRow>({
+        databaseId,
+        tableId: CORE_TABLES.AUDIT_LOGS,
+        queries: [
+          ...filterQueries,
+          Query.orderDesc('$createdAt'),
+          Query.limit(limit),
+          Query.offset((page - 1) * limit),
+        ],
       }),
-      prisma.auditLog.count(),
-      prisma.auditLog.count({
-        where: {
-          createdAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0)),
-          },
-        },
+      tablesDB.listRows<AuditLogRow>({
+        databaseId,
+        tableId: CORE_TABLES.AUDIT_LOGS,
+        queries: [Query.limit(1)],
+      }),
+      tablesDB.listRows<AuditLogRow>({
+        databaseId,
+        tableId: CORE_TABLES.AUDIT_LOGS,
+        queries: [Query.greaterThanEqual('$createdAt', startOfDayIso), Query.limit(1)],
       }),
     ]);
 
-    const formattedLogs = logs.map((log) => {
+    const totalCount = logsResult.total;
+    const totalAllLogs = allLogsResult.total;
+    const todayLogs = todayLogsResult.total;
+
+    const formattedLogs = logsResult.rows.map((log) => {
       let parsedDetails: unknown = null;
       if (log.details) {
         try {
           parsedDetails = JSON.parse(log.details);
-        } catch (parseError) {
+        } catch {
           // Details string was not JSON formatted, retain raw string representation
           parsedDetails = log.details;
         }
       }
 
       return {
-        id: log.id,
+        id: log.$id,
         action: log.action,
         resource: log.resource,
         summary: log.summary || log.action,
@@ -89,7 +109,7 @@ export async function GET(request: Request) {
         actorEmail: log.actorEmail || 'system@itech2027.edu',
         actorRole: log.actorRole || 'SYSTEM',
         ipAddress: log.ipAddress || '127.0.0.1',
-        createdAt: log.createdAt.toISOString(),
+        createdAt: log.$createdAt,
         details: parsedDetails,
       };
     });

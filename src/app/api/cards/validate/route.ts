@@ -1,6 +1,17 @@
 import { NextResponse } from 'next/server';
+import { Query } from 'node-appwrite';
 import { z } from 'zod';
-import prisma from '@/lib/db/prisma';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  listAllRows,
+  type AwardRow,
+  type BingoCardRow,
+  type PdfBatchRow,
+  type TicketStubRow,
+} from '@/lib/db/tablesdb';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 import { verifyStubPayload } from '@/lib/crypto/stub-tokens';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
@@ -144,50 +155,75 @@ export async function POST(request: Request) {
   }
   const { rawCode, cleanSerial, candidateCardSerial, resolvedStubSerial } = resolved;
 
-  const orConditions: Array<Record<string, unknown>> = [
-    { cardSerial: cleanSerial },
-    { cardSerial: rawCode.toUpperCase() },
-    { masterQrHash: rawCode },
-    { masterQrHash: cleanSerial },
-    { masterQrHash: `MASTER:${cleanSerial}` },
-    { masterQrHash: `M-${cleanSerial}` },
-    { stubs: { some: { stubSerial: cleanSerial } } },
-    { stubs: { some: { stubSerial: rawCode.toUpperCase() } } },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+
+  const cardSerialCandidates = Array.from(
+    new Set(
+      [cleanSerial, rawCode.toUpperCase(), candidateCardSerial].filter(
+        (v): v is string => Boolean(v)
+      )
+    )
+  );
+  const masterQrCandidates = Array.from(
+    new Set(
+      [
+        rawCode,
+        cleanSerial,
+        `MASTER:${cleanSerial}`,
+        `M-${cleanSerial}`,
+        ...(candidateCardSerial
+          ? [`MASTER:${candidateCardSerial}`, `M-${candidateCardSerial}`]
+          : []),
+      ].filter(Boolean)
+    )
+  );
+
+  const cardLookupQueries = [
+    ...cardSerialCandidates.map((val) => Query.equal('cardSerial', val)),
+    ...masterQrCandidates.map((val) => Query.equal('masterQrHash', val)),
   ];
 
-  if (resolvedStubSerial) {
-    orConditions.push({ stubs: { some: { stubSerial: resolvedStubSerial } } });
-  }
-
-  if (candidateCardSerial) {
-    orConditions.push({ cardSerial: candidateCardSerial });
-    orConditions.push({ masterQrHash: `MASTER:${candidateCardSerial}` });
-    orConditions.push({ masterQrHash: `M-${candidateCardSerial}` });
-  }
-
-  const card = await prisma.bingoCard.findFirst({
-    where: {
-      OR: orConditions,
-    },
-    include: {
-      pdfBatch: {
-        select: {
-          batchNumber: true,
-        },
-      },
-      stubs: {
-        orderBy: { slotNumber: 'asc' },
-        include: {
-          award: {
-            select: {
-              slotNumber: true,
-              title: true,
-            },
-          },
-        },
-      },
-    },
+  const cardResult = await tablesDB.listRows<BingoCardRow>({
+    databaseId,
+    tableId: CORE_TABLES.BINGO_CARDS,
+    queries: [Query.or(cardLookupQueries), Query.limit(1)],
   });
+
+  let card: BingoCardRow | null = cardResult.rows[0] ?? null;
+
+  if (!card) {
+    const stubSerialCandidates = Array.from(
+      new Set(
+        [cleanSerial, rawCode.toUpperCase(), resolvedStubSerial].filter(
+          (v): v is string => Boolean(v)
+        )
+      )
+    );
+    const stubQueries = stubSerialCandidates.map((val) => Query.equal('stubSerial', val));
+    const stubFilter = stubQueries.length > 1 ? Query.or(stubQueries) : stubQueries[0];
+
+    const stubResult = await tablesDB.listRows<TicketStubRow>({
+      databaseId,
+      tableId: CORE_TABLES.TICKET_STUBS,
+      queries: [stubFilter, Query.limit(1)],
+    });
+
+    const matchedStub = stubResult.rows[0];
+    if (matchedStub) {
+      try {
+        card = await tablesDB.getRow<BingoCardRow>({
+          databaseId,
+          tableId: CORE_TABLES.BINGO_CARDS,
+          rowId: matchedStub.bingoCardId,
+        });
+      } catch (error) {
+        if (!isNotFoundError(error)) {
+          throw error;
+        }
+      }
+    }
+  }
 
   if (!card) {
     return NextResponse.json(
@@ -200,21 +236,45 @@ export async function POST(request: Request) {
     );
   }
 
+  const [stubs, awards, pdfBatch] = await Promise.all([
+    listAllRows<TicketStubRow>(CORE_TABLES.TICKET_STUBS, [
+      Query.equal('bingoCardId', card.$id),
+      Query.orderAsc('slotNumber'),
+    ]),
+    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
+    card.pdfBatchId
+      ? tablesDB
+          .getRow<PdfBatchRow>({
+            databaseId,
+            tableId: CORE_TABLES.PDF_BATCHES,
+            rowId: card.pdfBatchId,
+          })
+          .catch((error) => {
+            if (isNotFoundError(error)) return null;
+            throw error;
+          })
+      : Promise.resolve(null),
+  ]);
+
+  const awardById = new Map(awards.map((a) => [a.$id, a]));
+  const awardBySlot = new Map(awards.map((a) => [a.slotNumber, a]));
   const isGenerated = card.status === 'GENERATED';
 
-  const existingStubsMap = new Map(card.stubs.map((stub) => [stub.slotNumber, stub]));
+  const existingStubsMap = new Map(stubs.map((stub) => [stub.slotNumber, stub]));
 
   const formattedStubs = Array.from({ length: 6 }, (_, index) => {
     const slotNumber = index + 1;
     const existingStub = existingStubsMap.get(slotNumber);
+    const resolvedAwardTitle =
+      (existingStub?.awardId ? awardById.get(existingStub.awardId)?.title : undefined) ||
+      awardBySlot.get(slotNumber)?.title ||
+      DEFAULT_AWARD_TITLES[slotNumber] ||
+      `Award Slot ${slotNumber}`;
 
     if (isGenerated) {
       return {
         slotNumber,
-        awardTitle:
-          existingStub?.award?.title ||
-          DEFAULT_AWARD_TITLES[slotNumber] ||
-          `Award Slot ${slotNumber}`,
+        awardTitle: resolvedAwardTitle,
         stubSerial: existingStub?.stubSerial || `${card.cardSerial}-S${slotNumber}`,
         status: 'INACTIVE',
         isRedeemed: false,
@@ -226,7 +286,7 @@ export async function POST(request: Request) {
     if (!existingStub) {
       return {
         slotNumber,
-        awardTitle: DEFAULT_AWARD_TITLES[slotNumber] || `Award Slot ${slotNumber}`,
+        awardTitle: awardBySlot.get(slotNumber)?.title || DEFAULT_AWARD_TITLES[slotNumber] || `Award Slot ${slotNumber}`,
         stubSerial: `${card.cardSerial}-S${slotNumber}`,
         status: card.status === 'VOID' ? 'VOID' : 'INACTIVE',
         isRedeemed: false,
@@ -239,10 +299,7 @@ export async function POST(request: Request) {
 
     return {
       slotNumber,
-      awardTitle:
-        existingStub.award?.title ||
-        DEFAULT_AWARD_TITLES[slotNumber] ||
-        `Award Slot ${slotNumber}`,
+      awardTitle: resolvedAwardTitle,
       stubSerial: existingStub.stubSerial,
       status: existingStub.status,
       isRedeemed,
@@ -261,8 +318,8 @@ export async function POST(request: Request) {
       cardSerial: card.cardSerial,
       masterQrHash: card.masterQrHash,
       status: card.status,
-      activatedAt: card.activatedAt ? card.activatedAt.toISOString() : null,
-      batchNumber: card.pdfBatch?.batchNumber ?? null,
+      activatedAt: card.activatedAt ?? null,
+      batchNumber: pdfBatch?.batchNumber ?? null,
     },
     // Plain printed serials prove no authority over attendee or voting details.
     demographics: null,
