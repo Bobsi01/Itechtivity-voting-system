@@ -517,7 +517,7 @@ async function probeSitesScopes(client: Client): Promise<void> {
       name: site.name,
       framework: site.framework,
       buildRuntime: site.buildRuntime,
-      specification: site.specification,
+      runtimeSpecification: site.runtimeSpecification,
     });
   } catch (error) {
     console.log('sites.get error:', formatError(error));
