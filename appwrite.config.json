@@ -1,0 +1,481 @@
+{
+  "projectId": "itechtivity-2027",
+  "projectName": "Itechtivity 2027 Voting",
+  "endpoint": "https://sgp.cloud.appwrite.io/v1",
+  "tablesDB": [
+    {
+      "$id": "itech2027-core",
+      "name": "Itechtivity 2027 Core",
+      "enabled": true
+    },
+    {
+      "$id": "itech2027-db",
+      "name": "Itechtivity 2027 Realtime & Cache",
+      "enabled": true
+    }
+  ],
+  "tables": [
+    {
+      "$id": "event_config",
+      "databaseId": "itech2027-core",
+      "name": "Event Configuration",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "eventName", "type": "string", "size": 128, "required": false, "default": "Itechtivity 2027", "array": false },
+        { "key": "isAwardsLocked", "type": "boolean", "required": false, "default": false, "array": false },
+        { "key": "maxAwards", "type": "integer", "required": false, "default": 6, "array": false },
+        { "key": "isVotingOpen", "type": "boolean", "required": false, "default": true, "array": false },
+        { "key": "isRegistrationOpen", "type": "boolean", "required": false, "default": true, "array": false },
+        { "key": "keepWarmEnabled", "type": "boolean", "required": false, "default": false, "array": false },
+        { "key": "keepWarmActiveSpec", "type": "string", "size": 32, "required": false, "default": "s-4vcpu-4gb", "array": false },
+        { "key": "keepWarmIdleSpec", "type": "string", "size": 32, "required": false, "default": "s-0.5vcpu-512mb", "array": false },
+        { "key": "keepWarmExpiresAt", "type": "datetime", "required": false, "default": null, "array": false },
+        { "key": "keepWarmLastPingAt", "type": "datetime", "required": false, "default": null, "array": false },
+        { "key": "keepWarmLastLatencyMs", "type": "integer", "required": false, "default": null, "array": false }
+      ],
+      "indexes": []
+    },
+    {
+      "$id": "academic_programs",
+      "databaseId": "itech2027-core",
+      "name": "Academic Programs",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "code", "type": "string", "size": 32, "required": true, "array": false },
+        { "key": "name", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "isActive", "type": "boolean", "required": false, "default": true, "array": false },
+        { "key": "order", "type": "integer", "required": false, "default": 0, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_academic_programs_code", "type": "unique", "columns": ["code"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "awards",
+      "databaseId": "itech2027-core",
+      "name": "Awards",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "slotNumber", "type": "integer", "required": true, "array": false },
+        { "key": "title", "type": "string", "size": 128, "required": true, "array": false },
+        { "key": "description", "type": "string", "size": 1000, "required": false, "default": null, "array": false },
+        { "key": "isActive", "type": "boolean", "required": false, "default": true, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_awards_slot_number", "type": "unique", "columns": ["slotNumber"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "booths",
+      "databaseId": "itech2027-core",
+      "name": "Booths",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "code", "type": "string", "size": 32, "required": true, "array": false },
+        { "key": "projectTitle", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "description", "type": "string", "size": 4000, "required": false, "default": null, "array": false },
+        { "key": "websiteUrl", "type": "string", "size": 512, "required": false, "default": null, "array": false },
+        { "key": "coverUrl", "type": "string", "size": 512, "required": false, "default": null, "array": false },
+        { "key": "mapSlot", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "capstoneCategory", "type": "string", "size": 128, "required": true, "array": false },
+        { "key": "programCode", "type": "string", "size": 32, "required": false, "default": null, "array": false },
+        { "key": "teamMembers", "type": "string", "size": 2000, "required": false, "default": null, "array": false },
+        { "key": "tableNumber", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "logoUrl", "type": "string", "size": 512, "required": false, "default": null, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_booths_code", "type": "unique", "columns": ["code"], "orders": ["ASC"] },
+        { "key": "idx_booths_map_slot", "type": "unique", "columns": ["mapSlot"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "users",
+      "databaseId": "itech2027-core",
+      "name": "Users",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "email", "type": "string", "size": 320, "required": true, "array": false },
+        { "key": "passwordHash", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "fullName", "type": "string", "size": 200, "required": true, "array": false },
+        { "key": "role", "type": "enum", "elements": ["ADMIN", "PRODUCTION", "REGISTRATION", "EXHIBITOR"], "required": true, "array": false },
+        { "key": "boothId", "type": "string", "size": 36, "required": false, "default": null, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_users_email", "type": "unique", "columns": ["email"], "orders": ["ASC"] },
+        { "key": "idx_users_booth_id", "type": "key", "columns": ["boothId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "registration_transactions",
+      "databaseId": "itech2027-core",
+      "name": "Registration Transactions",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "processedByUserId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "buyerType", "type": "enum", "elements": ["CSD_STUDENT", "NON_CSD_STUDENT", "VISITOR", "ALUMNI"], "required": true, "array": false },
+        { "key": "buyerName", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "studentNumber", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "program", "type": "string", "size": 128, "required": false, "default": null, "array": false },
+        { "key": "yearAndSection", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "affiliation", "type": "string", "size": 255, "required": false, "default": null, "array": false },
+        { "key": "contactInfo", "type": "string", "size": 255, "required": false, "default": null, "array": false },
+        { "key": "quantityBought", "type": "integer", "required": true, "array": false },
+        { "key": "cardSerialsText", "type": "string", "size": 4000, "required": false, "default": null, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_reg_tx_user_id", "type": "key", "columns": ["processedByUserId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "bingo_cards",
+      "databaseId": "itech2027-core",
+      "name": "Bingo Cards",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "cardSerial", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "masterQrHash", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "transactionId", "type": "string", "size": 36, "required": false, "default": null, "array": false },
+        { "key": "status", "type": "enum", "elements": ["GENERATED", "ACTIVATED", "VOID"], "required": false, "default": "GENERATED", "array": false },
+        { "key": "pdfBatchId", "type": "string", "size": 36, "required": false, "default": null, "array": false },
+        { "key": "activatedAt", "type": "datetime", "required": false, "default": null, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_bingo_cards_serial", "type": "unique", "columns": ["cardSerial"], "orders": ["ASC"] },
+        { "key": "idx_bingo_cards_qr_hash", "type": "unique", "columns": ["masterQrHash"], "orders": ["ASC"] },
+        { "key": "idx_bingo_cards_batch_id", "type": "key", "columns": ["pdfBatchId"], "orders": ["ASC"] },
+        { "key": "idx_bingo_cards_tx_id", "type": "key", "columns": ["transactionId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "ticket_stubs",
+      "databaseId": "itech2027-core",
+      "name": "Ticket Stubs",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "bingoCardId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "cardSerial", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "slotNumber", "type": "integer", "required": true, "array": false },
+        { "key": "awardId", "type": "string", "size": 36, "required": false, "default": null, "array": false },
+        { "key": "stubSerial", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "signatureHash", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "status", "type": "enum", "elements": ["INACTIVE", "ACTIVATED", "REDEEMED", "VOID"], "required": false, "default": "INACTIVE", "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_ticket_stubs_serial", "type": "unique", "columns": ["stubSerial"], "orders": ["ASC"] },
+        { "key": "idx_ticket_stubs_serial_status", "type": "key", "columns": ["stubSerial", "status"], "orders": ["ASC", "ASC"] },
+        { "key": "idx_ticket_stubs_card_id", "type": "key", "columns": ["bingoCardId"], "orders": ["ASC"] },
+        { "key": "idx_ticket_stubs_award_id", "type": "key", "columns": ["awardId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "votes",
+      "databaseId": "itech2027-core",
+      "name": "Votes",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "ticketStubId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "boothId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "awardId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "scannedByUserId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "stubSerial", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "cardSerial", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "awardTitle", "type": "string", "size": 128, "required": false, "default": null, "array": false },
+        { "key": "scannedAt", "type": "datetime", "required": false, "default": null, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_votes_ticket_stub_id", "type": "unique", "columns": ["ticketStubId"], "orders": ["ASC"] },
+        { "key": "idx_votes_booth_award", "type": "key", "columns": ["boothId", "awardId"], "orders": ["ASC", "ASC"] },
+        { "key": "idx_votes_award_id", "type": "key", "columns": ["awardId"], "orders": ["ASC"] },
+        { "key": "idx_votes_scanned_by", "type": "key", "columns": ["scannedByUserId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "idempotency_logs",
+      "databaseId": "itech2027-core",
+      "name": "Idempotency Logs",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "idempotencyKey", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "responseStatus", "type": "integer", "required": true, "array": false },
+        { "key": "responseBody", "type": "string", "size": 16384, "required": true, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_idempotency_key", "type": "unique", "columns": ["idempotencyKey"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "pdf_batches",
+      "databaseId": "itech2027-core",
+      "name": "PDF Batches",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "batchNumber", "type": "integer", "required": true, "array": false },
+        { "key": "fileId", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "fileName", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "fileSize", "type": "integer", "required": false, "default": null, "array": false },
+        { "key": "totalCards", "type": "integer", "required": true, "array": false },
+        { "key": "totalSheets", "type": "integer", "required": true, "array": false },
+        { "key": "status", "type": "enum", "elements": ["PENDING", "GENERATING", "COMPLETED", "FAILED"], "required": false, "default": "PENDING", "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_pdf_batches_number", "type": "unique", "columns": ["batchNumber"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "audit_logs",
+      "databaseId": "itech2027-core",
+      "name": "Audit Logs",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "userId", "type": "string", "size": 36, "required": false, "default": null, "array": false },
+        { "key": "actorName", "type": "string", "size": 200, "required": false, "default": null, "array": false },
+        { "key": "actorEmail", "type": "string", "size": 320, "required": false, "default": null, "array": false },
+        { "key": "actorRole", "type": "string", "size": 32, "required": false, "default": null, "array": false },
+        { "key": "action", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "resource", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "summary", "type": "string", "size": 1000, "required": false, "default": null, "array": false },
+        { "key": "details", "type": "string", "size": 16384, "required": false, "default": null, "array": false },
+        { "key": "ipAddress", "type": "string", "size": 64, "required": false, "default": null, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_audit_action_created", "type": "key", "columns": ["action", "$createdAt"], "orders": ["ASC", "DESC"] },
+        { "key": "idx_audit_user_created", "type": "key", "columns": ["userId", "$createdAt"], "orders": ["ASC", "DESC"] },
+        { "key": "idx_audit_resource_created", "type": "key", "columns": ["resource", "$createdAt"], "orders": ["ASC", "DESC"] }
+      ]
+    },
+    {
+      "$id": "booth_award_tallies",
+      "databaseId": "itech2027-core",
+      "name": "Booth Award Tallies",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "boothId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "awardId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "voteCount", "type": "integer", "required": false, "default": 0, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_tallies_booth_award", "type": "unique", "columns": ["boothId", "awardId"], "orders": ["ASC", "ASC"] },
+        { "key": "idx_tallies_award", "type": "key", "columns": ["awardId"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "demographic_stats",
+      "databaseId": "itech2027-core",
+      "name": "Demographic Stats",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "buyerType", "type": "enum", "elements": ["CSD_STUDENT", "NON_CSD_STUDENT", "VISITOR", "ALUMNI"], "required": true, "array": false },
+        { "key": "transactionCount", "type": "integer", "required": false, "default": 0, "array": false },
+        { "key": "cardsSold", "type": "integer", "required": false, "default": 0, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_demographic_buyer_type", "type": "unique", "columns": ["buyerType"], "orders": ["ASC"] }
+      ]
+    },
+    {
+      "$id": "sequence_counters",
+      "databaseId": "itech2027-core",
+      "name": "Sequence Counters",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "value", "type": "integer", "required": false, "default": 0, "array": false }
+      ],
+      "indexes": []
+    },
+    {
+      "$id": "votes",
+      "databaseId": "itech2027-db",
+      "name": "Votes Broadcast",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": ["read(\"any\")"],
+      "columns": [
+        { "key": "boothId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "boothCode", "type": "string", "size": 16, "required": true, "array": false },
+        { "key": "awardId", "type": "string", "size": 36, "required": true, "array": false },
+        { "key": "awardTitle", "type": "string", "size": 128, "required": true, "array": false },
+        { "key": "slotNumber", "type": "integer", "required": true, "array": false },
+        { "key": "totalVotesForAward", "type": "integer", "required": true, "array": false },
+        { "key": "timestamp", "type": "datetime", "required": true, "array": false }
+      ],
+      "indexes": []
+    },
+    {
+      "$id": "pdf_batches",
+      "databaseId": "itech2027-db",
+      "name": "PDF Batches Broadcast",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": ["read(\"any\")"],
+      "columns": [
+        { "key": "batchId", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "batchNumber", "type": "integer", "required": true, "array": false },
+        { "key": "status", "type": "string", "size": 32, "required": true, "array": false },
+        { "key": "fileId", "type": "string", "size": 64, "required": false, "default": null, "array": false },
+        { "key": "fileName", "type": "string", "size": 255, "required": true, "array": false },
+        { "key": "totalCards", "type": "integer", "required": true, "array": false },
+        { "key": "totalSheets", "type": "integer", "required": true, "array": false },
+        { "key": "fileSize", "type": "integer", "required": false, "default": null, "array": false },
+        { "key": "updatedAt", "type": "datetime", "required": true, "array": false }
+      ],
+      "indexes": []
+    },
+    {
+      "$id": "system_events",
+      "databaseId": "itech2027-db",
+      "name": "System Events Broadcast",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": ["read(\"any\")"],
+      "columns": [
+        { "key": "eventType", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "timestamp", "type": "datetime", "required": true, "array": false }
+      ],
+      "indexes": []
+    },
+    {
+      "$id": "leaderboard_cache",
+      "databaseId": "itech2027-db",
+      "name": "Leaderboard Cache",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": ["read(\"any\")"],
+      "columns": [
+        { "key": "snapshotJson", "type": "string", "size": 65535, "required": true, "array": false },
+        { "key": "updatedAt", "type": "datetime", "required": true, "array": false }
+      ],
+      "indexes": []
+    }
+  ],
+  "buckets": [
+    {
+      "$id": "bingo-cards-pdf",
+      "name": "Bingo Cards PDF",
+      "enabled": true,
+      "maximumFileSize": 52428800,
+      "allowedFileExtensions": ["pdf"],
+      "compression": "none",
+      "encryption": true,
+      "antivirus": true,
+      "fileSecurity": false,
+      "permissions": []
+    },
+    {
+      "$id": "booth-logos",
+      "name": "Booth Logos",
+      "enabled": true,
+      "maximumFileSize": 5242880,
+      "allowedFileExtensions": ["png", "jpg", "jpeg", "webp"],
+      "compression": "gzip",
+      "encryption": true,
+      "antivirus": true,
+      "fileSecurity": false,
+      "permissions": ["read(\"any\")"]
+    }
+  ],
+  "functions": [
+    {
+      "$id": "generate-bingo-pdf",
+      "name": "generate-bingo-pdf",
+      "runtime": "node-26",
+      "path": "functions/generate-bingo-pdf",
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "execute": [],
+      "events": [],
+      "schedule": "",
+      "timeout": 300,
+      "enabled": true,
+      "logging": true,
+      "ignore": ["node_modules", ".git"]
+    },
+    {
+      "$id": "cleanup-idempotency-sessions",
+      "name": "cleanup-idempotency-sessions",
+      "runtime": "node-26",
+      "path": "functions/cleanup-idempotency-sessions",
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "execute": [],
+      "events": [],
+      "schedule": "0 */6 * * *",
+      "timeout": 60,
+      "enabled": true,
+      "logging": true,
+      "ignore": ["node_modules", ".git"]
+    },
+    {
+      "$id": "compute-leaderboard-snapshot",
+      "name": "compute-leaderboard-snapshot",
+      "runtime": "node-26",
+      "path": "functions/compute-leaderboard-snapshot",
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "execute": [],
+      "events": ["tablesdb.itech2027-core.tables.votes.rows.*.create"],
+      "schedule": "",
+      "timeout": 60,
+      "enabled": true,
+      "logging": true,
+      "ignore": ["node_modules", ".git"]
+    },
+    {
+      "$id": "keep-warm-orchestrator",
+      "name": "keep-warm-orchestrator",
+      "runtime": "node-26",
+      "path": "functions/keep-warm-orchestrator",
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "execute": [],
+      "events": [],
+      "schedule": "*/2 * * * *",
+      "timeout": 30,
+      "enabled": true,
+      "logging": true,
+      "ignore": ["node_modules", ".git"]
+    }
+  ],
+  "sites": [
+    {
+      "$id": "itechtivity-2027-site",
+      "name": "itechtivity-2027",
+      "framework": "nextjs",
+      "installCommand": "npm install",
+      "buildCommand": "npm run build",
+      "outputDirectory": ".next",
+      "runtime": "node-26",
+      "buildSpecification": "s-4vcpu-4gb",
+      "scopes": ["tablesdb.read", "tablesdb.write", "files.read", "files.write", "functions.execute"]
+    }
+  ]
+}

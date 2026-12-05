@@ -1,8 +1,14 @@
 import { cookies } from 'next/headers';
 import crypto from 'node:crypto';
-import type { Role } from '@prisma/client';
 import { z } from 'zod';
-import prisma from '@/lib/db/prisma';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  type Role,
+  type UserRow,
+} from '@/lib/db/tablesdb';
 
 export interface SessionPayload {
   userId: string;
@@ -14,18 +20,20 @@ export interface SessionPayload {
   accountVersion: string;
 }
 
+const APPWRITE_ID_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
+
 const SessionPayloadSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.string().regex(APPWRITE_ID_REGEX),
   email: z.string().email().max(320),
   fullName: z.string().min(1).max(200),
   role: z.enum(['ADMIN', 'PRODUCTION', 'REGISTRATION', 'EXHIBITOR']),
-  boothId: z.string().uuid().nullable(),
+  boothId: z.string().regex(APPWRITE_ID_REGEX).nullable(),
   expiresAt: z.number().int().positive().finite(),
   accountVersion: z.string().datetime(),
 }).strict();
 
 const SESSION_COOKIE_NAME = 'itech2027_session';
-const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
+const SESSION_DURATION_MS = 24 * 60 * 60 * 1000;
 
 export function getSessionSecret(): string {
 
@@ -165,39 +173,37 @@ async function resolveCurrentAccount(session: SessionPayload): Promise<SessionPa
 
   // Authenticate the cookie before this account lookup; QR verification still precedes ticket database operations.
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        role: true,
-        boothId: true,
-        updatedAt: true,
-      },
+    const tablesDB = getTablesDB();
+    const user = await tablesDB.getRow<UserRow>({
+      databaseId: getCoreDatabaseId(),
+      tableId: CORE_TABLES.USERS,
+      rowId: session.userId,
     });
+
+    const resolvedBoothId = user.boothId ?? null;
 
     // Account edits revoke existing sessions, including password resets and booth reassignment.
     if (
-      !user ||
-      user.updatedAt.toISOString() !== session.accountVersion ||
+      user.$updatedAt !== session.accountVersion ||
       user.role !== session.role ||
-      user.boothId !== session.boothId
+      resolvedBoothId !== session.boothId
     ) {
       return null;
     }
 
     return {
-      userId: user.id,
+      userId: user.$id,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
-      boothId: user.boothId,
+      boothId: resolvedBoothId,
       expiresAt: session.expiresAt,
       accountVersion: session.accountVersion,
     };
-  } catch {
-    console.error('Session account verification unavailable.');
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      console.error('Session account verification unavailable.');
+    }
     return null;
   }
 }

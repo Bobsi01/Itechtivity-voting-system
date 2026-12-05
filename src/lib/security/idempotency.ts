@@ -1,6 +1,17 @@
 import { createHash } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  isNotFoundError,
+  isTransactionConflictError,
+  isUniqueViolationError,
+  type IdempotencyLogRow,
+  type TablesDbTransactionContext,
+} from '@/lib/db/tablesdb';
+
+const IDEMPOTENCY_KEY_REGEX = /^[a-zA-Z0-9:._-]{8,128}$/;
 
 const CachedEnvelopeSchema = z.object({
   version: z.literal(1),
@@ -16,41 +27,170 @@ export class IdempotencyConflictError extends Error {
   }
 }
 
+export function validateIdempotencyKey(rawKey: string | null | undefined): string | null {
+
+  if (!rawKey) {
+    return null;
+  }
+
+  const trimmed = rawKey.trim();
+  if (!IDEMPOTENCY_KEY_REGEX.test(trimmed)) {
+    return null;
+  }
+
+  return trimmed;
+}
+
+export function buildScopedIdempotencyKey(scopePrefix: string, rawKey: string): string {
+
+  return `${scopePrefix}:${rawKey}`;
+}
+
+/**
+ * Derives a deterministic 36-character lowercase hex row ID from the scoped key,
+ * satisfying Appwrite's rowId format and length constraints.
+ */
+export function deriveIdempotencyRowId(scopedKey: string): string {
+
+  return createHash('sha256').update(scopedKey).digest('hex').slice(0, 36);
+}
+
 export function fingerprintRequest(payload: object): string {
 
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
+
+export const computeRequestFingerprint = fingerprintRequest;
 
 export function encodeIdempotencyResponse(requestFingerprint: string, body: object): string {
 
   return JSON.stringify({ version: 1, requestFingerprint, body });
 }
 
-export async function lockAndReadIdempotency<T>(
-  tx: Prisma.TransactionClient,
-  key: string,
+function parseCachedReceipt<T>(
+  row: IdempotencyLogRow,
   requestFingerprint: string,
   responseSchema: z.ZodType<T>
-): Promise<{ body: T; status: number } | null> {
-
-  // Transaction-level locks survive pooler connection reuse and serialize even disjoint payloads.
-  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-  const existing = await tx.idempotencyLog.findUnique({ where: { idempotencyKey: key } });
-  if (!existing) return null;
+): { body: T; status: number } {
 
   let stored: unknown;
   try {
-    stored = JSON.parse(existing.responseBody);
+    stored = JSON.parse(row.responseBody);
   } catch {
     throw new IdempotencyConflictError();
   }
 
   const envelope = CachedEnvelopeSchema.safeParse(stored);
-  // Legacy records cannot prove which request produced their receipt.
   if (!envelope.success || envelope.data.requestFingerprint !== requestFingerprint) {
     throw new IdempotencyConflictError();
   }
+
   const response = responseSchema.safeParse(envelope.data.body);
-  if (!response.success) throw new IdempotencyConflictError();
-  return { body: response.data, status: existing.responseStatus };
+  if (!response.success) {
+    throw new IdempotencyConflictError();
+  }
+
+  return { body: response.data, status: row.responseStatus };
+}
+
+/**
+ * Looks up an existing idempotency receipt by deterministic row ID before or inside a transaction.
+ * Returns null if no receipt exists yet, or throws IdempotencyConflictError on fingerprint mismatch.
+ */
+export async function readIdempotencyReceipt<T>(
+  scopedKey: string,
+  requestFingerprint: string,
+  responseSchema: z.ZodType<T>,
+  transactionId?: string
+): Promise<{ body: T; status: number } | null> {
+
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const rowId = deriveIdempotencyRowId(scopedKey);
+
+  try {
+    const existing = await tablesDB.getRow<IdempotencyLogRow>({
+      databaseId,
+      tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+      rowId,
+      ...(transactionId ? { transactionId } : {}),
+    });
+
+    return parseCachedReceipt(existing, requestFingerprint, responseSchema);
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Stages an idempotency receipt row inside an active TablesDB OCC transaction.
+ */
+export async function stageIdempotencyReceipt(
+  tx: TablesDbTransactionContext,
+  params: {
+    scopedKey: string;
+    requestFingerprint: string;
+    responseStatus: number;
+    body: object;
+  }
+): Promise<IdempotencyLogRow> {
+
+  const rowId = deriveIdempotencyRowId(params.scopedKey);
+
+  return tx.tablesDB.createRow<IdempotencyLogRow>({
+    databaseId: tx.databaseId,
+    tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+    rowId,
+    data: {
+      idempotencyKey: params.scopedKey,
+      responseStatus: params.responseStatus,
+      responseBody: encodeIdempotencyResponse(params.requestFingerprint, params.body),
+    },
+    transactionId: tx.transactionId,
+  });
+}
+
+function delay(ms: number): Promise<void> {
+
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Performs bounded retry-read conflict recovery after a 409 unique/transaction conflict
+ * on idempotency_logs, returning the winning receipt if the request fingerprint matches.
+ */
+export async function resolveIdempotencyConflict<T>(
+  scopedKey: string,
+  requestFingerprint: string,
+  responseSchema: z.ZodType<T>,
+  maxAttempts: number = 4
+): Promise<{ body: T; status: number } | null> {
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const receipt = await readIdempotencyReceipt(
+      scopedKey,
+      requestFingerprint,
+      responseSchema
+    );
+
+    if (receipt) {
+      return receipt;
+    }
+
+    if (attempt < maxAttempts - 1) {
+      await delay(30 * (attempt + 1));
+    }
+  }
+
+  return null;
+}
+
+export function isIdempotencyDuplicateCommitError(error: unknown): boolean {
+
+  return isUniqueViolationError(error) || isTransactionConflictError(error);
 }

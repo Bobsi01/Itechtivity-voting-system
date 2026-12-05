@@ -1,4 +1,10 @@
-import prisma from '@/lib/db/prisma';
+import { ID } from 'node-appwrite';
+import {
+  CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
+  type AuditLogRow,
+} from '@/lib/db/tablesdb';
 import { broadcastAuditEvent } from '@/lib/appwrite/server';
 
 export interface AuditLogParams {
@@ -11,32 +17,52 @@ export interface AuditLogParams {
   summary?: string | null;
   details?: Record<string, unknown> | string | null;
   ipAddress?: string | null;
+  transactionId?: string | null;
 }
 
 /**
- * Records an immutable administrative audit log entry in PostgreSQL.
- * Structured to fail safely without disrupting user requests if logging fails.
+ * Records an immutable administrative audit log entry in Appwrite TablesDB.
+ * When transactionId is omitted, fails safely without disrupting user requests;
+ * when transactionId is supplied, stages inside the OCC transaction.
  */
 export async function recordAuditLog(params: AuditLogParams): Promise<void> {
 
-  try {
-    const serializedDetails =
-      params.details && typeof params.details === 'object'
-        ? JSON.stringify(params.details)
-        : params.details || null;
+  const serializedDetails =
+    params.details && typeof params.details === 'object'
+      ? JSON.stringify(params.details)
+      : params.details || null;
 
-    await prisma.auditLog.create({
-      data: {
-        userId: params.userId || null,
-        actorName: params.actorName || null,
-        actorEmail: params.actorEmail || null,
-        actorRole: params.actorRole || null,
-        action: params.action,
-        resource: params.resource,
-        summary: params.summary || null,
-        details: serializedDetails,
-        ipAddress: params.ipAddress || null,
-      },
+  const tablesDB = getTablesDB();
+  const databaseId = getCoreDatabaseId();
+  const rowData = {
+    userId: params.userId || null,
+    actorName: params.actorName || null,
+    actorEmail: params.actorEmail || null,
+    actorRole: params.actorRole || null,
+    action: params.action,
+    resource: params.resource,
+    summary: params.summary || null,
+    details: serializedDetails,
+    ipAddress: params.ipAddress || null,
+  };
+
+  if (params.transactionId) {
+    await tablesDB.createRow<AuditLogRow>({
+      databaseId,
+      tableId: CORE_TABLES.AUDIT_LOGS,
+      rowId: ID.unique(),
+      data: rowData,
+      transactionId: params.transactionId,
+    });
+    return;
+  }
+
+  try {
+    await tablesDB.createRow<AuditLogRow>({
+      databaseId,
+      tableId: CORE_TABLES.AUDIT_LOGS,
+      rowId: ID.unique(),
+      data: rowData,
     });
 
     // Broadcast sanitized audit event signal without PII to synchronize administrative dashboards
@@ -99,7 +125,7 @@ export function createHumanReadableSummary(
       const serialInfo = data.serials && data.serials.length > 0
         ? ` with card serials ${data.serials.join(', ')}`
         : '';
-      const payInfo = data.paymentMethod ? ` via ${data.paymentMethod} (₱${data.amount || 0})` : '';
+      const payInfo = data.paymentMethod ? ` via ${data.paymentMethod} (PHP ${data.amount || 0})` : '';
 
       return `${actor} registered and activated ${data.cardCount || 1} Bingo Card(s)${serialInfo} for ${data.buyerName || 'Attendee'}${progSec}${idInfo}${payInfo}.`;
     }
