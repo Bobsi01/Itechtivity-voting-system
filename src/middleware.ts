@@ -89,6 +89,7 @@ export async function middleware(request: NextRequest) {
       '/api/auth/me',
       '/api/auth/presets',
       '/api/cards/validate',
+      '/api/health/warm',
     ];
 
     if (publicApiRoutes.some((route) => pathname.startsWith(route))) {
