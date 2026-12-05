@@ -11,7 +11,7 @@ export const VoteBroadcastSchema = z.object({
   awardTitle: z.string().min(2).max(100),
   slotNumber: z.number().int().min(1).max(6),
   totalVotesForAward: z.number().int().nonnegative(),
-  timestamp: z.string().datetime(),
+  timestamp: z.string().datetime({ offset: true }),
 }).strict();
 
 export type VoteBroadcastPayload = z.infer<typeof VoteBroadcastSchema>;
@@ -29,7 +29,7 @@ export const BatchBroadcastSchema = z.object({
   totalCards: z.number().int().positive(),
   totalSheets: z.number().int().positive(),
   fileSize: z.number().int().nonnegative().optional(),
-  updatedAt: z.string().datetime(),
+  updatedAt: z.string().datetime({ offset: true }),
 }).strict();
 
 export type BatchBroadcastPayload = z.infer<typeof BatchBroadcastSchema>;
@@ -42,7 +42,7 @@ export const RegistrationBroadcastSchema = z.object({
   eventType: z.literal('REGISTRATION_EVENT'),
   transactionId: z.string().uuid(),
   quantity: z.number().int().positive(),
-  timestamp: z.string().datetime(),
+  timestamp: z.string().datetime({ offset: true }),
   processedByRole: z.enum(['REGISTRATION', 'ADMIN']),
 }).strict();
 
@@ -57,7 +57,7 @@ export const CardBatchActivatedBroadcastSchema = z.object({
   batchId: z.string().optional(),
   mode: z.enum(['BY_BATCH', 'BY_RANGE', 'BY_SERIALS']),
   activatedCount: z.number().int().positive(),
-  timestamp: z.string().datetime(),
+  timestamp: z.string().datetime({ offset: true }),
 }).strict();
 
 export type CardBatchActivatedBroadcastPayload = z.infer<typeof CardBatchActivatedBroadcastSchema>;
@@ -71,7 +71,7 @@ export const SystemConfigBroadcastSchema = z.object({
   isVotingOpen: z.boolean(),
   isAwardsLocked: z.boolean(),
   isRegistrationOpen: z.boolean().default(true),
-  timestamp: z.string().datetime(),
+  timestamp: z.string().datetime({ offset: true }),
 }).strict();
 
 export type SystemConfigBroadcastPayload = z.input<typeof SystemConfigBroadcastSchema>;
@@ -84,7 +84,7 @@ export const AuditBroadcastSchema = z.object({
   eventType: z.literal('AUDIT_EVENT'),
   action: z.string().min(2).max(64),
   resource: z.string().min(2).max(64),
-  timestamp: z.string().datetime(),
+  timestamp: z.string().datetime({ offset: true }),
 }).strict();
 
 export type AuditBroadcastPayload = z.infer<typeof AuditBroadcastSchema>;

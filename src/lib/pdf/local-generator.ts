@@ -175,7 +175,13 @@ export async function generateCardBatch(
     }
 
     // Upload generated PDF to Appwrite Cloud Storage (bingo-cards-pdf bucket)
-    const appwriteFileId = await uploadBatchPdfToAppwrite(buffer, fileName);
+    let appwriteFileId: string | null = null;
+    try {
+      appwriteFileId = await uploadBatchPdfToAppwrite(buffer, fileName);
+    } catch (uploadError) {
+      const message = uploadError instanceof Error ? uploadError.message : 'Unknown storage upload error.';
+      throw new Error(`PDF_STORAGE_FAILED: ${message}`);
+    }
     if (!appwriteFileId && process.env.NODE_ENV !== 'development') {
       throw new Error('PDF_STORAGE_FAILED: Durable PDF upload did not complete.');
     }

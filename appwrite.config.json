@@ -161,6 +161,21 @@
       ]
     },
     {
+      "$id": "card_activations",
+      "databaseId": "itech2027-core",
+      "name": "Card Activations",
+      "enabled": true,
+      "rowSecurity": false,
+      "permissions": [],
+      "columns": [
+        { "key": "bingoCardId", "type": "string", "size": 64, "required": true, "array": false },
+        { "key": "transactionId", "type": "string", "size": 64, "required": true, "array": false }
+      ],
+      "indexes": [
+        { "key": "idx_card_activations_tx_id", "type": "key", "columns": ["transactionId"], "orders": ["ASC"] }
+      ]
+    },
+    {
       "$id": "ticket_stubs",
       "databaseId": "itech2027-core",
       "name": "Ticket Stubs",

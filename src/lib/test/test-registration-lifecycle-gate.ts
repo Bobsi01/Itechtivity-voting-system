@@ -20,6 +20,7 @@ import {
   type VoteRow,
   getCoreDatabaseId,
   getTablesDB,
+  isNotFoundError,
   listAllRows,
 } from '@/lib/db/tablesdb';
 import { signSession } from '@/lib/auth/session';
@@ -184,8 +185,6 @@ async function runRegistrationLifecycleGateVerification(): Promise<void> {
   const initialConfig = configList.rows[0] || null;
   assert(initialConfig, 'Prerequisite failed: EventConfig record must exist in TablesDB');
   const initialRegistrationOpen = initialConfig.isRegistrationOpen;
-  const testStartTime = new Date();
-  const testStartIso = testStartTime.toISOString();
 
   // Guarantee baseline starts with isRegistrationOpen: true so Vector 1 is a genuine state transition
   if (!initialConfig.isRegistrationOpen) {
@@ -218,6 +217,9 @@ async function runRegistrationLifecycleGateVerification(): Promise<void> {
       status: BatchStatus.COMPLETED,
     },
   });
+
+  // Use Appwrite server clock from testBatch.$createdAt to avoid local-clock skew on $createdAt queries
+  const testStartIso = testBatch.$createdAt;
 
   const card1 = await tablesDB.createRow({
     databaseId,
@@ -644,6 +646,20 @@ async function runRegistrationLifecycleGateVerification(): Promise<void> {
         tableId: CORE_TABLES.TICKET_STUBS,
         queries: [Query.equal('$id', testStubIds)],
       });
+    }
+
+    for (const cardId of testCardIds) {
+      try {
+        await tablesDB.deleteRow({
+          databaseId,
+          tableId: CORE_TABLES.CARD_ACTIVATIONS,
+          rowId: cardId,
+        });
+      } catch (error) {
+        if (!isNotFoundError(error)) {
+          throw error;
+        }
+      }
     }
 
     await tablesDB.deleteRows({

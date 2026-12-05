@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   AppwriteException,
   Client,
@@ -22,6 +23,7 @@ export const CORE_TABLES = {
   USERS: 'users',
   REGISTRATION_TRANSACTIONS: 'registration_transactions',
   BINGO_CARDS: 'bingo_cards',
+  CARD_ACTIVATIONS: 'card_activations',
   TICKET_STUBS: 'ticket_stubs',
   VOTES: 'votes',
   IDEMPOTENCY_LOGS: 'idempotency_logs',
@@ -150,6 +152,11 @@ export interface BingoCardRow extends Models.Row {
   activatedAt: string | null;
 }
 
+export interface CardActivationRow extends Models.Row {
+  bingoCardId: string;
+  transactionId: string;
+}
+
 export interface TicketStubRow extends Models.Row {
   bingoCardId: string;
   cardSerial: string | null;
@@ -254,6 +261,15 @@ export function getTablesDB(): TablesDB {
 export function getCoreDatabaseId(): string {
 
   return process.env.APPWRITE_CORE_DATABASE_ID || CORE_DATABASE_ID;
+}
+
+/**
+ * Derives a deterministic 36-character lowercase hex row ID for booth_award_tallies,
+ * satisfying Appwrite's 36-character UID limit.
+ */
+export function deriveTallyRowId(boothId: string, awardId: string): string {
+
+  return createHash('sha256').update(`${boothId}:${awardId}`).digest('hex').slice(0, 36);
 }
 
 export function isTransactionConflictError(error: unknown): boolean {

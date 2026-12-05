@@ -55,24 +55,22 @@ async function main() {
   Object.assign(process.env, { NODE_ENV: 'production' });
   const originalBucketId = process.env.APPWRITE_STORAGE_BUCKET_ID;
   process.env.APPWRITE_STORAGE_BUCKET_ID = 'invalid-bucket-id-for-qa';
-  const latestList = await tablesDB.listRows<PdfBatchRow>({
-    databaseId,
-    tableId: CORE_TABLES.PDF_BATCHES,
-    queries: [Query.orderDesc('batchNumber'), Query.limit(1)],
-  });
-  const latest = latestList.rows[0];
-  await assert.rejects(generateCardBatch({ totalCards: 4 }), /PDF_STORAGE_FAILED/);
-  if (originalBucketId !== undefined) {
-    process.env.APPWRITE_STORAGE_BUCKET_ID = originalBucketId;
-  } else {
-    delete process.env.APPWRITE_STORAGE_BUCKET_ID;
+  try {
+    await assert.rejects(generateCardBatch({ totalCards: 4 }), /PDF_STORAGE_FAILED/);
+  } finally {
+    if (originalBucketId !== undefined) {
+      process.env.APPWRITE_STORAGE_BUCKET_ID = originalBucketId;
+    } else {
+      delete process.env.APPWRITE_STORAGE_BUCKET_ID;
+    }
   }
   const failedList = await tablesDB.listRows<PdfBatchRow>({
     databaseId,
     tableId: CORE_TABLES.PDF_BATCHES,
-    queries: [Query.greaterThan('batchNumber', latest.batchNumber), Query.limit(1)],
+    queries: [Query.equal('status', 'FAILED'), Query.orderDesc('$createdAt'), Query.limit(1)],
   });
   const failed = failedList.rows[0];
+  assert(failed, 'Expected a FAILED pdf_batches row after storage failure');
   const failedCards = await tablesDB.listRows({
     databaseId,
     tableId: CORE_TABLES.BINGO_CARDS,

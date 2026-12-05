@@ -14,6 +14,7 @@ import {
 } from '@/lib/security/idempotency';
 import {
   CORE_TABLES,
+  deriveTallyRowId,
   getCoreDatabaseId,
   getTablesDB,
   isNotFoundError,
@@ -63,6 +64,11 @@ type VoteTransactionOutcome =
       awardTitle: string;
       slotNumber: number;
       totalVotesForAward: number;
+    }
+  | {
+      kind: 'replay';
+      body: VoteResponsePayload;
+      httpCode: number;
     }
   | {
       kind: 'error';
@@ -235,6 +241,18 @@ export async function POST(request: Request) {
       }
 
       if (stub.status === StubStatus.REDEEMED) {
+        const replayReceipt = await readIdempotencyReceipt(
+          scopedIdempotencyKey,
+          requestFingerprint,
+          VoteResponseSchema
+        );
+        if (replayReceipt) {
+          return {
+            kind: 'replay',
+            body: replayReceipt.body,
+            httpCode: replayReceipt.status || 200,
+          };
+        }
         return { kind: 'error', errorStatus: 'TICKET_ALREADY_REDEEMED', httpCode: 409 };
       }
 
@@ -321,7 +339,7 @@ export async function POST(request: Request) {
         return { kind: 'error', errorStatus: 'AWARD_SLOT_NOT_CONFIGURED', httpCode: 400 };
       }
 
-      const tallyRowId = `${boothId}_${award.$id}`;
+      const tallyRowId = deriveTallyRowId(boothId, award.$id);
       let totalVotesForAward = 1;
       let tallyExists = false;
 
@@ -448,6 +466,10 @@ export async function POST(request: Request) {
         totalVotesForAward,
       };
     });
+
+    if (transactionResult.kind === 'replay') {
+      return NextResponse.json(transactionResult.body, { status: transactionResult.httpCode });
+    }
 
     if (transactionResult.kind === 'error') {
       const errorPayload: { success: false; error: string; message?: string } = {

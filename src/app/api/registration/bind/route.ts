@@ -19,10 +19,13 @@ import {
   getCoreDatabaseId,
   getTablesDB,
   isNotFoundError,
+  isTransactionConflictError,
+  isUniqueViolationError,
   listAllRows,
   runTablesDbTransaction,
   StubStatus,
   type BingoCardRow,
+  type CardActivationRow,
   type DemographicStatRow,
   type EventConfigRow,
   type RegistrationTransactionRow,
@@ -45,6 +48,7 @@ type RegistrationResponsePayload = z.infer<typeof RegistrationResponseSchema>;
 
 type RegistrationTxOutcome =
   | { kind: 'closed' }
+  | { kind: 'replay'; payload: RegistrationResponsePayload; status: number }
   | { kind: 'success'; payload: RegistrationResponsePayload };
 
 function chunkArray<T>(items: T[], chunkSize: number): T[][] {
@@ -211,6 +215,18 @@ export async function POST(request: Request) {
 
       const alreadyActive = existingCards.filter((card) => card.status !== CardStatus.GENERATED);
       if (alreadyActive.length > 0) {
+        const replayReceipt = await readIdempotencyReceipt(
+          scopedIdempotencyKey,
+          requestFingerprint,
+          RegistrationResponseSchema
+        );
+        if (replayReceipt) {
+          return {
+            kind: 'replay',
+            payload: replayReceipt.body,
+            status: replayReceipt.status || 200,
+          };
+        }
         throw new Error(
           `ALREADY_ACTIVE: Cards already bound: ${alreadyActive.map((card) => card.cardSerial).join(', ')}`
         );
@@ -256,7 +272,20 @@ export async function POST(request: Request) {
         transactionId: tx.transactionId,
       });
 
-      // 3. Atomically transition cards and stubs to ACTIVATED
+      // 3. Stage atomic single-bind lock rows ($id = card.$id) and transition cards/stubs to ACTIVATED
+      for (const cardChunk of chunkArray(existingCards, 100)) {
+        await tx.tablesDB.createRows<CardActivationRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.CARD_ACTIVATIONS,
+          rows: cardChunk.map((card) => ({
+            $id: card.$id,
+            bingoCardId: card.$id,
+            transactionId,
+          })),
+          transactionId: tx.transactionId,
+        });
+      }
+
       for (const cardIdChunk of cardIdChunks) {
         await tx.tablesDB.updateRows<BingoCardRow>({
           databaseId: tx.databaseId,
@@ -387,6 +416,9 @@ export async function POST(request: Request) {
     if (result.kind === 'closed') {
       return NextResponse.json({ success: false, error: 'REGISTRATION_CLOSED' }, { status: 403 });
     }
+    if (result.kind === 'replay') {
+      return NextResponse.json(result.payload, { status: result.status });
+    }
 
     const responsePayload = result.payload;
 
@@ -430,6 +462,16 @@ export async function POST(request: Request) {
         }
         throw conflictError;
       }
+    }
+
+    if (isUniqueViolationError(error) || isTransactionConflictError(error)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'CONCURRENCY_CONFLICT: One or more cards were already bound by a concurrent request.',
+        },
+        { status: 400 }
+      );
     }
 
     const rawMessage = error instanceof Error ? error.message : '';

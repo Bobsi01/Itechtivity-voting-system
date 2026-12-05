@@ -18,6 +18,7 @@ import {
   type UserRow,
   getCoreDatabaseId,
   getTablesDB,
+  isNotFoundError,
   listAllRows,
 } from '@/lib/db/tablesdb';
 import { signSession, getSessionSecret } from '@/lib/auth/session';
@@ -1232,8 +1233,8 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
 
     const burstResults: { index: number; status: number; retryAfter?: string | null }[] = [];
 
-    // Send 35 rapid requests in sequence from clerk 1 with 40ms pacing for PgBouncer pooler stability
-    for (let i = 0; i < 35; i++) {
+    // Send 35 requests in concurrent batches so all 35 execute well within the 60s sliding window
+    const sendBurstRequest = async (i: number) => {
       const req = new Request('http://localhost/api/registration/bind', {
         method: 'POST',
         headers: {
@@ -1251,15 +1252,20 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
         return await postRegistrationBind(req);
       });
 
-      burstResults.push({
+      return {
         index: i,
         status: res.status,
         retryAfter: res.headers.get('Retry-After'),
-      });
+      };
+    };
 
-      if (i < 34) {
-        await new Promise((resolve) => setTimeout(resolve, 40));
-      }
+    for (let start = 0; start < 35; start += 10) {
+      const batchIndices = Array.from(
+        { length: Math.min(10, 35 - start) },
+        (_, offset) => start + offset
+      );
+      const batchResults = await Promise.all(batchIndices.map((idx) => sendBurstRequest(idx)));
+      burstResults.push(...batchResults);
     }
 
     const successfulBurstCount = burstResults.filter((r) => r.status === 200).length;
@@ -1331,24 +1337,42 @@ async function runAdversarialPosConcurrencySuite(): Promise<void> {
       );
       const stubIds = stubs.map((s) => s.$id);
 
-      if (stubIds.length > 0) {
+      for (let i = 0; i < stubIds.length; i += 100) {
+        const stubChunk = stubIds.slice(i, i + 100);
         await tablesDB.deleteRows({
           databaseId,
           tableId: CORE_TABLES.VOTES,
-          queries: [Query.equal('ticketStubId', stubIds)],
+          queries: [Query.equal('ticketStubId', stubChunk)],
         });
         await tablesDB.deleteRows({
           databaseId,
           tableId: CORE_TABLES.TICKET_STUBS,
-          queries: [Query.equal('$id', stubIds)],
+          queries: [Query.equal('$id', stubChunk)],
         });
       }
 
-      await tablesDB.deleteRows({
-        databaseId,
-        tableId: CORE_TABLES.BINGO_CARDS,
-        queries: [Query.equal('$id', allCreatedCardIds)],
-      });
+      for (const cardId of allCreatedCardIds) {
+        try {
+          await tablesDB.deleteRow({
+            databaseId,
+            tableId: CORE_TABLES.CARD_ACTIVATIONS,
+            rowId: cardId,
+          });
+        } catch (error) {
+          if (!isNotFoundError(error)) {
+            throw error;
+          }
+        }
+      }
+
+      for (let i = 0; i < allCreatedCardIds.length; i += 100) {
+        const cardChunk = allCreatedCardIds.slice(i, i + 100);
+        await tablesDB.deleteRows({
+          databaseId,
+          tableId: CORE_TABLES.BINGO_CARDS,
+          queries: [Query.equal('$id', cardChunk)],
+        });
+      }
     }
 
     // Teardown transactions
