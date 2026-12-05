@@ -69,10 +69,10 @@ export async function POST(request: Request) {
     let logoUrl: string | null = null;
     let fileId: string | null = null;
 
-    // Primary: Appwrite Cloud Storage (booth-logos bucket)
+    // Primary: Appwrite Cloud Storage (booth-logos bucket), WebP preview for UI views
     const appwriteResult = await uploadBoothLogoToAppwrite(buffer, sanitizedFileName);
     if (appwriteResult) {
-      logoUrl = appwriteResult.viewUrl;
+      logoUrl = appwriteResult.previewUrl;
       fileId = appwriteResult.fileId;
     } else {
       // Local development or stateless fallback

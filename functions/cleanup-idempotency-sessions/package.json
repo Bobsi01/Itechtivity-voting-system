@@ -2,9 +2,9 @@
   "name": "cleanup-idempotency-sessions",
   "version": "1.0.0",
   "type": "module",
-  "description": "Appwrite CRON Function to prune expired idempotency log records older than 24 hours from Supabase PostgreSQL",
+  "description": "Appwrite CRON Function to prune expired idempotency_logs rows older than 24 hours from Appwrite TablesDB (itech2027-core)",
   "main": "src/main.js",
   "dependencies": {
-    "pg": "^8.23.1"
+    "node-appwrite": "^31.3.0"
   }
 }
