@@ -1,0 +1,46 @@
+name: Keep-Warm Event Orchestrator
+
+on:
+  schedule:
+    # GitHub Actions supports a minimum cron cadence of 5 minutes.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-warm-scheduler
+  cancel-in-progress: true
+
+jobs:
+  trigger-keep-warm:
+    name: Trigger keep-warm-orchestrator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: production
+    env:
+      APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+      APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+      APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+    steps:
+      - name: Execute Appwrite keep-warm-orchestrator
+        run: |
+          if [ -z "${APPWRITE_API_KEY}" ]; then
+            echo "Missing APPWRITE_API_KEY secret in production environment." >&2
+            exit 1
+          fi
+          ENDPOINT="${APPWRITE_ENDPOINT:-https://sgp.cloud.appwrite.io/v1}"
+          ENDPOINT="${ENDPOINT%/}"
+          PROJECT_ID="${APPWRITE_PROJECT_ID:-itechtivity-2027}"
+          HTTP_STATUS=$(curl -sS -o /tmp/exec_resp.json -w "%{http_code}" \
+            -X POST "${ENDPOINT}/functions/keep-warm-orchestrator/executions" \
+            -H "Content-Type: application/json" \
+            -H "X-Appwrite-Project: ${PROJECT_ID}" \
+            -H "X-Appwrite-Key: ${APPWRITE_API_KEY}" \
+            -d '{"async":false}')
+          echo "HTTP ${HTTP_STATUS}"
+          cat /tmp/exec_resp.json
+          if [ "${HTTP_STATUS}" -lt 200 ] || [ "${HTTP_STATUS}" -ge 300 ]; then
+            exit 1
+          fi

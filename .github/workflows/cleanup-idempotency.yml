@@ -1,0 +1,45 @@
+name: Cleanup Expired Idempotency Logs
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cleanup-idempotency
+  cancel-in-progress: true
+
+jobs:
+  trigger-cleanup:
+    name: Trigger cleanup-idempotency-sessions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: production
+    env:
+      APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+      APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+      APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+    steps:
+      - name: Execute Appwrite cleanup-idempotency-sessions
+        run: |
+          if [ -z "${APPWRITE_API_KEY}" ]; then
+            echo "Missing APPWRITE_API_KEY secret in production environment." >&2
+            exit 1
+          fi
+          ENDPOINT="${APPWRITE_ENDPOINT:-https://sgp.cloud.appwrite.io/v1}"
+          ENDPOINT="${ENDPOINT%/}"
+          PROJECT_ID="${APPWRITE_PROJECT_ID:-itechtivity-2027}"
+          HTTP_STATUS=$(curl -sS -o /tmp/exec_resp.json -w "%{http_code}" \
+            -X POST "${ENDPOINT}/functions/cleanup-idempotency-sessions/executions" \
+            -H "Content-Type: application/json" \
+            -H "X-Appwrite-Project: ${PROJECT_ID}" \
+            -H "X-Appwrite-Key: ${APPWRITE_API_KEY}" \
+            -d '{"async":false}')
+          echo "HTTP ${HTTP_STATUS}"
+          cat /tmp/exec_resp.json
+          if [ "${HTTP_STATUS}" -lt 200 ] || [ "${HTTP_STATUS}" -ge 300 ]; then
+            exit 1
+          fi
