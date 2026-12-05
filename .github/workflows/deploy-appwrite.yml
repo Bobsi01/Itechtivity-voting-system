@@ -1,4 +1,4 @@
-name: CI/CD Pipeline (Appwrite + Supabase)
+name: CI/CD Pipeline (Appwrite Cloud)
 
 on:
   push:
@@ -16,7 +16,6 @@ on:
 permissions:
   contents: read
 
-# PRs cancel stale runs; production pushes queue instead so a deploy is never killed mid-migration.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -30,7 +29,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
-      database: ${{ steps.diff.outputs.database }}
       functions: ${{ steps.diff.outputs.functions }}
     steps:
       - uses: actions/checkout@v6
@@ -40,7 +38,6 @@ jobs:
       - id: diff
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse HEAD~1 >/dev/null 2>&1; then
-            echo "database=true" >> "$GITHUB_OUTPUT"
             echo "functions=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -49,7 +46,6 @@ jobs:
           else
             CHANGED=$(git diff --name-only HEAD~1 HEAD)
           fi
-          echo "$CHANGED" | grep -qE '^prisma/schema\.prisma$' && echo "database=true" >> "$GITHUB_OUTPUT" || echo "database=false" >> "$GITHUB_OUTPUT"
           echo "$CHANGED" | grep -qE '^(functions/|scripts/deploy-appwrite-functions\.mjs$)' && echo "functions=true" >> "$GITHUB_OUTPUT" || echo "functions=false" >> "$GITHUB_OUTPUT"
 
   verify:
@@ -76,45 +72,15 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      # postinstall already runs prisma generate and prepare-pdf-viewer
       - run: npm ci --no-audit --no-fund
 
       - run: ${{ matrix.command }}
 
-  database-migration:
-    name: Supabase Schema Sync
-    needs: [changes, verify]
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.ref == 'refs/heads/Production' || github.ref == 'refs/heads/production')
-      && needs.changes.outputs.database == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: production
-    env:
-      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
-      DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-
-      - run: npm ci --no-audit --no-fund
-
-      - run: npx prisma validate
-
-      # No --accept-data-loss: destructive schema changes fail the pipeline instead of dropping data.
-      - run: npx prisma db push --skip-generate
-
   deploy-functions:
     name: Deploy Appwrite Functions
-    needs: [changes, verify, database-migration]
+    needs: [changes, verify]
     if: >-
       always() && !cancelled() && needs.verify.result == 'success'
-      && needs.database-migration.result != 'failure'
       && github.event_name != 'pull_request'
       && (github.ref == 'refs/heads/Production' || github.ref == 'refs/heads/production')
       && needs.changes.outputs.functions == 'true'
@@ -125,9 +91,6 @@ jobs:
       APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
       APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
       APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
-      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
-      DATABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
-      DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
       EVENT_HMAC_SECRET: ${{ secrets.EVENT_HMAC_SECRET }}
     steps:
       - uses: actions/checkout@v6
@@ -140,10 +103,9 @@ jobs:
 
   deploy-site:
     name: Deploy Appwrite Site
-    needs: [verify, database-migration]
+    needs: [verify]
     if: >-
       always() && !cancelled() && needs.verify.result == 'success'
-      && needs.database-migration.result != 'failure'
       && github.event_name != 'pull_request'
       && (github.ref == 'refs/heads/Production' || github.ref == 'refs/heads/production')
     runs-on: ubuntu-24.04
@@ -153,8 +115,6 @@ jobs:
       APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
       APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
       APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
-      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
-      DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
       EVENT_HMAC_SECRET: ${{ secrets.EVENT_HMAC_SECRET }}
       NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET }}
       BASE_URL: ${{ vars.SITE_URL || 'https://itech2027-voting.appwrite.network' }}
@@ -163,7 +123,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # The site deploy and verification scripts use only Node built-ins, so no npm install is needed here.
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
