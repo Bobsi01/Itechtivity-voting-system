@@ -52,7 +52,12 @@ async function syncFunctionVariables(endpoint, headers, functionId, envMap) {
         const createRes = await fetch(`${endpoint}/functions/${functionId}/variables`, {
           method: 'POST',
           headers: { ...headers, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key, value }),
+          body: JSON.stringify({
+            variableId: 'unique()',
+            key,
+            value,
+            secret: key.includes('SECRET') || key.includes('API_KEY'),
+          }),
         });
         if (!createRes.ok) {
           throw new Error(`Failed to create variable ${key} for ${functionId} (HTTP ${createRes.status})`);
@@ -217,7 +222,7 @@ async function main() {
       dir: 'functions/keep-warm-orchestrator',
       entrypoint: 'src/main.js',
       commands: 'npm install',
-      schedule: '*/2 * * * *',
+      // Scheduled via .github/workflows/keep-warm-scheduler.yml (Appwrite plan disallows cron schedules)
       timeout: 30,
     },
   ];
