@@ -7,14 +7,14 @@
 
 Itechtivity 2027 is a university capstone voting application for up to six awards, using physical Bingo Cards with detachable QR stubs. Preserve its security, concurrency, and mobile usability requirements.
 
-Stack: Next.js App Router with TypeScript, Supabase PostgreSQL 17 with Prisma/PgBouncer, and Appwrite Cloud for SSR hosting, Storage, Functions, and Realtime. Use [package.json](package.json) and the lockfile for current dependency versions.
+Stack: Next.js App Router with TypeScript on 100% Appwrite Cloud (Pro Tier): Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`), Appwrite TablesDB (`itech2027-core` for core persistence and `itech2027-db` for sanitized Realtime/cache), Storage (`bingo-cards-pdf`, `booth-logos`), Functions (`generate-bingo-pdf`, `compute-leaderboard-snapshot`, `cleanup-idempotency-sessions`, `keep-warm-orchestrator`), and Realtime WebSockets. Use [package.json](package.json) and the lockfile for current dependency versions.
 
 ## Required instructions
 
 Before working, explicitly read all five rule files below. Links do not automatically load their contents. These rules apply throughout the task; skills and examples supplement them and must not override them.
 
 - [Security](.agents/rules/security.md): HMAC verification, atomic redemption, idempotency, RBAC, validation, sessions, headers, secrets, and approval boundaries.
-- [Architecture](.agents/rules/architecture.md): App Router boundaries, Appwrite/Supabase infrastructure, streaming, and persistence.
+- [Architecture](.agents/rules/architecture.md): App Router boundaries, Pure Appwrite Cloud Pro infrastructure (Sites SSR, TablesDB, Storage, Functions, Realtime), streaming, and persistence.
 - [UI and UX](.agents/rules/ui-ux.md): Mobile-first layouts, accessibility, scanner feedback, and styling restrictions.
 - [Code quality](.agents/rules/code-quality.md): Naming, spacing, comments, and student-friendly readability.
 - [Code craftsmanship](.agents/rules/code-craftsmanship.md): Strict typing, concrete implementations, and explicit error handling.
@@ -42,7 +42,7 @@ Read the relevant runbook before its task. Rules define requirements; runbooks p
 - For handheld layouts and scanner ergonomics, read [mobile-web-ui](.agents/skills/mobile-web-ui/SKILL.md).
 - For routes, components, actions, and handlers, read [nextjs-app-router](.agents/skills/nextjs-app-router/SKILL.md).
 - For QR signatures, redemption, and retries, read [qr-crypto-idempotency](.agents/skills/qr-crypto-idempotency/SKILL.md).
-- For Appwrite Storage and Realtime, read [appwrite-cloud](.agents/skills/appwrite-cloud/SKILL.md).
+- For Appwrite TablesDB, Storage, Functions, and Realtime, read [appwrite-cloud](.agents/skills/appwrite-cloud/SKILL.md).
 - For ticket PDF generation, read [streaming-pdf-ticket](.agents/skills/streaming-pdf-ticket/SKILL.md).
 - For release versioning and attribution, read [versioning](.agents/skills/versioning/SKILL.md).
 

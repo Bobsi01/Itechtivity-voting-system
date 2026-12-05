@@ -17,7 +17,7 @@ description: >-
 ## 1. Component Boundary Hierarchy
 1. **Server Components by Default:** Fetch initial data or verify user sessions directly on the server (`src/app/exhibitor/page.tsx`, `src/app/admin/page.tsx`, `src/app/production/page.tsx`, `src/app/registration/page.tsx`).
 2. **Push `'use client'` to Leaf/Workspace Components:** Only mark components requiring browser state or hardware APIs as `'use client'` (`src/components/exhibitor/mobile-scanner.tsx`, `src/components/ui/qr-scanner.tsx`, `src/components/notifications/version-update-modal.tsx`).
-3. **Never Pass Server-Only Secrets Across Boundaries:** Never serialize Prisma `User.passwordHash`, `TicketStub.signatureHash`, or environment secrets to Client Components. Return explicit DTOs.
+3. **Never Pass Server-Only Secrets Across Boundaries:** Never serialize TablesDB `users.passwordHash`, `ticket_stubs.signatureHash`, or environment secrets to Client Components. Return explicit DTOs.
 
 ## 2. Async Request APIs (`params` & `searchParams`)
 
@@ -60,11 +60,11 @@ export async function GET(request: Request, context: RouteContext) {
 * **Edge Perimeter (`src/middleware.ts`):** Verifies the `itech2027_session` cookie HMAC-SHA256 signature via Web Crypto (`crypto.subtle`) and enforces coarse route-role boundaries across `/admin`, `/production`, `/registration`, `/exhibitor`, `/presentation`, and `/api/*`.
 * **Handler / Page Verification (`src/lib/auth/session.ts`):**
   - `getVerifiedSessionClaims()`: Fast in-memory HMAC and expiration check on the session cookie before running pre-DB QR verification.
-  - `getCurrentUser()`: Re-validates `accountVersion`, `role`, and `boothId` against PostgreSQL (`prisma.user.findUnique`) so password resets or booth reassignments revoke stale sessions immediately.
+  - `getCurrentUser()`: Re-validates `accountVersion`, `role`, and `boothId` against Appwrite TablesDB (`itech2027-core` / `users` table via `src/lib/db/tablesdb.ts`) so password resets or booth reassignments revoke stale sessions immediately.
 
 ## 4. Route Organization (`src/app/`)
 
-Production uses flat role-based routes (no `(auth)` or `(dashboard)` route groups) and REST-style Route Handlers (mutations do not use `'use server'` Server Actions):
+Production deploys onto Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`, `buildSpecification: 's-4vcpu-4gb'`, ephemeral `scopes`) using flat role-based routes (no `(auth)` or `(dashboard)` route groups) and REST-style Route Handlers (mutations do not use `'use server'` Server Actions):
 
 ```text
 src/app/
@@ -83,6 +83,9 @@ src/app/
     ├── booths/
     ├── cards/
     ├── exhibitor/
+    ├── health/
+    │   └── warm/
+    │       └── route.ts
     ├── history/
     ├── production/
     ├── programs/
@@ -90,6 +93,8 @@ src/app/
     └── vote/
         └── route.ts
 ```
+
+Note: `GET /api/health/warm` (Phase 6 Keep-Warm Orchestrator) must authenticate requests with a timing-safe `X-Keep-Warm-Secret` header check against `KEEP_WARM_SECRET`.
 
 ## 5. Authenticated, Bounded Route Handler Pattern (`src/app/api/vote/route.ts`)
 
@@ -150,13 +155,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'FORBIDDEN_BOOTH_MISMATCH' }, { status: 403 });
     }
 
-    // 4. Verify QR HMAC signature in memory before touching PostgreSQL
+    // 4. Verify QR HMAC signature in memory before touching Appwrite TablesDB
     const cryptoCheck = verifyStubPayload(qrPayload.trim(), getVerifiedHmacSecret());
     if (!cryptoCheck.isValid || !cryptoCheck.data) {
       return NextResponse.json({ success: false, error: 'TAMPERED_OR_INVALID_QR_CODE' }, { status: 400 });
     }
 
-    // 5. Revalidate live account status and execute atomic transaction
+    // 5. Revalidate live account status and execute atomic TablesDB OCC transaction
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });

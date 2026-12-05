@@ -4,266 +4,223 @@
 
 ## 1. Architecture Overview
 
-The system is architected as a **unified full-stack Web Application** built with **Next.js 15 (App Router)** and **TypeScript**, backed by **Supabase PostgreSQL 17** via **Prisma ORM**, and deployed onto **Appwrite Cloud** (Sites / SSR Hosting & Functions). Purely Appwrite + Supabase infrastructure.
+The system is architected as a **unified full-stack Web Application** built with **Next.js 16 (App Router)** and **TypeScript**, deployed on **100% Appwrite Cloud (Pro Tier)**: Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`, `buildSpecification: 's-4vcpu-4gb'`, ephemeral `scopes`), **Appwrite TablesDB** (`node-appwrite@31.3.0` / `appwrite@29.3.1`), **Appwrite Cloud Storage**, **Appwrite Cloud Functions**, and **Appwrite Realtime WebSockets** (`Channel.tablesdb(...)`).
 
 ```
 +-----------------------------------------------------------------------------------+
 |                                  CLIENT LAYER                                     |
 |  Mobile Safari / Android Chrome (PWA-Ready)  |  Desktop Admin / Registration UI   |
-|  - html5-qrcode (Camera stream)              |  - shadcn/ui + Radix UI + Recharts |
-|  - Appwrite Client SDK (WebSocket Live Feed) |  - Instant audio & haptic feedback |
+|  - html5-qrcode / jsQR (Camera stream)       |  - Tailwind CSS + Lucide + Sonner  |
+|  - Appwrite Client SDK (Channel.tablesdb)    |  - Instant audio & haptic feedback |
 +-----------------------------------------------------------------------------------+
-                                    │                ▲ WebSockets
-                        HTTPS / API │                │ (Appwrite Realtime)
-                                    ▼                │
+                                    |                ^ WebSockets
+                        HTTPS / API |                | (Appwrite Realtime)
+                                    v                |
 +----------------------------------------------------+------------------------------+
-|             APPLICATION & HOSTING LAYER (APPWRITE CLOUD SITES & SSR)              |
-|  Next.js 15 App Router (Node.js 20+ Runtime, SSR on Appwrite Cloud Sites)         |
-|  ├── Idempotency Engine (`Idempotency-Key` validation)                            |
-|  ├── Server Actions & Atomic Scan Routes (`/api/vote`)                            |
-|  ├── Crypto Engine (HMAC-SHA256 Token Signer / Verifier)                          |
-|  └── Appwrite Server SDK (`node-appwrite` event trigger)                          |
+|          APPLICATION & HOSTING LAYER (APPWRITE CLOUD SITES SSR — PRO)             |
+|  Next.js 16 App Router (`itechtivity-2027-site`, Node.js 26, ephemeral `scopes`)  |
+|  |-- Idempotency Engine (`Idempotency-Key` + `idempotency_logs` OCC receipts)     |
+|  |-- Bounded Route Handlers (`/api/vote`, `/api/registration/*`, `/api/admin/*`)  |
+|  |-- Crypto Engine (HMAC-SHA256 Token Signer / Verifier)                          |
+|  |-- Appwrite Server SDK (`node-appwrite@31.3.0`: TablesDB, Storage, Functions)   |
+|  +-- Keep-Warm Health Probe (`GET /api/health/warm`, `X-Keep-Warm-Secret`)        |
 |                                                                                   |
-|  Appwrite Serverless Functions: Background Batch PDF & Leaderboard Computation     |
-|  ├── `generate-bingo-pdf` (Vector A4 PDF ticket generator)                        |
-|  ├── `compute-leaderboard-snapshot` (Aggregated tally caching in Appwrite DB)      |
-|  └── Uploads completed print PDFs directly to Appwrite Storage                     |
+|  Appwrite Cloud Functions (Background Jobs & Event-Driven Automation)             |
+|  |-- `generate-bingo-pdf` (Vector A4 PDF ticket generator -> Storage)             |
+|  |-- `compute-leaderboard-snapshot` (on `tablesdb.itech2027-core.tables.votes.*`) |
+|  |-- `cleanup-idempotency-sessions` (Scheduled maintenance)                       |
+|  +-- `keep-warm-orchestrator` (Phase 6 Event Mode scaling & warm pings)           |
 +-----------------------------------------------------------------------------------+
-             │ Direct TLS Pool                               │ Storage & Events
-             ▼                                               ▼
+             | Server API Key (`[]` perms)                    | Storage & Realtime
+             v                                                v
 +----------------------------------------+   +--------------------------------------+
-|      DATA LAYER (SUPABASE POSTGRES)    |   |          APPWRITE CLOUD              |
-|  PostgreSQL 16 (Essential/Standard)    |   |  - Storage: `bingo-cards-pdf` bucket |
-|  - PgBouncer in Transaction Mode       |   |  - Realtime: WebSocket Live Channels |
-|  - Atomic row locks (`FOR UPDATE`)     |   |    (Live Tally for Admin & Booths)   |
-|  - `UNIQUE(ticket_stub_id)` constraint |   +--------------------------------------+
-+----------------------------------------+
+|    APPWRITE TABLESDB (CORE DATA)       |   |  APPWRITE REALTIME, CACHE & STORAGE  |
+|  Database: `itech2027-core` (15 tables)|   |  Database: `itech2027-db` (4 tables) |
+|  - 12 domain tables                    |   |  - `votes`, `pdf_batches`,           |
+|  - `booth_award_tallies`               |   |    `system_events`,                  |
+|  - `demographic_stats`                 |   |    `leaderboard_cache`               |
+|  - `sequence_counters`                 |   |  Storage Buckets:                    |
+|  - OCC interactive transactions        |   |  - `bingo-cards-pdf` (print sheets)  |
+|  - Scalar FK strings only (bulk ops)   |   |  - `booth-logos` (`getFilePreview`)  |
++----------------------------------------+   +--------------------------------------+
 ```
 
 ---
 
 ## 2. Core Runtime, Language & Framework
 
-* **Node.js (`v20.x LTS` / `v22.x LTS`):** Recommended LTS version with long-term stability and native crypto support.
-* **TypeScript (`v5.x`):** End-to-end static typing across frontend forms, backend actions, and database entities to eliminate runtime casting errors.
-* **Next.js (`v15.x` App Router):** Full-stack server-rendered framework with React Server Components (RSC), fast Server Actions for low-latency scanning, and built-in edge/node route handlers.
-* **Package Manager (`npm` / `pnpm`):** Standard dependency manager with deterministic lockfiles.
+* **Node.js (`node-26` / `>=26.0.0`):** Active runtime for Appwrite Sites SSR and local development with native `node:crypto` support.
+* **TypeScript (per [package.json](package.json)):** End-to-end static typing across frontend views, route handlers, Zod schemas, and TablesDB row models.
+* **Next.js 16 App Router (`next` in [package.json](package.json)):** Full-stack server-rendered framework with React Server Components (RSC), Edge Middleware (`src/middleware.ts`), and bounded Web `Request` Route Handlers.
+* **Package Manager (`npm`):** Deterministic dependency resolution via `package-lock.json`. Always resolve exact installed versions from [package.json](package.json) and the lockfile.
 
 ---
 
 ## 3. Frontend Layer & UI Design System
 
-* **CSS Framework (`tailwindcss ^3.4` / `^4.0`):** Utility-first styling for fast responsive development, mobile-first scanner layouts, and print stylesheet rules.
-* **Component Primitives (`@radix-ui/*` primitives):** Accessible, unstyled, composable UI primitives for modals, dropdowns, tabs, dialogs, and alert boxes.
-* **UI Design System (`shadcn/ui`):** Copy-and-paste Tailwind components that are fully customizable, lightweight, and have zero vendor lock-in.
-* **Icons (`lucide-react`):** Clean, lightweight icon suite for scanner status, navigation bars, and print indicators.
-* **Form Handling (`react-hook-form`):** High-performance, uncontrolled form management for high-speed counter data entry at Registration.
-* **Schema Validation (`zod`):** Declarative type-safe validation for buyer forms, PINs, card IDs, and API request payloads.
-* **Data Visualization (`recharts`):** Responsive SVG charts for the Admin live leaderboard, vote velocity, and buyer demographic breakdowns.
-* **Toast Notifications (`sonner`):** Highly responsive toast engine for instant visual and audio-style feedback on ticket scan success or rejection.
-* **Animation (`framer-motion`):** Smooth transition animations for booth score increments and live leaderboard ranking changes.
+* **CSS Framework (`tailwindcss` v4 + `@tailwindcss/postcss`):** Mobile-first utility styling (360px-430px unprefixed base), dynamic viewport heights (`dvh`), safe-area insets, and print styles.
+* **Icons (`lucide-react`):** Monochrome vector icons without chromatic background patches or emojis.
+* **Schema Validation (`zod`):** Declarative type-safe validation for API request payloads, headers, scanned QR strings, and Realtime event contracts.
+* **Toast Notifications (`sonner`):** Instant visual feedback on ticket scan success, duplicate rejection, or activation updates.
+* **PDF Preview (`pdfjs-dist`):** Client-side PDF sheet inspection for Production print verification.
 
 ---
 
 ## 4. Mobile QR Scanner Engine & Camera Integration
 
-* **Scanner Engine (`html5-qrcode ^2.3.8`):**
-  * Cross-platform browser camera access (iOS Safari & Android Chrome).
+* **Scanner Engine (`html5-qrcode` + `jsqr`):**
+  * Cross-platform browser camera access (iOS Safari and Android Chrome).
   * Automatic back/environment camera selection (`facingMode: "environment"`).
-  * Native torch/flashlight toggle support for dark venue lighting.
-  * Fallback to file/image scanning and manual serial entry.
-* **Sound Feedback (`use-sound` / Web Audio API):** Instant auditory feedback: pleasant beep on vote accepted, warning buzzer on duplicate or invalid stub.
-* **Vibration Feedback (`navigator.vibrate()` HTML5):** Haptic vibration on mobile devices to confirm scan without looking directly at screen.
+  * Native torch/flashlight toggle support for dim venue lighting.
+  * Fallback to file/image scanning and manual `<stubSerial>.<8-char-PIN>` entry.
+* **Sound Feedback (Web Audio API):** Synthesized auditory confirmation beep on accepted vote and distinct warning tone on duplicate or invalid stub.
+* **Vibration Feedback (`navigator.vibrate()`):** Haptic pulse on mobile devices to confirm scans without staring at the screen.
 
 ---
 
 ## 5. PDF Generation & Ticket Printing Engine
 
-Printing 1,000+ high-resolution Bingo Cards with 7 vector QR codes each (1 Master + 6 Stubs) requires careful memory and performance management.
+Printing 1,000+ high-resolution Bingo Cards with 7 vector QR codes each (1 Master + 6 Stubs) requires bounded memory and single-transaction persistence.
 
-* **PDF Engine (`pdfkit ^0.15.0` + `qrcode ^1.5.4` — Recommended):**
-  * Uses pure JavaScript without headless browser overhead.
-  * Generates documents in under 25MB RAM.
-  * Streams binary PDF chunks directly to client HTTP response or Appwrite Storage without reliance on local disk persistence.
-* **Alternative Considered (`@react-pdf/renderer`):** Great JSX syntax, but can consume higher memory when rendering large batches. Can be used for single-card / preview exports.
-* **Rejected Solution (`puppeteer` / headless Chrome):** Avoid in production serverless execution. Consumes 400MB+ RAM, requires bulky Chromium binaries, and causes out-of-memory container crashes.
-* **Batch Chunking:** Server-side chunking (e.g., 50 cards per PDF download) optimizes serverless execution windows by generating cards in manageable chunks (e.g., Cards 1–50, 51–100, etc.).
+* **PDF Engine (`pdfkit` + `qrcode`):**
+  * Pure JavaScript vector drawing (`renderVectorQR` at error correction level `M`) with zero headless-browser overhead.
+  * Streams binary PDF chunks directly into memory buffers and Appwrite Cloud Storage without relying on ephemeral container disk storage.
+* **Rejected Solution (`puppeteer` / headless Chrome):** Avoid in production serverless execution due to 400MB+ RAM overhead and container OOM risk.
+* **Bounded Batch Ceiling (`MAX_BATCH_CARDS = 140`):** Batches are bounded to multiples of 4 between 4 and **140 cards** per `pdf_batches` row (140 cards x 6 stubs + 140 cards + 1 batch = **981 rows <= 1,000** Appwrite Pro operations-per-transaction limit). Monotonic `batchNumber` values are reserved atomically using `sequence_counters` (`Operator.increment(1)`).
 
 ---
 
-## 6. Database & Persistence Layer (Supabase PostgreSQL)
+## 6. Database & Persistence Layer (Appwrite TablesDB — Pro Tier)
 
-* **Database Engine (PostgreSQL 16):** Robust relational database supporting ACID transactions and row-level locks.
-* **Database Hosting (Supabase PostgreSQL 17):** Managed PostgreSQL instance with SSL encryption (`sslmode=require`).
-* **ORM (Prisma ORM `@prisma/client`, `prisma`):** Auto-generated TypeScript types, schema migrations, and declarative relation handling.
-* **Connection Pooling (Supabase PgBouncer):** Connect via Supabase PgBouncer transaction pooler (`&pgbouncer=true&connection_limit=5`) to prevent connection pool exhaustion during peak voting bursts.
-* **Atomic Concurrency (Prisma `$transaction` with raw SQL `FOR UPDATE`):** Ensures two exhibitors scanning the same stub within milliseconds cannot double-spend a vote.
+* **SDKs:** Server-side `node-appwrite@31.3.0` (`TablesDB`, `Query`, `Operator`, `ID`) and client-side `appwrite@29.3.1` (`Client`, `Realtime`, `Channel`, `Storage`).
+* **Two-Database Isolation Architecture:**
+  * **`itech2027-core` (15 tables, server-API-key-only `[]` permissions):** Stores all authoritative domain data (12 domain tables: `users`, `booths`, `awards`, `event_config`, `pdf_batches`, `bingo_cards`, `ticket_stubs`, `votes`, `registrations`, `idempotency_logs`, `audit_logs`, `version_updates` — plus 3 materialized/operational tables: `booth_award_tallies`, `demographic_stats`, `sequence_counters`). Zero client `Role.any()` or `Role.users()` permissions are allowed.
+  * **`itech2027-db` (4 sanitized Realtime/cache tables):** `votes`, `pdf_batches`, `system_events`, and `leaderboard_cache`. Isolates public/client WebSocket streams from core authoritative tables and enforces exhibitor tally isolation.
+* **Scalar Foreign-Key Strings Only (No Native Relationship Columns):** All foreign keys in `itech2027-core` are stored as indexed scalar strings. Native Appwrite relationship columns are intentionally omitted because Appwrite TablesDB disables bulk `createRows`/`updateRows`/`deleteRows` on tables with relationship columns. Cascading deletes/voids (such as removing or voiding `ticket_stubs` for a `bingo_cards` row) are enforced at the application layer inside TablesDB transactions.
+* **Optimistic Concurrency Control (OCC) Interactive Transactions (`runTablesDbTransaction`):** All multi-step mutations execute through `runTablesDbTransaction` (`src/lib/db/tablesdb.ts`), wrapping `tablesDB.createTransaction()`, staged row operations, `tablesDB.updateTransaction({ transactionId, commit: true })`, automatic `rollback` on failure, and bounded retry on `409 transaction_conflict`.
 
 ---
 
 ## 7. Authentication, Security & Cryptography
 
-* **User Authentication (Custom Session / HMAC Cookies):** Email + Password credentials provider with stateless HMAC-signed session cookies (resilient across ephemeral container restarts).
-* **Password Hashing (`bcryptjs` / `@node-rs/bcrypt`):** Salted SHA-512 / bcrypt hashing with 12 salt rounds for administrative and exhibitor passwords.
-* **Role-Based Guards (Next.js Edge Middleware `middleware.ts`):** Strict URL isolation:
-  * `/admin/*` -> Role: `ADMIN`
-  * `/production/*` -> Role: `PRODUCTION`
-  * `/registration/*` -> Role: `REGISTRATION`
-  * `/exhibitor/*` -> Role: `EXHIBITOR`
-* **QR Code Cryptography (Native Node.js `crypto` HMAC-SHA256):** Each stub QR contains a signed cryptographic hash preventing visitor forgery.
-* **ID Generation (`nanoid ^5.0.0`):** Cryptographically secure, URL-safe random identifiers (avoids predictable sequential integer IDs).
-* **Security Headers (Next.js Security Config):** Enforces `HSTS`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and strict `Permissions-Policy: camera=(self)` for webcam security.
+* **User Authentication (HMAC-Signed Session Cookies + Live Revalidation):** Email + Password credentials verified with `bcryptjs`, issuing stateless `HttpOnly` HMAC-SHA256 `itech2027_session` cookies checked by `src/middleware.ts` and revalidated against `itech2027-core` (`users.accountVersion`, `role`, `boothId`) via `getCurrentUser()`.
+* **Role-Based Guards (`src/middleware.ts`):** Strict URL isolation:
+  * `/admin/*`, `/presentation/*`, `/api/admin/*` -> `ADMIN`
+  * `/production/*`, `/api/production/*` -> `PRODUCTION` or `ADMIN`
+  * `/registration/*`, `/api/registration/*` -> `REGISTRATION` or `ADMIN`
+  * `/exhibitor/*`, `/api/vote`, `/api/exhibitor/*` -> `EXHIBITOR` or `ADMIN`
+  * `/api/health/warm` -> timing-safe `X-Keep-Warm-Secret` header match
+* **QR Code Cryptography (Native `node:crypto` HMAC-SHA256):** Each stub QR encodes a signed 24-char base64url HMAC-SHA256 token and an 8-char hex fallback PIN. Verified in memory with buffer-length-guarded `crypto.timingSafeEqual` before any database call.
+* **Security Headers (`next.config.ts`):** Enforces `HSTS`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(self), microphone=(), geolocation=()`.
 
 ### 7.1 Idempotency & Single-Redemption Guarantee Protocol
 
-To guarantee that tickets are strictly **single-use** and resilient to network retries, the system implements a 3-layer protection protocol:
+To guarantee that tickets are strictly **single-use** and resilient to flaky venue Wi-Fi retries, the system implements a 3-layer protection protocol on Appwrite TablesDB:
 
 ```
 [Mobile Scanner]
-       │ Scans Stub (Generates client-side UUID nonce)
-       │ Dispatches POST /api/vote with Header:
-       │ `Idempotency-Key: booth_cs01:B27-0104-S3:9f8e7d6c`
-       ▼
+       | Scans Stub (Generates client-side UUID nonce)
+       | Dispatches POST /api/vote with Header:
+       | `Idempotency-Key: <client-nonce>` (scoped server-side to `${boothId}:${key}`)
+       v
 [Next.js Server: /api/vote]
-       │
-       ├── Step 1: Crypto Check (HMAC-SHA256)
-       │   Recomputes hash in 0.005ms. If invalid, throws 400 Bad Request immediately.
-       │
-       ├── Step 2: Idempotency Cache Check
-       │   If this exact `Idempotency-Key` was already successfully processed:
-       │   --> Returns previous 200 OK result without incrementing any counts!
-       │
-       └── Step 3: Atomic Conditional Database Execution
-           ```sql
-           UPDATE "TICKET_STUB"
-           SET "status" = 'REDEEMED', "updated_at" = NOW()
-           WHERE "id" = :stub_id AND "status" = 'ACTIVATED'
-           RETURNING *;
-           ```
-           - If rows updated == 0: Ticket was already redeemed or never activated.
-             Returns 409 Conflict: "Ticket already redeemed or inactive".
-           - If rows updated == 1: Atomically inserts vote record:
-             `INSERT INTO "VOTE" (ticket_stub_id, booth_id, award_id) ...`
-             Protected by database-level `UNIQUE("ticket_stub_id")`.
-           - Emits WebSocket event to Appwrite Realtime.
-           - Returns 200 OK: "Vote Accepted".
+       |
+       |-- Step 1: In-Memory Crypto Check (HMAC-SHA256)
+       |   Verifies signature via timingSafeEqual (<0.01ms). Invalid -> 400 immediately.
+       |
+       |-- Step 2: Pre-Transaction Idempotency Lookup (`idempotency_logs`)
+       |   Deterministic `$id = sha256(scopedKey).slice(0, 36)` + `UNIQUE(idempotencyKey)`.
+       |   If found: verify SHA-256 `requestFingerprint`.
+       |     - Match    -> Return cached response without mutating tallies.
+       |     - Mismatch -> Return 409 IDEMPOTENCY_KEY_CONFLICT.
+       |
+       +-- Step 3: TablesDB OCC Interactive Transaction
+           1. `createTransaction()` (bounded retry on `409 transaction_conflict`).
+           2. Assert inside tx: `event_config.isVotingOpen === true`,
+              `bingo_cards.status === 'ACTIVATED'`, `ticket_stubs.status === 'ACTIVATED'`.
+           3. Stage `updateRow(ticket_stubs -> status: 'REDEEMED')`.
+           4. Stage `createRow(votes)` with deterministic `$id = ticketStubId`
+              and `UNIQUE(ticketStubId)` index backstop.
+           5. Stage `incrementRowColumn(booth_award_tallies, 'voteCount', 1)`.
+           6. Stage `createRow(audit_logs)` and `createRow(idempotency_logs)`.
+           7. `updateTransaction({ transactionId, commit: true })` (auto `rollback` on error).
+              - On 409 duplicate idempotency commit: re-read winning `idempotency_logs`
+                row, verify `requestFingerprint`, return cached response or 409 conflict.
+           8. Broadcast sanitized event to `itech2027-db.votes` (`Channel.tablesdb`).
 ```
 
 ---
 
-## 8. Cloud Storage & Real-Time WebSockets (Appwrite Integration)
+## 8. Cloud Storage, Realtime WebSockets & Cloud Functions
 
-* **Object Storage (Appwrite Cloud Storage `node-appwrite`):**
-  * Storage bucket: `bingo-cards-pdf`.
-  * Advance card batch exports are uploaded directly from the worker dyno.
-  * Generates time-limited download URLs for the production team to print.
-  * Completely solves ephemeral container filesystem constraints with zero disk pollution.
-* **Real-time WebSockets (Appwrite Realtime `appwrite` client SDK):**
-  * Native WebSocket subscriptions on `databases.[id].collections.[votes].documents` or dedicated channel.
-  * Offloads hundreds of persistent mobile WebSocket connections from the application server to Appwrite's global network.
-  * Admin live leaderboard updates within <100ms when a vote is verified.
-  * Exhibitors receive instant real-time increments on their own booth score.
-* **Server Event Dispatch (Server SDK `node-appwrite ^14.0.0`):** Dispatches real-time broadcast events when Next.js completes an atomic vote transaction.
+* **Object Storage (Appwrite Cloud Storage):**
+  * `bingo-cards-pdf`: Stores generated 4-up A4 print PDFs uploaded via `InputFile.fromBuffer` (`node-appwrite/file`). Eliminates ephemeral container disk reliance.
+  * `booth-logos`: Stores booth logo assets. UI views render optimized WebP assets via `storage.getFilePreview`, while PDFKit downloads raw PNG/JPEG buffers for vector sheet embedding.
+* **Realtime WebSockets (`Channel.tablesdb(...)`):**
+  * Browser clients subscribe to sanitized `itech2027-db` tables (`votes`, `pdf_batches`, `system_events`, `leaderboard_cache`) using `appwrite@29.3.1` `Channel.tablesdb(...)`, paired with resilient polling and event deduplication.
+  * Offloads persistent WebSocket fan-out from the SSR site to Appwrite's edge network.
+* **Appwrite Cloud Functions:**
+  * `generate-bingo-pdf`: Asynchronous vector A4 PDF generation and Storage upload.
+  * `compute-leaderboard-snapshot`: Event-driven function triggered on `tablesdb.itech2027-core.tables.votes.rows.*.create`, computing and caching leaderboard snapshots into `itech2027-db.leaderboard_cache`.
+  * `cleanup-idempotency-sessions`: Scheduled cleanup of expired idempotency receipts.
+  * `keep-warm-orchestrator` *(Phase 6)*: Supports toggleable Admin Event Mode scaling `itechtivity-2027-site` between `s-4vcpu-4gb` (active, with automatic shutoff via `keepWarmExpiresAt`, e.g., 10h) and `s-0.5vcpu-512mb` (idle), periodically pinging `GET /api/health/warm` with a timing-safe `X-Keep-Warm-Secret` header.
 
 ---
 
-## 9. Pure Appwrite Cloud & Supabase Deployment Configuration
+## 9. Pure Appwrite Cloud (Pro Tier) Deployment Configuration
 
 ```
-                       PURE APPWRITE CLOUD & SUPABASE ARCHITECTURE
+                      PURE APPWRITE CLOUD (PRO TIER) ARCHITECTURE
 ===================================================================================
-Web Application:       Appwrite Cloud Sites (Next.js 15 App Router SSR)
-Serverless Functions:  Appwrite Cloud Functions (Node.js 20+ runtime for PDF & stats)
-Database:              Supabase PostgreSQL 17 (PgBouncer transaction pooler)
-Storage:               Appwrite Cloud Storage (`bingo-cards-pdf` bucket)
-Realtime:              Appwrite Cloud Realtime WebSockets (`votes`, `registration`, etc.)
-SSL / HTTPS:           Enforced TLS / Let's Encrypt automated certificates (Required for Camera)
+Web Application:       Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`)
+Build / Active Spec:   `buildSpecification: 's-4vcpu-4gb'`, ephemeral `scopes`
+Idle Spec (Off-Event): `s-0.5vcpu-512mb` (managed by `keep-warm-orchestrator`)
+Core Database:         Appwrite TablesDB `itech2027-core` (15 tables, `[]` perms)
+Realtime / Cache DB:   Appwrite TablesDB `itech2027-db` (4 sanitized tables)
+Storage:               Appwrite Storage (`bingo-cards-pdf`, `booth-logos`)
+Functions:             `generate-bingo-pdf`, `compute-leaderboard-snapshot`,
+                       `cleanup-idempotency-sessions`, `keep-warm-orchestrator`
+SSL / HTTPS:           Enforced TLS (required for mobile browser camera access)
 ===================================================================================
 ```
 
 ### Key Environment Variables
+
 ```env
-# Application
+# Application & Cryptography
 NODE_ENV=production
 EVENT_HMAC_SECRET=super_secret_cryptographic_signing_key_min_32_chars
+NEXTAUTH_SECRET=super_secret_session_signing_key_min_32_chars
+KEEP_WARM_SECRET=super_secret_keep_warm_probe_key_min_32_chars
 
-# Supabase PostgreSQL (via PgBouncer transaction pooler)
-DATABASE_URL=postgres://postgres.project:password@aws-0-region.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=5
-DIRECT_URL=postgres://postgres.project:password@aws-0-region.pooler.supabase.com:5432/postgres?sslmode=require
-
-# Appwrite Cloud (Storage & WebSockets)
-APPWRITE_ENDPOINT=https://cloud.appwrite.io/v1
+# Appwrite Cloud Server SDK (Private — never prefix with NEXT_PUBLIC_)
+APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1
 APPWRITE_PROJECT_ID=itechtivity-2027
 APPWRITE_API_KEY=standard_appwrite_server_secret_key
+APPWRITE_CORE_DATABASE_ID=itech2027-core
+APPWRITE_DATABASE_ID=itech2027-db
 APPWRITE_STORAGE_BUCKET_ID=bingo-cards-pdf
+APPWRITE_BOOTH_LOGOS_BUCKET_ID=booth-logos
+APPWRITE_SITE_ID=itechtivity-2027-site
 
-# App Settings
+# Appwrite Cloud Client SDK (Public — sanitized Realtime & Storage previews only)
+NEXT_PUBLIC_APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1
+NEXT_PUBLIC_APPWRITE_PROJECT_ID=itechtivity-2027
+NEXT_PUBLIC_APPWRITE_DATABASE_ID=itech2027-db
+
+# Operational Bounds
 MAX_AWARDS=6
-CARDS_PER_PDF_CHUNK=50
+MAX_BATCH_CARDS=140
 ```
 
 ---
 
-## 10. Proposed `package.json` Dependency Manifest
+## 10. Dependency Source of Truth
 
-```json
-{
-  "name": "itech-2027-voting",
-  "version": "1.0.0",
-  "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
-    "postinstall": "prisma generate"
-  },
-  "dependencies": {
-    "@hookform/resolvers": "^3.9.0",
-    "@prisma/client": "^6.0.0",
-    "@radix-ui/react-alert-dialog": "^1.1.2",
-    "@radix-ui/react-dialog": "^1.1.2",
-    "@radix-ui/react-dropdown-menu": "^2.1.2",
-    "@radix-ui/react-label": "^2.1.0",
-    "@radix-ui/react-select": "^2.1.2",
-    "@radix-ui/react-slot": "^1.1.0",
-    "@radix-ui/react-tabs": "^1.1.1",
-    "bcryptjs": "^2.4.3",
-    "class-variance-authority": "^0.7.0",
-    "clsx": "^2.1.1",
-    "framer-motion": "^11.11.0",
-    "html5-qrcode": "^2.3.8",
-    "lucide-react": "^0.460.0",
-    "nanoid": "^5.0.8",
-    "next": "^15.0.0",
-    "next-auth": "^5.0.0-beta.25",
-    "pdfkit": "^0.15.0",
-    "qrcode": "^1.5.4",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-hook-form": "^7.53.0",
-    "recharts": "^2.13.0",
-    "pg-boss": "^10.1.2",
-    "sonner": "^1.7.0",
-    "tailwind-merge": "^2.5.4",
-    "tailwindcss-animate": "^1.0.7",
-    "appwrite": "^16.0.0",
-    "node-appwrite": "^14.0.0",
-    "zod": "^3.23.8"
-  },
-  "devDependencies": {
-    "@types/bcryptjs": "^2.4.6",
-    "@types/node": "^22.0.0",
-    "@types/pdfkit": "^0.13.5",
-    "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "eslint": "^9.0.0",
-    "eslint-config-next": "^15.0.0",
-    "postcss": "^8.4.47",
-    "prisma": "^6.0.0",
-    "tailwindcss": "^3.4.14",
-    "typescript": "^5.6.3"
-  }
-}
-```
+Do not maintain duplicate dependency manifests here. Always inspect [package.json](package.json) and `package-lock.json` for exact versions. Core runtime dependencies for Pure Appwrite Cloud Pro include:
+
+* **Framework & Runtime:** `next`, `react`, `react-dom`, `typescript` (`engines.node >= 26.0.0`)
+* **Appwrite SDKs:** `node-appwrite` (`31.3.0`), `appwrite` (`29.3.1`)
+* **Validation & Auth:** `zod`, `bcryptjs`
+* **QR & PDF Engine:** `pdfkit`, `qrcode`, `pdfjs-dist`, `html5-qrcode`, `jsqr`
+* **UI & Feedback:** `tailwindcss`, `lucide-react`, `sonner`
