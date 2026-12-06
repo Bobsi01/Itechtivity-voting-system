@@ -52,7 +52,7 @@ export function VersionUpdateModal({ release, isOpen, onClose }: VersionUpdateMo
               <span className="font-mono text-xs font-bold uppercase tracking-wider px-2 py-0.5 border border-neutral-900 rounded text-neutral-900">
                 {release.version}
               </span>
-              <span className="text-xs text-neutral-500 font-mono">{release.releaseDate}</span>
+              <span className="text-xs text-neutral-700 font-mono">{release.releaseDate}</span>
             </div>
             <h2 id="version-modal-title" className="text-base sm:text-lg font-bold text-neutral-900 mt-1">
               {release.title}
@@ -62,7 +62,7 @@ export function VersionUpdateModal({ release, isOpen, onClose }: VersionUpdateMo
             type="button"
             onClick={onClose}
             aria-label="Close update modal"
-            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-600 hover:text-neutral-900 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
           >
             <X className="w-5 h-5" />
           </button>
@@ -103,7 +103,7 @@ export function VersionUpdateModal({ release, isOpen, onClose }: VersionUpdateMo
                   className="flex items-start justify-between gap-3 py-1.5 border-b border-neutral-100 last:border-b-0 text-xs text-neutral-700"
                 >
                   <span className="leading-relaxed flex-1">{change.description}</span>
-                  <span className="font-mono font-semibold text-[11px] px-1.5 py-0.5 border border-neutral-300 rounded text-neutral-800 flex-shrink-0">
+                  <span className="font-mono tabular-nums font-semibold text-xs px-1.5 py-0.5 border border-neutral-300 rounded text-neutral-800 flex-shrink-0">
                     +{change.points} pt{change.points > 1 ? "s" : ""}
                   </span>
                 </li>
@@ -125,7 +125,7 @@ export function VersionUpdateModal({ release, isOpen, onClose }: VersionUpdateMo
                   <div>
                     <span className="text-xs font-bold text-neutral-900 block">{contrib.name}</span>
                     {contrib.role && (
-                      <span className="text-[11px] text-neutral-500 font-mono">{contrib.role}</span>
+                      <span className="text-xs text-neutral-700 font-mono">{contrib.role}</span>
                     )}
                   </div>
                   <a
@@ -147,7 +147,7 @@ export function VersionUpdateModal({ release, isOpen, onClose }: VersionUpdateMo
                       />
                     </svg>
                     <span>{contrib.githubUsername.replace(/^@/, '')}</span>
-                    <ExternalLink className="w-3 h-3 text-neutral-400" />
+                    <ExternalLink className="w-3 h-3 text-neutral-700" />
                   </a>
                 </div>
               ))}

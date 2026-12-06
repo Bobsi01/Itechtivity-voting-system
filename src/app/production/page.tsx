@@ -19,13 +19,13 @@ export default async function ProductionPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/"
-            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
             aria-label="Back to home"
           >
             <ArrowLeft className="w-5 h-5 text-neutral-800" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold uppercase tracking-tight text-neutral-900">
+            <h1 className="text-xl font-bold tracking-tight text-neutral-900">
               Bingo Card Printing & Prep
             </h1>
           </div>
@@ -37,7 +37,7 @@ export default async function ProductionPage() {
             <button
               type="submit"
               aria-label="Logout"
-              className="flex items-center justify-center gap-2 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] min-w-[44px]"
+              className="flex items-center justify-center gap-2 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] min-w-[44px] touch-manipulation select-none"
             >
               <LogOut className="w-4 h-4 text-neutral-600" />
               <span className="hidden sm:inline">Logout</span>

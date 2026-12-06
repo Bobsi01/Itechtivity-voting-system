@@ -669,6 +669,20 @@ export function CardInspectorCard({
     }
   }, [selectedSerial, onClearSelectedSerial, fetchCardBySerial]);
 
+  useEffect(() => {
+
+    if (!isPreviewExpandedModalOpen) return;
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsPreviewExpandedModalOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [isPreviewExpandedModalOpen]);
+
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const inputEl = e.currentTarget.querySelector(
@@ -1013,7 +1027,7 @@ export function CardInspectorCard({
                         {isRedeemed ? (
                           <CheckCircle2 className="w-4 h-4 text-neutral-900" />
                         ) : (
-                          <CircleDashed className="w-4 h-4 text-neutral-400" />
+                          <CircleDashed className="w-4 h-4 text-neutral-700" />
                         )}
                         <span className="font-mono text-xs font-bold text-neutral-900 select-text">
                           Slot {stub.slotNumber}
@@ -1028,7 +1042,7 @@ export function CardInspectorCard({
                       <p className="text-xs font-bold text-neutral-900 select-text">
                         {stub.award?.title || `Award Slot ${stub.slotNumber}`}
                       </p>
-                      <p className="text-xs font-mono text-neutral-500 select-text">
+                      <p className="text-xs font-mono tabular-nums text-neutral-700 select-text">
                         Serial: {stub.stubSerial}
                       </p>
                     </div>
@@ -1047,17 +1061,17 @@ export function CardInspectorCard({
                             Category: {stub.vote.booth.capstoneCategory}
                           </p>
                         )}
-                        <p className="font-mono text-neutral-500 select-text">
+                        <p className="font-mono tabular-nums text-neutral-700 select-text">
                           Scanned: {new Date(stub.vote.scannedAt).toLocaleString()}
                           {stub.vote.scannedByUser && ` by ${stub.vote.scannedByUser.fullName}`}
                         </p>
                       </div>
                     ) : isActivated ? (
-                      <p className="text-xs font-mono text-neutral-600 border-t border-neutral-100 pt-1.5">
+                      <p className="text-xs font-mono text-neutral-700 border-t border-neutral-100 pt-1.5">
                         Ready to vote (Attendee has not cast this vote stub yet)
                       </p>
                     ) : (
-                      <p className="text-xs font-mono text-neutral-400 border-t border-neutral-100 pt-1.5">
+                      <p className="text-xs font-mono text-neutral-700 border-t border-neutral-100 pt-1.5">
                         Inactive (Card unactivated or marked void)
                       </p>
                     )}
@@ -1075,7 +1089,12 @@ export function CardInspectorCard({
           role="dialog"
           aria-modal="true"
           aria-label="Expanded Bingo Card Print Preview"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60"
+          className="fixed inset-0 h-dvh z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsPreviewExpandedModalOpen(false);
+            }
+          }}
         >
           <div className="bg-white border-2 border-neutral-900 rounded-lg max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="p-3 sm:p-4 border-b border-neutral-300 flex items-center justify-between gap-3">

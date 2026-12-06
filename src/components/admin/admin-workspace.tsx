@@ -111,7 +111,7 @@ export function AdminWorkspace() {
               <span className="text-xs font-bold uppercase tracking-wider text-neutral-900 truncate">
                 Itechtivity 2027
               </span>
-              <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-tight">
+              <span className="text-xs font-mono text-neutral-700 uppercase tracking-tight">
                 Admin Workspace
               </span>
             </div>
@@ -168,7 +168,7 @@ export function AdminWorkspace() {
         }`}
       >
         {/* Top Header: Height locked to exactly h-16 (64px) with border-b border-neutral-300 */}
-        <header className="h-16 sticky top-0 z-20 flex items-center justify-between border-b border-neutral-300 bg-white px-4 sm:px-6 box-border">
+        <header className="min-h-16 sticky top-0 z-20 flex items-center justify-between border-b border-neutral-300 bg-white px-4 sm:px-6 pt-[env(safe-area-inset-top)] box-border">
           <div className="flex items-center gap-3 min-w-0">
             {/* On mobile: Menu button to slide in the side menu drawer */}
             <button
@@ -194,7 +194,7 @@ export function AdminWorkspace() {
               <button
                 type="submit"
                 aria-label="Logout"
-                className="flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] min-w-[44px]"
+                className="flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] min-w-[44px] touch-manipulation select-none"
               >
                 <LogOut className="w-4 h-4 text-neutral-600" />
                 <span className="hidden sm:inline">Logout</span>
@@ -251,7 +251,7 @@ export function AdminWorkspace() {
         <div className="fixed inset-0 z-50 flex md:hidden">
           {/* Backdrop Overlay */}
           <div
-            className="fixed inset-0 bg-neutral-950/50 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-black/65 transition-opacity"
             onClick={() => setIsMobileDrawerOpen(false)}
             aria-hidden="true"
           />
@@ -269,7 +269,7 @@ export function AdminWorkspace() {
                 <h2 className="text-sm font-bold uppercase tracking-tight text-neutral-900">
                   Workspace Menu
                 </h2>
-                <p className="text-[11px] font-mono text-neutral-500">
+                <p className="text-xs font-mono text-neutral-700">
                   {SECTIONS.length} modules available
                 </p>
               </div>
@@ -309,18 +309,6 @@ export function AdminWorkspace() {
                 </button>
               ))}
             </nav>
-
-            {/* Drawer Footer Minimize Control (No outline) */}
-            <div className="p-4 border-t border-neutral-200">
-              <button
-                type="button"
-                onClick={() => setIsMobileDrawerOpen(false)}
-                className="w-full min-h-11 rounded-md text-xs font-semibold text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100 flex items-center justify-center gap-2 touch-manipulation select-none active:scale-[0.98] transition-colors"
-              >
-                <PanelLeftClose className="w-4 h-4" />
-                <span>Minimize Menu</span>
-              </button>
-            </div>
           </div>
         </div>
       )}

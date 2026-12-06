@@ -183,10 +183,10 @@ export function VenueFloorMap({
   return (
     <div className={`min-w-0 w-full max-w-full space-y-4 ${className}`}>
       {/* Legend & Mode Guidance */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-neutral-600 border border-neutral-300 rounded-lg p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-neutral-800 border border-neutral-300 rounded-lg p-3 bg-white">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-1.5">
-            <span className="inline-block w-3.5 h-3.5 border border-dashed border-neutral-300 rounded" />
+            <span className="inline-block w-3.5 h-3.5 border border-dashed border-neutral-500 rounded" />
             <span>Available (Unoccupied)</span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -199,7 +199,7 @@ export function VenueFloorMap({
           </div>
         </div>
 
-        <span className="text-[11px] text-neutral-500">
+        <span className="text-[11px] text-neutral-700 font-semibold">
           52 Hall Boxes (6 Rows)
         </span>
       </div>
@@ -214,7 +214,7 @@ export function VenueFloorMap({
               <span className="font-mono text-xs font-bold uppercase tracking-widest text-neutral-900 block">
                 Stage / Presentation Screen & Audio-Visual Deck
               </span>
-              <span className="font-mono text-[10px] text-neutral-500 block">
+              <span className="font-mono text-xs text-neutral-700 block">
                 Front of Exhibition Hall
               </span>
             </div>
@@ -224,7 +224,7 @@ export function VenueFloorMap({
 
             {/* Walking Aisle A */}
             <div className="border-t border-b border-dashed border-neutral-300 py-1.5 text-center">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
+              <span className="font-mono text-xs uppercase tracking-widest text-neutral-700">
                 Walking Aisle A (North-South Traverse)
               </span>
             </div>
@@ -234,7 +234,7 @@ export function VenueFloorMap({
 
             {/* Central Promenade Aisle */}
             <div className="border border-neutral-300 rounded py-2 text-center">
-              <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-neutral-900 block">
+              <span className="font-mono text-xs font-bold uppercase tracking-widest text-neutral-900 block">
                 Main Promenade Aisle (Primary Flow Corridor)
               </span>
             </div>
@@ -244,7 +244,7 @@ export function VenueFloorMap({
 
             {/* Walking Aisle B */}
             <div className="border-t border-b border-dashed border-neutral-300 py-1.5 text-center">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
+              <span className="font-mono text-xs uppercase tracking-widest text-neutral-700">
                 Walking Aisle B (North-South Traverse)
               </span>
             </div>
@@ -254,7 +254,7 @@ export function VenueFloorMap({
 
             {/* Walking Aisle C */}
             <div className="border-t border-b border-dashed border-neutral-300 py-1.5 text-center">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
+              <span className="font-mono text-xs uppercase tracking-widest text-neutral-700">
                 Walking Aisle C (Rear Hall Traverse)
               </span>
             </div>
@@ -270,7 +270,7 @@ export function VenueFloorMap({
               <span className="font-mono text-xs font-bold uppercase tracking-widest text-neutral-900 block">
                 Main Entrance & Attendee Registration Counter
               </span>
-              <span className="font-mono text-[10px] text-neutral-500 block">
+              <span className="font-mono text-xs text-neutral-700 block">
                 Rear of Exhibition Hall (Turnstiles & Cashier Checkpoint)
               </span>
             </div>
@@ -278,7 +278,7 @@ export function VenueFloorMap({
         </div>
 
         {/* Mobile Scroll Hint */}
-        <div className="sm:hidden border-t border-neutral-200 px-3 py-1.5 text-center font-mono text-[10px] text-neutral-500">
+        <div className="sm:hidden border-t border-neutral-200 px-3 py-1.5 text-center font-mono text-xs text-neutral-700">
           Scroll horizontally to view all 10 slots per row.
         </div>
       </div>
@@ -343,7 +343,7 @@ export function VenueFloorMap({
             <div className="space-y-3 text-xs">
               {inspectedBooth.capstoneCategory && (
                 <div className="space-y-0.5">
-                  <span className="text-[10px] font-mono uppercase text-neutral-500 block">
+                  <span className="text-xs font-mono uppercase text-neutral-700 block">
                     Award Category
                   </span>
                   <span className="font-mono font-semibold text-neutral-800 block">
@@ -354,7 +354,7 @@ export function VenueFloorMap({
 
               {inspectedBooth.description && (
                 <div className="space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-neutral-500 block">
+                  <span className="text-xs font-mono uppercase text-neutral-700 block">
                     Synopsis
                   </span>
                   <p className="text-neutral-700 leading-relaxed font-mono">
@@ -365,11 +365,11 @@ export function VenueFloorMap({
 
               {inspectedBooth.teamMembers && (
                 <div className="space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-neutral-500 block">
+                  <span className="text-xs font-mono uppercase text-neutral-700 block">
                     Team Members
                   </span>
                   <div className="flex items-center gap-1.5 text-neutral-800 font-mono">
-                    <Users className="w-3.5 h-3.5 text-neutral-500 flex-shrink-0" />
+                    <Users className="w-3.5 h-3.5 text-neutral-700 flex-shrink-0" />
                     <span>{inspectedBooth.teamMembers}</span>
                   </div>
                 </div>

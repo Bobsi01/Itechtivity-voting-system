@@ -22,14 +22,14 @@ export default function NotificationsPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/"
-            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
             aria-label="Back to home"
           >
             <ArrowLeft className="w-5 h-5 text-neutral-800" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold uppercase tracking-tight text-neutral-900">
-              Notification System & Release Updates
+            <h1 className="text-xl font-bold tracking-tight text-neutral-900">
+              Release Updates
             </h1>
           </div>
         </div>
@@ -43,10 +43,10 @@ export default function NotificationsPage() {
           aria-label="Release versions list"
         >
           <div className="border-b border-neutral-200 pb-2 flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-600 font-mono">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
               Release Versions
             </h2>
-            <span className="text-[11px] font-mono text-neutral-500">
+            <span className="text-xs font-mono tabular-nums text-neutral-700">
               {releases.length} {releases.length === 1 ? "release" : "releases"}
             </span>
           </div>
@@ -60,9 +60,9 @@ export default function NotificationsPage() {
                   type="button"
                   onClick={() => setSelectedVersion(release.version)}
                   aria-current={isSelected ? "true" : undefined}
-                  className={`w-full text-left p-3.5 rounded transition-colors min-h-[44px] touch-manipulation flex flex-col gap-1.5 ${
+                  className={`w-full text-left p-3.5 rounded transition-colors min-h-[44px] touch-manipulation select-none flex flex-col gap-1.5 ${
                     isSelected
-                      ? "border-2 border-neutral-900 bg-white shadow-sm"
+                      ? "border-2 border-neutral-900 bg-white"
                       : "border border-neutral-300 hover:border-neutral-800 bg-white"
                   }`}
                 >
@@ -71,12 +71,12 @@ export default function NotificationsPage() {
                       {release.version}
                     </span>
                     {release.isLatest && (
-                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 border border-neutral-900 rounded text-neutral-900">
+                      <span className="font-mono text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 border border-neutral-900 rounded text-neutral-900">
                         Latest
                       </span>
                     )}
                   </div>
-                  <span className="text-xs text-neutral-500 font-mono">
+                  <span className="text-xs text-neutral-700 font-mono">
                     {release.releaseDate}
                   </span>
                   <p className="text-xs font-medium text-neutral-800 line-clamp-2 leading-snug">
@@ -94,19 +94,14 @@ export default function NotificationsPage() {
           aria-label="Release details and changes"
         >
           {currentRelease ? (
-            <article className="border-2 border-neutral-900 rounded-lg p-5 sm:p-6 space-y-6 bg-white shadow-sm">
+            <article className="border-2 border-neutral-900 rounded-lg p-5 sm:p-6 space-y-6 bg-white">
               {/* Release Header */}
               <div className="border-b border-neutral-200 pb-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-bold uppercase tracking-wider px-2.5 py-0.5 border-2 border-neutral-900 rounded text-neutral-900">
                     {currentRelease.version}
                   </span>
-                  {currentRelease.isLatest && (
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 border border-neutral-900 rounded text-neutral-900">
-                      Latest Release
-                    </span>
-                  )}
-                  <span className="text-xs text-neutral-500 font-mono">
+                  <span className="text-xs text-neutral-700 font-mono">
                     {currentRelease.releaseDate}
                   </span>
                 </div>
@@ -139,7 +134,7 @@ export default function NotificationsPage() {
               {/* Detailed Changes & Point Allocations */}
               <div className="space-y-2.5">
                 <div className="border-b border-neutral-200 pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-600 font-mono">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
                     Detailed Changes & Point Allocations
                   </h4>
                 </div>
@@ -158,7 +153,7 @@ export default function NotificationsPage() {
                         </span>
                         <span className="leading-relaxed">{change.description}</span>
                       </div>
-                      <span className="font-mono font-bold text-[11px] px-2 py-0.5 border border-neutral-400 rounded text-neutral-900 flex-shrink-0">
+                      <span className="font-mono tabular-nums font-bold text-xs px-2 py-0.5 border border-neutral-400 rounded text-neutral-900 flex-shrink-0">
                         +{change.points} pt{change.points > 1 ? "s" : ""}
                       </span>
                     </div>
@@ -168,21 +163,21 @@ export default function NotificationsPage() {
 
               {/* Contributors Section */}
               <div className="space-y-2.5 pt-3 border-t border-neutral-200">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-600 font-mono">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
                   Contributors
                 </h4>
                 <div className="flex flex-wrap gap-2.5">
                   {currentRelease.contributors.map((contrib, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center gap-3 p-2.5 border border-neutral-300 rounded"
+                      className="flex flex-wrap items-center justify-between gap-3 p-3 border border-neutral-300 rounded w-full sm:w-auto"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-xs font-bold text-neutral-900 block">
                           {contrib.name}
                         </span>
                         {contrib.role && (
-                          <span className="text-[11px] text-neutral-500 font-mono">
+                          <span className="text-xs text-neutral-700 font-mono">
                             {contrib.role}
                           </span>
                         )}
@@ -191,7 +186,7 @@ export default function NotificationsPage() {
                         href={`https://github.com/${contrib.githubUsername.replace(/^@/, '')}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-mono font-semibold text-neutral-800 hover:text-neutral-900 transition-colors min-h-[44px] touch-manipulation"
+                        className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-mono font-semibold text-neutral-800 hover:text-neutral-900 transition-colors min-h-[44px] touch-manipulation select-none shrink-0"
                       >
                         <svg
                           className="w-4 h-4 fill-current"
@@ -205,7 +200,7 @@ export default function NotificationsPage() {
                           />
                         </svg>
                         <span>{contrib.githubUsername.replace(/^@/, '')}</span>
-                        <ExternalLink className="w-3 h-3 text-neutral-400" />
+                        <ExternalLink className="w-3 h-3 text-neutral-700" />
                       </a>
                     </div>
                   ))}
@@ -213,7 +208,7 @@ export default function NotificationsPage() {
               </div>
             </article>
           ) : (
-            <div className="p-8 border border-neutral-300 rounded-lg text-center text-neutral-500 font-mono text-xs">
+            <div className="p-8 border border-neutral-300 rounded-lg text-center text-neutral-700 font-mono text-xs">
               No release selected.
             </div>
           )}

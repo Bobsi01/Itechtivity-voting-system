@@ -4,7 +4,7 @@ description: >-
   Procedures for integrating Appwrite Cloud Pro: TablesDB (core `itech2027-core` persistence and
   `itech2027-db` Realtime/cache), Storage (PDF exports and booth logos with `getFilePreview` WebP
   transformations), Cloud Functions (`generate-bingo-pdf`, `compute-leaderboard-snapshot`,
-  `keep-warm-orchestrator`), and Realtime WebSockets (`Channel.tablesdb`). Use when querying or
+  `cleanup-idempotency-sessions`, `keep-warm-orchestrator`), and Realtime WebSockets (`Channel.tablesdb`). Use when querying or
   mutating TablesDB rows, uploading/downloading PDFs or logos, invoking functions, or subscribing
   to real-time updates in Next.js. Do not use for QR cryptographic signing or PDF layout geometry.
 ---
@@ -16,236 +16,97 @@ description: >-
 
 ---
 
-## 1. Client & Server SDK Distinction & Database Separation
+## 1. SDK Boundaries & Two-Database Isolation
 
-* **Server-side (Next.js Node.js 26 runtime):** Use `node-appwrite@31.3.0` (`Client`, `TablesDB`, `Storage`, `Functions`, `ID`, `Query`, `Operator`) and import `InputFile` from `'node-appwrite/file'`. Requires `APPWRITE_API_KEY`.
-* **Client-side (React browsers):** Use `appwrite@29.3.1` (`Client`, `Realtime`, `Channel`, `Storage`, `ImageFormat`). Never expose `APPWRITE_API_KEY`; use `NEXT_PUBLIC_APPWRITE_*` variables only.
-* **Two-Database Isolation:**
-  - **`itech2027-core` (15 tables):** Authoritative domain persistence (12 domain tables + `booth_award_tallies`, `demographic_stats`, `sequence_counters`). Every table MUST use server-API-key-only permissions (`[]`) and **scalar FK strings only** (never native Appwrite relationship columns, which disable bulk `createRows`/`updateRows`/`deleteRows`). Enforce application-level cascades when deleting/voiding `ticket_stubs` for a `bingo_cards` row.
-  - **`itech2027-db` (4 sanitized tables):** `votes`, `pdf_batches`, `system_events`, and `leaderboard_cache`. Isolates client Realtime broadcasts from core tables to preserve exhibitor tally isolation.
-* **Strict Payload Contracts (`src/lib/appwrite/schemas.ts`):** All server broadcasts and client subscriptions must validate against `.strict()` Zod schemas (`VoteBroadcastSchema`, `BatchBroadcastSchema`, `RegistrationBroadcastSchema`, `CardBatchActivatedBroadcastSchema`, `SystemConfigBroadcastSchema`, `AuditBroadcastSchema`).
+Follow [.agents/rules/architecture.md](../../rules/architecture.md) and resolve SDK versions from `package.json` (`node-appwrite` on server, `appwrite` in browser; import `InputFile` from `'node-appwrite/file'`).
 
-## 2. Server Setup, TablesDB & Broadcasts (`src/lib/db/tablesdb.ts` & `src/lib/appwrite/server.ts`)
+* **Core Persistence (`itech2027-core`, 16 tables in `appwrite.config.json`):**
+  - 13 domain/lock tables: `event_config`, `academic_programs`, `awards`, `booths`, `users`, `registration_transactions`, `bingo_cards`, `card_activations`, `ticket_stubs`, `votes`, `idempotency_logs`, `pdf_batches`, `audit_logs`.
+  - 3 aggregate/counter tables: `booth_award_tallies`, `demographic_stats`, `sequence_counters`.
+  - Every core table enforces server-API-key-only permissions (`[]`) and **scalar FK strings only** (no native Appwrite relationship columns, preserving bulk `createRows`/`updateRows`/`deleteRows`). Enforce cascades inside `runTablesDbTransaction`.
+* **Realtime & Cache (`itech2027-db`, 4 sanitized tables):**
+  - `votes`, `pdf_batches`, `system_events` (multiplexed by `eventType`: `REGISTRATION_EVENT`, `SYSTEM_CONFIG_EVENT`, `AUDIT_EVENT`; `CARD_BATCH_ACTIVATED` is retained for legacy test compatibility), and `leaderboard_cache` (`latest-tally`).
+  - Isolates browser Realtime streams from `itech2027-core` so exhibitors never receive competitor tallies.
+* **Strict Payload Contracts (`src/lib/appwrite/schemas.ts`):** Validate server broadcasts and client subscriptions against `.strict()` Zod schemas (`VoteBroadcastSchema`, `BatchBroadcastSchema`, `RegistrationBroadcastSchema`, `CardBatchActivatedBroadcastSchema`, `SystemConfigBroadcastSchema`, `AuditBroadcastSchema`).
 
-Always check `isAppwriteServerConfigured()`, initialize the SDK lazily via `getServerClient()`, route multi-step mutations through `runTablesDbTransaction` (`src/lib/db/tablesdb.ts`, wrapping `createTransaction`, `updateTransaction({ commit: true })`, automatic `rollback`, and bounded retry on `409 transaction_conflict`), validate payloads with Zod, use parameterized `Query.*` helpers, and wrap non-critical Realtime broadcasts in `try/catch` so broadcast failures never roll back committed `itech2027-core` transactions:
+---
+
+## 2. Core TablesDB Module (`src/lib/db/tablesdb.ts`)
+
+Use the shared singleton and transaction utilities in `src/lib/db/tablesdb.ts` rather than creating ad-hoc `Client` instances in routes:
+
+* `CORE_TABLES`, `REALTIME_TABLES`, `MAX_BATCH_CARDS` (`140`), and typed enums/row interfaces (`Role`, `BuyerType`, `CardStatus`, `StubStatus`, `BatchStatus`).
+* `getTablesDB()` & `getCoreDatabaseId()` — lazy server-side `TablesDB` client using `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, and `APPWRITE_API_KEY`.
+* `runTablesDbTransaction(work, options)` — wraps `createTransaction`, `updateTransaction({ commit: true })`, best-effort `rollback` on error, and bounded jittered retry on `isTransactionConflictError` (`409 transaction_conflict`).
+* `listAllRows(tableId, queries, databaseId)` — cursor-paginated fetch (`Query.limit(100)` + `Query.cursorAfter`) that avoids the default 25-row TablesDB page cap.
+* `deriveTallyRowId(boothId, awardId)` — deterministic 36-char SHA-256 hex row ID for `booth_award_tallies`.
+* `isTransactionConflictError`, `isUniqueViolationError`, `isNotFoundError`.
+
+### Sequences & Transaction Ceiling
+* **Monotonic `batchNumber`:** Atomically increment `sequence_counters` via `tablesDB.incrementRowColumn({ databaseId, tableId: 'sequence_counters', rowId: 'pdf_batch_number', column: 'value', value: 1 })` with a 404 lazy-create fallback (`src/lib/pdf/local-generator.ts`, `functions/generate-bingo-pdf/src/main.js`). Do not rely on `Operator.increment(1)`.
+* **Batch Ceiling (`MAX_BATCH_CARDS = 140`):** 140 cards x 6 stubs + 140 cards + 1 batch = 981 rows <= 1,000 Appwrite Pro operations/tx limit.
+
+---
+
+## 3. Server Broadcasts, Storage & Functions (`src/lib/appwrite/server.ts`)
+
+`getServerClient()` inside `src/lib/appwrite/server.ts` is **private**. Call only the exported helpers below (all non-critical Realtime broadcasts swallow/warn on failure so a broadcast hiccup never rolls back a committed `itech2027-core` transaction; table ID env vars support both `APPWRITE_*_TABLE_ID` and legacy `APPWRITE_*_COLLECTION_ID` fallbacks):
+
+* **Config check:** `isAppwriteServerConfigured()`.
+* **Realtime broadcasts (`itech2027-db`):** `broadcastVoteEvent`, `broadcastBatchEvent`, `broadcastRegistrationEvent`, `broadcastCardActivationEvent`, `broadcastSystemConfigEvent`, `broadcastAuditEvent`.
+* **Storage buckets:**
+  - `bingo-cards-pdf` (`APPWRITE_STORAGE_BUCKET_ID`): `uploadBatchPdfToAppwrite(buffer, fileName)`, `downloadBatchPdfFromAppwrite(fileId)`. Production callers must require durable upload persistence outside dev.
+  - `booth-logos` (`APPWRITE_BOOTH_LOGOS_BUCKET_ID`): `uploadBoothLogoToAppwrite`, `getBoothLogoPreviewUrl` (builds the `/storage/buckets/.../files/.../preview?output=webp` URL on the server; `src/lib/appwrite/client.ts` calls `storage.getFilePreview` with `ImageFormat.Webp` in browsers), and `downloadBoothLogoFromAppwrite` (3 MB bounded stream guard, 5s timeout for raw PNG/JPEG buffers needed by PDFKit).
+* **Function triggers:** `triggerLeaderboardSnapshot()`, `triggerAppwritePdfGeneration(batchPayload)`.
+
+### Cloud Functions & External Cron Orchestration (`appwrite.config.json` & `.github/workflows/`)
+Appwrite native function cron schedules are disallowed on the active project plan (`scripts/deploy-appwrite-functions.mjs`), so periodic functions are triggered externally via GitHub Actions:
+* `generate-bingo-pdf` (`functions/generate-bingo-pdf/src/main.js`): Async PDF generation and `bingo-cards-pdf` upload.
+* `compute-leaderboard-snapshot` (`functions/compute-leaderboard-snapshot/src/main.js`): Triggered by `tablesdb.itech2027-core.tables.votes.rows.*.create` and async `triggerLeaderboardSnapshot()`, upserting `itech2027-db.leaderboard_cache` (`latest-tally`).
+* `cleanup-idempotency-sessions` (`functions/cleanup-idempotency-sessions/src/main.js`): Purges expired `idempotency_logs`; scheduled every 6 hours via `.github/workflows/cleanup-idempotency.yml`.
+* `keep-warm-orchestrator` (`functions/keep-warm-orchestrator/src/main.js`): Manages toggleable Admin Event Mode scaling `itechtivity-2027-site` between `s-4vcpu-4gb` (active, auto-shutoff via `keepWarmExpiresAt`) and `s-0.5vcpu-512mb` (idle), pinging `GET /api/health/warm` with timing-safe `X-Keep-Warm-Secret`; scheduled every 5 minutes via `.github/workflows/keep-warm-scheduler.yml`.
+
+---
+
+## 4. Browser Realtime WebSockets & Resilient Polling (`src/lib/appwrite/client.ts`)
+
+Never expose `APPWRITE_API_KEY` to browsers; use `NEXT_PUBLIC_APPWRITE_*` variables only.
+
+### Mandatory Browser Realtime Rules
+1. **Always strip Appwrite `$*` metadata before `.strict()` Zod parsing:** Every Realtime payload includes `$id`, `$sequence`, `$createdAt`, `$updatedAt`, `$permissions`, `$databaseId`, `$tableId`. Always run `stripAppwriteDocumentMetadata(response.payload)` before calling `Schema.safeParse(...)` or validation will fail on every live event.
+2. **Use stringified `Channel.tablesdb(...)` keys & multiplexed subscriptions:** `src/lib/appwrite/client.ts` builds channel strings via `Channel.tablesdb(databaseId).table(tableId).row().toString()` and multiplexes listeners through an internal `subscribeToChannel` with a `150ms` deferred close (`UNSUBSCRIBE_DEFER_MS`) to prevent React StrictMode WebSocket churn.
+3. **Pair WebSockets with polling & deduplication:** Exhibition Wi-Fi drops connections silently. Always combine `subscribeTo*` helpers with `createResilientPoller` and `EventDeduplicator` / `createEventDeduplicator`.
+
+### Authoritative Exports (`src/lib/appwrite/client.ts`)
+* `getAppwriteBrowserClient()`, `getBoothLogoPreviewUrl(...)`, `stripAppwriteDocumentMetadata(raw)`
+* `subscribeToVoteEvents`, `subscribeToBatchEvents`, `subscribeToRegistrationEvents`, `subscribeToCardActivationEvents`, `subscribeToSystemConfigEvents`, `subscribeToAuditEvents`
+* `createResilientPoller`, `EventDeduplicator`, `createEventDeduplicator`
 
 ```typescript
-import { Client, TablesDB, Storage, Functions, ID } from 'node-appwrite';
-import { VoteBroadcastSchema, type VoteBroadcastPayload } from './schemas';
+// Canonical browser subscription + resilient polling usage in a 'use client' component
+useEffect(() => {
 
-let serverClient: Client | null = null;
-let tablesDBClient: TablesDB | null = null;
-let storageClient: Storage | null = null;
-let functionsClient: Functions | null = null;
-
-export function isAppwriteServerConfigured(): boolean {
-
-  const apiKey = process.env.APPWRITE_API_KEY || '';
-  const endpoint = process.env.APPWRITE_ENDPOINT || '';
-
-  if (
-    !apiKey ||
-    apiKey.includes('placeholder') ||
-    apiKey === 'local_appwrite_server_key' ||
-    !endpoint ||
-    endpoint.includes('localhost:8080')
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-export function getServerClient(): {
-  client: Client;
-  tablesDB: TablesDB;
-  storage: Storage;
-  functions: Functions;
-} {
-
-  if (!serverClient) {
-    serverClient = new Client()
-      .setEndpoint(process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1')
-      .setProject(process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027')
-      .setKey(process.env.APPWRITE_API_KEY || 'local_appwrite_server_key');
-
-    tablesDBClient = new TablesDB(serverClient);
-    storageClient = new Storage(serverClient);
-    functionsClient = new Functions(serverClient);
-  }
-
-  return {
-    client: serverClient,
-    tablesDB: tablesDBClient!,
-    storage: storageClient!,
-    functions: functionsClient!,
-  };
-}
-
-// Broadcast sanitized vote event to `itech2027-db.votes` after core OCC commit succeeds
-export async function broadcastVoteEvent(payload: VoteBroadcastPayload): Promise<void> {
-
-  try {
-    const validated = VoteBroadcastSchema.parse(payload);
-    if (!isAppwriteServerConfigured()) {
+  const deduplicator = createEventDeduplicator();
+  const unsubscribe = subscribeToVoteEvents((event) => {
+    if (!deduplicator.shouldProcess(`${event.boothId}:${event.awardId}:${event.timestamp}`)) {
       return;
     }
+    onVoteUpdate(event);
+  });
 
-    const { tablesDB } = getServerClient();
-    const databaseId = process.env.APPWRITE_DATABASE_ID || 'itech2027-db';
-    const tableId = process.env.APPWRITE_VOTES_TABLE_ID || 'votes';
-
-    await tablesDB.createRow({
-      databaseId,
-      tableId,
-      rowId: ID.unique(),
-      data: validated,
-    });
-  } catch (error) {
-    console.warn('[Appwrite Realtime Broadcast Fallback]:', payload?.boothCode, payload?.awardTitle, error);
-  }
-}
-```
-
-### Appwrite Tables, Counters & Cloud Functions
-* **Monotonic Sequences (`sequence_counters`):** Reserve sequential values like `batchNumber` atomically via `Operator.increment(1)` on `itech2027-core.sequence_counters`.
-* **Batch Ceiling (`MAX_BATCH_CARDS = 140`):** Keep bulk `createRows` operations inside a single TablesDB OCC transaction under the 1,000 Appwrite Pro operations/tx ceiling (140 cards x 6 stubs + 140 cards + 1 batch = 981 rows).
-* **Sanitized Realtime Tables (`itech2027-db`):** `votes`, `pdf_batches`, `system_events` (multiplexed by `eventType`: `REGISTRATION_EVENT`, `CARD_BATCH_ACTIVATED`, `SYSTEM_CONFIG_EVENT`, `AUDIT_EVENT`), and `leaderboard_cache`.
-* **Cloud Functions:**
-  - `generate-bingo-pdf`: Asynchronous PDF batch generation and Storage upload.
-  - `compute-leaderboard-snapshot`: Event-driven trigger on `tablesdb.itech2027-core.tables.votes.rows.*.create`, writing aggregated snapshots into `itech2027-db.leaderboard_cache`.
-  - `cleanup-idempotency-sessions`: Scheduled cleanup of expired `idempotency_logs` rows.
-  - `keep-warm-orchestrator` *(Phase 6)*: Manages toggleable Admin Event Mode scaling `itechtivity-2027-site` between `s-4vcpu-4gb` (active, auto-shutoff via `keepWarmExpiresAt`, e.g., 10h) and `s-0.5vcpu-512mb` (idle), pinging `GET /api/health/warm` with a timing-safe `X-Keep-Warm-Secret` header.
-
-## 3. PDF Batch & Booth Logo Storage (`src/lib/appwrite/server.ts`)
-
-Use `InputFile.fromBuffer` imported from `'node-appwrite/file'`. Return `null` when running in local-only mode (`!isAppwriteServerConfigured()`), while production callers require durable upload persistence:
-
-```typescript
-import { ID, Storage } from 'node-appwrite';
-import { InputFile } from 'node-appwrite/file';
-import { getServerClient, isAppwriteServerConfigured } from './server';
-
-export async function uploadBatchPdfToAppwrite(
-  fileBuffer: Buffer,
-  fileName: string
-): Promise<string | null> {
-
-  if (!isAppwriteServerConfigured()) {
-    return null;
-  }
-
-  try {
-    const { storage }: { storage: Storage } = getServerClient();
-    const bucketId = process.env.APPWRITE_STORAGE_BUCKET_ID || 'bingo-cards-pdf';
-    const inputFile = InputFile.fromBuffer(fileBuffer, fileName);
-
-    const uploadedFile = await storage.createFile({
-      bucketId,
-      fileId: ID.unique(),
-      file: inputFile,
-    });
-    return uploadedFile.$id;
-  } catch (error) {
-    console.warn('[Appwrite Storage Upload Fallback]:', error);
-    return null;
-  }
-}
-```
-
-* **Storage Buckets:**
-  - `bingo-cards-pdf` (`APPWRITE_STORAGE_BUCKET_ID`): Stores 4-up A4 batch PDF sheets (`uploadBatchPdfToAppwrite`, `downloadBatchPdfFromAppwrite`).
-  - `booth-logos` (`APPWRITE_BOOTH_LOGOS_BUCKET_ID`): Stores booth logos. Use `storage.getFilePreview` with WebP transformation for optimized UI views, and `downloadBoothLogoFromAppwrite` (3 MB bounded stream guard, 5s timeout) for raw PNG/JPEG buffers required by PDFKit.
-
-## 4. Realtime WebSockets (`Channel.tablesdb`) & Resilient Polling (`src/lib/appwrite/client.ts`)
-
-Browser subscriptions must initialize `Client` lazily, check `canUseAppwriteRealtime()` (guarding missing/local endpoints and mixed HTTP/HTTPS contexts), build channel strings with `Channel.tablesdb(...)`, validate every payload with `.safeParse(...)`, and pair WebSockets with `createResilientPoller` and `EventDeduplicator` for venue Wi-Fi disruptions:
-
-```typescript
-import { Channel, Client, Realtime } from 'appwrite';
-import { VoteBroadcastSchema, type VoteBroadcastPayload } from './schemas';
-
-let clientInstance: Client | null = null;
-let realtimeInstance: Realtime | null = null;
-
-export function getAppwriteBrowserClient(): Client {
-
-  if (!clientInstance) {
-    clientInstance = new Client()
-      .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1')
-      .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID || 'itechtivity-2027');
-  }
-
-  return clientInstance;
-}
-
-function getAppwriteRealtime(): Realtime {
-
-  if (!realtimeInstance) {
-    realtimeInstance = new Realtime(getAppwriteBrowserClient());
-  }
-
-  return realtimeInstance;
-}
-
-function canUseAppwriteRealtime(): boolean {
-
-  const endpoint = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT || '';
-
-  if (
-    !endpoint ||
-    endpoint.includes('localhost:8080') ||
-    (typeof window !== 'undefined' &&
-      window.location.protocol === 'https:' &&
-      endpoint.startsWith('http://'))
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-export function subscribeToVoteEvents(
-  onVoteUpdate: (data: VoteBroadcastPayload) => void
-): () => void {
-
-  if (!canUseAppwriteRealtime()) {
-    return () => {};
-  }
-
-  const databaseId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || 'itech2027-db';
-  const tableId = process.env.NEXT_PUBLIC_APPWRITE_VOTES_TABLE_ID || 'votes';
-  const channel = Channel.tablesdb(databaseId).table(tableId).row();
-
-  let unsubscribe: (() => void) | null = null;
-
-  void getAppwriteRealtime()
-    .subscribe(channel, (response) => {
-
-      if (response.events.some((event) => event.includes('.create') || event.includes('.update'))) {
-        const parsed = VoteBroadcastSchema.safeParse(response.payload);
-        if (parsed.success) {
-          onVoteUpdate(parsed.data);
-        } else {
-          console.warn('Realtime vote payload schema mismatch:', parsed.error);
-        }
-      }
-    })
-    .then((subscription) => {
-
-      unsubscribe = () => {
-        void subscription.close();
-      };
-    })
-    .catch((error) => {
-
-      console.warn('Realtime vote subscription fallback active:', error);
-    });
+  const poller = createResilientPoller(refreshLiveTallies, {
+    initialIntervalMs: 10000,
+  });
+  poller.start();
 
   return () => {
-    unsubscribe?.();
+    unsubscribe();
+    poller.stop();
   };
-}
+}, [onVoteUpdate, refreshLiveTallies]);
 ```
 
-Use the matching client helpers in `src/lib/appwrite/client.ts` for other `itech2027-db` streams: `subscribeToBatchEvents`, `subscribeToRegistrationEvents`, `subscribeToCardActivationEvents`, `subscribeToSystemConfigEvents`, `subscribeToAuditEvents`, `createResilientPoller`, and `EventDeduplicator`.
+---
+
+## 5. Verification
+Run `npm run test:ws` for Realtime/WebSocket changes, `npm run test:e2e:flow` for TablesDB mutations, and `npm run test:smoke` after deploying to Appwrite Sites (`npm run deploy:functions`, `npm run deploy:site`).

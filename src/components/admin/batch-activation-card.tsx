@@ -227,7 +227,7 @@ export function BatchActivationCard({
                         Batch #{batch.batchNumber}
                       </span>
                       {batch.firstSerial && batch.lastSerial && (
-                        <span className="font-mono text-[11px] text-neutral-600 truncate select-text">
+                        <span className="font-mono tabular-nums text-xs text-neutral-700 truncate select-text">
                           {batch.firstSerial} – {batch.lastSerial}
                         </span>
                       )}
@@ -235,7 +235,7 @@ export function BatchActivationCard({
                   </div>
 
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="font-mono text-[11px] font-semibold text-neutral-800 border border-neutral-300 px-2 py-0.5 rounded">
+                    <span className="font-mono tabular-nums text-xs font-semibold text-neutral-800 border border-neutral-300 px-2 py-0.5 rounded">
                       {batch.counts.activated}/{batch.totalCards} Active
                     </span>
                     {isExpanded ? (
@@ -281,12 +281,12 @@ export function BatchActivationCard({
 
                           <div className="flex items-center gap-1.5 flex-shrink-0">
                             <span
-                              className={`font-mono text-[10px] uppercase px-1.5 py-0.5 rounded border ${
+                              className={`font-mono text-xs uppercase px-1.5 py-0.5 rounded border ${
                                 isSelected
                                   ? "border-white text-white"
                                   : card.status === "ACTIVATED"
                                     ? "border-neutral-900 text-neutral-900 font-bold"
-                                    : "border-neutral-300 text-neutral-600"
+                                    : "border-neutral-300 text-neutral-700"
                               }`}
                             >
                               {card.status}

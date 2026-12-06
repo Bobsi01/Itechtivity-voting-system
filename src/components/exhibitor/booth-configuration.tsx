@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Building2,
+  ChevronDown,
   Lock,
   MapPin,
   Users,
@@ -59,7 +60,9 @@ export function BoothConfiguration() {
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [teamMembers, setTeamMembers] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
+  const [logoLoadError, setLogoLoadError] = useState(false);
   const [coverUrl, setCoverUrl] = useState("");
+  const isFetchingRef = useRef(false);
 
   // Form State for Co-Exhibitor Creation
   const [newMemberEmail, setNewMemberEmail] = useState("");
@@ -68,6 +71,8 @@ export function BoothConfiguration() {
 
   const loadBoothData = useCallback(async () => {
 
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -88,6 +93,7 @@ export function BoothConfiguration() {
         setWebsiteUrl(b.websiteUrl || "");
         setTeamMembers(b.teamMembers || "");
         setLogoUrl(b.logoUrl || "");
+        setLogoLoadError(false);
         setCoverUrl(b.coverUrl || "");
       } else {
         setErrorMessage(boothData.message || boothData.error || "Failed to load booth details.");
@@ -99,6 +105,7 @@ export function BoothConfiguration() {
     } catch {
       setErrorMessage("Network error occurred while loading booth details.");
     } finally {
+      isFetchingRef.current = false;
       setIsLoading(false);
     }
   }, []);
@@ -217,27 +224,27 @@ export function BoothConfiguration() {
 
   return (
     <div className="space-y-6 w-full max-w-md lg:max-w-4xl mx-auto pb-12">
-      {/* Read-Only Parameters Sub-Card */}
+      {/* Read-Only Booth Info & Floor Location Sub-Card */}
       <section
         aria-labelledby="readonly-params-heading"
-        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4"
+        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4 bg-white"
       >
         <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3">
           <div className="flex items-center gap-2 min-w-0">
             <Lock className="w-4 h-4 text-neutral-700 flex-shrink-0" />
-            <h2 id="readonly-params-heading" className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-              Assigned Parameters (Admin-Governed)
+            <h2 id="readonly-params-heading" className="text-base font-semibold tracking-tight text-neutral-900">
+              Your Booth Info
             </h2>
           </div>
-          <span className="text-[10px] font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-600 whitespace-nowrap shrink-0">
-            Read-Only
+          <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-700 whitespace-nowrap shrink-0">
+            Managed by Admin
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {/* Booth Code */}
           <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
+            <span className="text-[11px] font-mono text-neutral-600 uppercase tracking-wider block">
               Booth Code
             </span>
             <span className="font-mono text-sm font-bold text-neutral-900 block truncate">
@@ -247,7 +254,7 @@ export function BoothConfiguration() {
 
           {/* Map Slot with Visual Badge */}
           <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
+            <span className="text-[11px] font-mono text-neutral-600 uppercase tracking-wider block">
               Floor Map Slot
             </span>
             <div className="flex items-center gap-1.5">
@@ -260,99 +267,85 @@ export function BoothConfiguration() {
 
           {/* Table Assignment */}
           <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
+            <span className="text-[11px] font-mono text-neutral-600 uppercase tracking-wider block">
               Table Number
             </span>
-            <span className="font-mono text-xs font-semibold text-neutral-800 block truncate">
+            <span className="font-mono text-xs font-semibold text-neutral-900 block truncate">
               {booth.tableNumber || "Unassigned"}
             </span>
           </div>
 
           {/* Degree Program */}
           <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
+            <span className="text-[11px] font-mono text-neutral-600 uppercase tracking-wider block">
               Academic Program
             </span>
-            <span className="font-mono text-xs font-semibold text-neutral-800 block truncate">
+            <span className="font-mono text-xs font-semibold text-neutral-900 block truncate">
               {booth.programCode || "General CSD"}
             </span>
           </div>
 
           {/* Capstone Category */}
           <div className="border border-neutral-200 p-2.5 rounded space-y-1 sm:col-span-2 lg:col-span-1">
-            <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider block">
+            <span className="text-[11px] font-mono text-neutral-600 uppercase tracking-wider block">
               Award Category
             </span>
-            <span className="font-mono text-xs font-semibold text-neutral-800 block break-words">
+            <span className="font-mono text-xs font-semibold text-neutral-900 block break-words">
               {booth.capstoneCategory}
             </span>
           </div>
         </div>
 
-        <p className="text-[11px] font-mono text-neutral-500">
-          Note: Floor slot, booth code, table assignment, and award category can only be changed by event administrators.
-        </p>
-      </section>
-
-      {/* Floor Map Assigned Location Preview */}
-      <section
-        aria-labelledby="floormap-preview-heading"
-        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4"
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-neutral-700 flex-shrink-0" />
-            <h2 id="floormap-preview-heading" className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-              Assigned Venue Floor Location
-            </h2>
-          </div>
-          <span className="text-[10px] font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-600">
-            {booth.mapSlot ? `Slot ${booth.mapSlot}` : "Unassigned"}
-          </span>
-        </div>
-
-        <p className="text-xs font-mono text-neutral-600">
+        <p className="text-xs text-neutral-600">
           {booth.mapSlot
-            ? `Your booth is assigned to slot ${booth.mapSlot}. Below is your location on the 40-box exhibition hall map.`
-            : "No floor map slot has been assigned to your booth yet. Please contact event administrators to reserve a floor location."}
+            ? `Assigned to floor slot ${booth.mapSlot}. Contact event administrators to update booth assignments.`
+            : "No floor map slot assigned yet. Contact event administrators to reserve a floor location or update assignments."}
         </p>
 
-        <details>
-          <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold underline">View floor map</summary>
-        <VenueFloorMap
-          booths={
-            booth.mapSlot
-              ? [
-                  {
-                    code: booth.code,
-                    projectTitle: booth.projectTitle,
-                    mapSlot: booth.mapSlot,
-                    tableNumber: booth.tableNumber,
-                    capstoneCategory: booth.capstoneCategory,
-                  },
-                ]
-              : []
-          }
-          mode="exhibitor-preview"
-          highlightedSlot={booth.mapSlot}
-        />
+        <details className="group border-t border-neutral-200 pt-3">
+          <summary className="min-h-11 flex items-center justify-between gap-2 cursor-pointer text-sm font-semibold text-neutral-900 list-none [&::-webkit-details-marker]:hidden touch-manipulation select-none">
+            <span className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-neutral-700" />
+              <span>View venue floor map</span>
+            </span>
+            <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="pt-3">
+            <VenueFloorMap
+              booths={
+                booth.mapSlot
+                  ? [
+                      {
+                        code: booth.code,
+                        projectTitle: booth.projectTitle,
+                        mapSlot: booth.mapSlot,
+                        tableNumber: booth.tableNumber,
+                        capstoneCategory: booth.capstoneCategory,
+                      },
+                    ]
+                  : []
+              }
+              mode="exhibitor-preview"
+              highlightedSlot={booth.mapSlot}
+            />
+          </div>
         </details>
       </section>
 
       {/* Editable Metadata Form Card */}
       <section
         aria-labelledby="booth-metadata-heading"
-        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4"
+        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4 bg-white"
       >
         <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-neutral-700 flex-shrink-0" />
-            <h2 id="booth-metadata-heading" className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-              Capstone Showcase Profile
+            <h2 id="booth-metadata-heading" className="text-base font-semibold tracking-tight text-neutral-900">
+              Public Showcase Profile
             </h2>
           </div>
-          <span className="text-[10px] font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-600">
-            Self-Service
+          <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-700">
+            Editable
           </span>
         </div>
 
@@ -360,7 +353,7 @@ export function BoothConfiguration() {
           {/* Project Title */}
           <div className="space-y-1.5">
             <label htmlFor="booth-project-title" className="font-bold text-neutral-800 block">
-              Project Title <span className="text-neutral-500">*</span>
+              Project Title <span className="text-neutral-700">*</span>
             </label>
             <input
               id="booth-project-title"
@@ -371,9 +364,9 @@ export function BoothConfiguration() {
               value={projectTitle}
               onChange={(e) => setProjectTitle(e.target.value)}
               placeholder="e.g. AgriSense: Autonomous Crop Analytics"
-              className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+              className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
             />
-            <p className="text-[11px] font-mono text-neutral-500">
+            <p className="text-xs font-mono text-neutral-700">
               Official title displayed on public showcase listings and voting certificates.
             </p>
           </div>
@@ -384,7 +377,7 @@ export function BoothConfiguration() {
               <label htmlFor="booth-description" className="font-bold text-neutral-800">
                 Capstone Synopsis / Description
               </label>
-              <span className="font-mono text-[10px] text-neutral-500">
+              <span className="font-mono tabular-nums text-xs text-neutral-700">
                 {description.length} / 1000
               </span>
             </div>
@@ -395,7 +388,7 @@ export function BoothConfiguration() {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Provide a concise summary of the project problem, methodology, and key features..."
-              className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[100px]"
+              className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[100px]"
             />
           </div>
 
@@ -412,14 +405,14 @@ export function BoothConfiguration() {
                 value={websiteUrl}
                 onChange={(e) => setWebsiteUrl(e.target.value)}
                 placeholder="https://example.com/project"
-                className="w-full pl-3 pr-10 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full pl-3 pr-10 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
               {websiteUrl.trim() && (
                 <a
                   href={websiteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-neutral-600 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
                   aria-label="Open portfolio URL in new tab"
                 >
                   <ExternalLink className="w-4 h-4" />
@@ -434,7 +427,7 @@ export function BoothConfiguration() {
               <label htmlFor="booth-team-members" className="font-bold text-neutral-800">
                 Team Members Roster (Showcase Display)
               </label>
-              <span className="font-mono text-[10px] text-neutral-500">
+              <span className="font-mono tabular-nums text-xs text-neutral-700">
                 {teamMembers.length} / 300
               </span>
             </div>
@@ -445,9 +438,9 @@ export function BoothConfiguration() {
               value={teamMembers}
               onChange={(e) => setTeamMembers(e.target.value)}
               placeholder="e.g. Juan Dela Cruz, Maria Santos, Pedro Penduko"
-              className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+              className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
             />
-            <p className="text-[11px] font-mono text-neutral-500">
+            <p className="text-xs font-mono text-neutral-700">
               Formatted author list shown to attendees. To grant teammates login access to scan, use the Co-Exhibitors section below.
             </p>
           </div>
@@ -463,22 +456,29 @@ export function BoothConfiguration() {
                 id="booth-logo-url"
                 type="text"
                 value={logoUrl}
-                onChange={(e) => setLogoUrl(e.target.value)}
+                onChange={(e) => {
+                  setLogoUrl(e.target.value);
+                  setLogoLoadError(false);
+                }}
                 placeholder="https://example.com/logo.png"
-                className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
               {logoUrl.trim() && (
                 <div className="border border-neutral-200 rounded p-2 flex items-center gap-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={logoUrl}
-                    alt="Logo preview"
-                    className="w-8 h-8 object-contain rounded border border-neutral-300"
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
-                    }}
-                  />
-                  <span className="font-mono text-[10px] text-neutral-600 truncate">Logo preview active</span>
+                  {logoLoadError ? (
+                    <span className="font-mono text-xs text-neutral-700">Unable to load logo preview</span>
+                  ) : (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={logoUrl}
+                        alt="Logo preview"
+                        className="w-8 h-8 object-contain rounded border border-neutral-300"
+                        onError={() => setLogoLoadError(true)}
+                      />
+                      <span className="font-mono text-xs text-neutral-700 truncate">Logo preview active</span>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -494,12 +494,12 @@ export function BoothConfiguration() {
                 value={coverUrl}
                 onChange={(e) => setCoverUrl(e.target.value)}
                 placeholder="https://example.com/banner.jpg"
-                className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
               {coverUrl.trim() && (
                 <div className="border border-neutral-200 rounded p-2 flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-neutral-600 flex-shrink-0" />
-                  <span className="font-mono text-[10px] text-neutral-600 truncate">Cover banner configured</span>
+                  <ImageIcon className="w-4 h-4 text-neutral-700 flex-shrink-0" />
+                  <span className="font-mono text-xs text-neutral-700 truncate">Cover banner configured</span>
                 </div>
               )}
             </div>
@@ -510,17 +510,17 @@ export function BoothConfiguration() {
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 border border-neutral-900 hover:border-neutral-700 text-xs font-bold uppercase tracking-wider rounded text-neutral-900 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-50 touch-manipulation select-none"
+              className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 text-sm font-semibold rounded transition-all active:scale-[0.98] inline-flex items-center justify-center gap-2 disabled:opacity-50 touch-manipulation select-none"
             >
               {isSaving ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Saving Configuration...</span>
+                  <span>Saving Profile...</span>
                 </>
               ) : (
                 <>
                   <Save className="w-4 h-4" />
-                  <span>Save Booth Configuration</span>
+                  <span>Save Booth Profile</span>
                 </>
               )}
             </button>
@@ -531,17 +531,17 @@ export function BoothConfiguration() {
       {/* Co-Exhibitor Team Management Sub-Card */}
       <section
         aria-labelledby="coexhibitor-heading"
-        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4"
+        className="border border-neutral-300 rounded-lg p-4 sm:p-5 space-y-4 bg-white"
       >
         <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3">
           <div className="flex items-center gap-2 min-w-0">
             <Users className="w-4 h-4 text-neutral-700 flex-shrink-0" />
             <div>
-              <h2 id="coexhibitor-heading" className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                Co-Exhibitor Scanner Accounts
+              <h2 id="coexhibitor-heading" className="text-base font-semibold tracking-tight text-neutral-900">
+                Teammate Scanner Accounts
               </h2>
-              <p className="text-[11px] font-mono text-neutral-500">
-                Accounts authorized to sign in and scan ticket stubs for Booth {booth.code}
+              <p className="text-xs text-neutral-600">
+                Teammates authorized to sign in and scan voting stubs for Booth {booth.code}
               </p>
             </div>
           </div>
@@ -569,10 +569,10 @@ export function BoothConfiguration() {
                     </span>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0 text-right">
-                    <span className="font-mono text-[10px] border border-neutral-300 px-1.5 py-0.5 rounded text-neutral-600">
+                    <span className="font-mono text-xs border border-neutral-300 px-1.5 py-0.5 rounded text-neutral-700">
                       {member.role}
                     </span>
-                    <span className="font-mono text-[10px] text-neutral-600 hidden sm:inline">
+                    <span className="font-mono tabular-nums text-xs text-neutral-700 hidden sm:inline">
                       {new Date(member.createdAt).toLocaleDateString([], { month: "short", day: "2-digit" })}
                     </span>
                   </div>
@@ -584,7 +584,7 @@ export function BoothConfiguration() {
 
         {/* Add New Co-Exhibitor Form */}
         <form onSubmit={handleCreateMember} className="border-t border-neutral-200 pt-4 space-y-3 text-xs">
-          <div className="flex items-center gap-1.5 text-neutral-800 font-bold uppercase tracking-wider text-[11px]">
+          <div className="flex items-center gap-1.5 text-neutral-800 font-bold uppercase tracking-wider text-xs">
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add New Co-Exhibitor Account</span>
           </div>
@@ -593,7 +593,7 @@ export function BoothConfiguration() {
             {/* Full Name */}
             <div className="space-y-1">
               <label htmlFor="member-fullname" className="font-semibold text-neutral-800 block">
-                Full Name <span className="text-neutral-500">*</span>
+                Full Name <span className="text-neutral-700">*</span>
               </label>
               <input
                 id="member-fullname"
@@ -604,14 +604,14 @@ export function BoothConfiguration() {
                 value={newMemberName}
                 onChange={(e) => setNewMemberName(e.target.value)}
                 placeholder="Maria Santos"
-                className="w-full px-3 py-2 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
 
             {/* Email */}
             <div className="space-y-1">
               <label htmlFor="member-email" className="font-semibold text-neutral-800 block">
-                Institutional Email <span className="text-neutral-500">*</span>
+                Institutional Email <span className="text-neutral-700">*</span>
               </label>
               <input
                 id="member-email"
@@ -620,14 +620,14 @@ export function BoothConfiguration() {
                 value={newMemberEmail}
                 onChange={(e) => setNewMemberEmail(e.target.value)}
                 placeholder="santos.m@ucc.edu.ph"
-                className="w-full px-3 py-2 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
 
             {/* Initial Password */}
             <div className="space-y-1">
               <label htmlFor="member-password" className="font-semibold text-neutral-800 block">
-                Initial Password <span className="text-neutral-500">*</span>
+                Initial Password <span className="text-neutral-700">*</span>
               </label>
               <input
                 id="member-password"
@@ -638,29 +638,26 @@ export function BoothConfiguration() {
                 value={newMemberPassword}
                 onChange={(e) => setNewMemberPassword(e.target.value)}
                 placeholder="Min 6 characters"
-                className="w-full px-3 py-2 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
           </div>
 
-          <div className="pt-1 flex items-center justify-between gap-3">
-            <p className="text-[11px] font-mono text-neutral-500">
-              The teammate will be immediately bound to Booth {booth.code} with scanner permissions.
-            </p>
+          <div className="pt-1 flex justify-end">
             <button
               type="submit"
               disabled={isCreatingMember}
-              className="min-h-[44px] px-5 py-2 border border-neutral-900 hover:border-neutral-700 text-xs font-bold uppercase tracking-wider rounded text-neutral-900 transition-colors inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation select-none flex-shrink-0"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 text-sm font-semibold rounded transition-all active:scale-[0.98] inline-flex items-center justify-center gap-1.5 disabled:opacity-50 touch-manipulation select-none flex-shrink-0"
             >
               {isCreatingMember ? (
                 <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Creating Account...</span>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Adding Teammate...</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span>Add Account</span>
+                  <CheckCircle className="w-4 h-4" />
+                  <span>Add Teammate</span>
                 </>
               )}
             </button>

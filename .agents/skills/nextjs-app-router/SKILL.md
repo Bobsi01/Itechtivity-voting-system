@@ -21,7 +21,7 @@ description: >-
 
 ## 2. Async Request APIs (`params` & `searchParams`)
 
-In Next.js 16 (`next@^16.4.1` in `package.json`), both page `searchParams`/`params` and dynamic route `context.params` are Promises and must be awaited:
+In Next.js 16 (resolve the exact installed version from `package.json`), both page `searchParams`/`params` and dynamic Route Handler `context.params` are Promises and must be awaited:
 
 ```tsx
 // src/app/exhibitor/page.tsx
@@ -57,14 +57,15 @@ export async function GET(request: Request, context: RouteContext) {
 
 ## 3. Edge Middleware Perimeter & Dual-Stage Session Verification
 
-* **Edge Perimeter (`src/middleware.ts`):** Verifies the `itech2027_session` cookie HMAC-SHA256 signature via Web Crypto (`crypto.subtle`) and enforces coarse route-role boundaries across `/admin`, `/production`, `/registration`, `/exhibitor`, `/presentation`, and `/api/*`.
+* **Edge Perimeter (`src/middleware.ts`):** Verifies the `itech2027_session` cookie HMAC-SHA256 signature via Web Crypto (`crypto.subtle`), checks `Date.now() > session.expiresAt`, and enforces coarse route-role boundaries across `/admin`, `/production`, `/registration`, `/exhibitor`, `/presentation`, and `/api/*`. Public API exemptions: `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/presets` (dev-only), `/api/cards/validate`, and `/api/health/warm`.
 * **Handler / Page Verification (`src/lib/auth/session.ts`):**
-  - `getVerifiedSessionClaims()`: Fast in-memory HMAC and expiration check on the session cookie before running pre-DB QR verification.
-  - `getCurrentUser()`: Re-validates `accountVersion`, `role`, and `boothId` against Appwrite TablesDB (`itech2027-core` / `users` table via `src/lib/db/tablesdb.ts`) so password resets or booth reassignments revoke stale sessions immediately.
+  - `getVerifiedSessionClaims()`: Fast in-memory HMAC and `expiresAt` check on the session cookie before running pre-DB QR verification.
+  - `getCurrentUser()`: Re-validates live `accountVersion` (`user.$updatedAt`), `role`, and `boothId` against `itech2027-core.users` via `src/lib/db/tablesdb.ts` so password resets or booth reassignments revoke stale sessions immediately.
+* **Defense-in-Depth Rule:** Always verify session and role inside every Route Handler even when `src/middleware.ts` protects the path.
 
 ## 4. Route Organization (`src/app/`)
 
-Production deploys onto Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`, `buildSpecification: 's-4vcpu-4gb'`, ephemeral `scopes`) using flat role-based routes (no `(auth)` or `(dashboard)` route groups) and REST-style Route Handlers (mutations do not use `'use server'` Server Actions):
+Production deploys onto Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`, `buildSpecification: 's-4vcpu-4gb'`) using flat role-based routes (no `(auth)` or `(dashboard)` route groups) and REST-style Route Handlers (mutations do **not** use `'use server'` Server Actions):
 
 ```text
 src/app/
@@ -83,46 +84,41 @@ src/app/
     ├── booths/
     ├── cards/
     ├── exhibitor/
-    ├── health/
-    │   └── warm/
-    │       └── route.ts
+    ├── health/warm/route.ts
     ├── history/
     ├── production/
     ├── programs/
     ├── registration/
-    └── vote/
-        └── route.ts
+    └── vote/route.ts
 ```
 
-Note: `GET /api/health/warm` (Phase 6 Keep-Warm Orchestrator) must authenticate requests with a timing-safe `X-Keep-Warm-Secret` header check against `KEEP_WARM_SECRET`.
+`GET /api/health/warm` (used by `keep-warm-orchestrator`) authenticates requests with a timing-safe `X-Keep-Warm-Secret` header match against `KEEP_WARM_SECRET`.
 
 ## 5. Authenticated, Bounded Route Handler Pattern (`src/app/api/vote/route.ts`)
 
-Always use Web `Request`, enforce session/role claims, apply rate limits, validate headers (`Idempotency-Key`), parse bounded JSON with `readBoundedJson` (`@/lib/security/request-body`), return HTTP `400` on invalid request schemas, verify booth ownership, and verify HMAC signatures in memory before database writes:
+Follow the exact pre-DB ordering so invalid or tampered requests never hit Appwrite TablesDB:
+1. Verify signed session claims (`getVerifiedSessionClaims`) and role (`EXHIBITOR` or `ADMIN`).
+2. Enforce per-session input rate limit (`vote-input:${session.userId}:${session.accountVersion}`, 90/min) and validate `Idempotency-Key` via `validateIdempotencyKey` (`@/lib/security/idempotency`).
+3. Parse bounded JSON with `readBoundedJson` (`@/lib/security/request-body`), validate with Zod (using Appwrite ID regex `^[a-zA-Z0-9_.-]+$` for `boothId`, never `.uuid()`), and enforce `EXHIBITOR` booth binding (`session.boothId === boothId`).
+4. Verify QR HMAC signature in memory (`verifyStubPayload`).
+5. Revalidate live user status (`getCurrentUser`), enforce secondary booth rate limit (`vote:${session.boothId || clientIp}`, 45/min), check idempotency receipt, and execute `runTablesDbTransaction`.
 
 ```typescript
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { validateIdempotencyKey } from '@/lib/security/idempotency';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
 import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 
 const VoteRequestSchema = z.object({
   qrPayload: z.string().min(5).max(512),
-  boothId: z.string().uuid(),
+  boothId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_.-]+$/),
 });
-
-const IdempotencyKeySchema = z
-  .string()
-  .trim()
-  .min(8)
-  .max(128)
-  .regex(/^[a-zA-Z0-9:._-]+$/);
 
 export async function POST(request: Request) {
 
-  // 1. Verify signed session claims and role boundary
   const session = await getVerifiedSessionClaims();
   if (!session) {
     return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });
@@ -131,19 +127,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: 'FORBIDDEN_ROLE' }, { status: 403 });
   }
 
-  // 2. Enforce rate limit and mandatory Idempotency-Key header
-  const rateCheck = rateLimiter.check(`vote-input:${session.userId}:${session.accountVersion}`, 90, 60 * 1000);
-  if (!rateCheck.allowed) {
+  const clientIp = getClientIp(request);
+  const inputLimit = rateLimiter.check(`vote-input:${session.userId}:${session.accountVersion}`, 90, 60 * 1000);
+  if (!inputLimit.allowed) {
     return NextResponse.json({ success: false, error: 'RATE_LIMIT_EXCEEDED' }, { status: 429 });
   }
 
-  const parsedKey = IdempotencyKeySchema.safeParse(request.headers.get('idempotency-key'));
-  if (!parsedKey.success) {
+  const rawIdempotencyKey = validateIdempotencyKey(request.headers.get('idempotency-key'));
+  if (!rawIdempotencyKey) {
     return NextResponse.json({ success: false, error: 'MISSING_IDEMPOTENCY_KEY' }, { status: 400 });
   }
 
   try {
-    // 3. Parse bounded JSON body and verify booth scope
     const body = await readBoundedJson(request);
     const parsed = VoteRequestSchema.safeParse(body);
     if (!parsed.success) {
@@ -155,19 +150,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'FORBIDDEN_BOOTH_MISMATCH' }, { status: 403 });
     }
 
-    // 4. Verify QR HMAC signature in memory before touching Appwrite TablesDB
+    // Verify QR HMAC signature in memory before touching Appwrite TablesDB
     const cryptoCheck = verifyStubPayload(qrPayload.trim(), getVerifiedHmacSecret());
     if (!cryptoCheck.isValid || !cryptoCheck.data) {
       return NextResponse.json({ success: false, error: 'TAMPERED_OR_INVALID_QR_CODE' }, { status: 400 });
     }
 
-    // 5. Revalidate live account status and execute atomic TablesDB OCC transaction
-    const currentUser = await getCurrentUser();
-    if (!currentUser) {
+    if (!await getCurrentUser()) {
       return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });
     }
 
-    return NextResponse.json({ success: true, clientIp: getClientIp(request) });
+    const boothLimit = rateLimiter.check(`vote:${session.boothId || clientIp}`, 45, 60 * 1000);
+    if (!boothLimit.allowed) {
+      return NextResponse.json({ success: false, error: 'RATE_LIMIT_EXCEEDED' }, { status: 429 });
+    }
+
+    // Proceed to idempotency lookup and runTablesDbTransaction (see qr-crypto-idempotency skill)
+    return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof RequestBodyError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });

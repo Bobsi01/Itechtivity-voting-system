@@ -96,11 +96,11 @@ export function SearchableProgramPicker({
         aria-controls={optionsId}
         onClick={() => setIsOpen(!isOpen)}
         disabled={isLoading}
-        className={`w-full px-3 py-2 text-left border rounded min-h-[44px] flex items-center justify-between transition-colors bg-white ${
+        className={`w-full px-3 py-2 text-left border rounded min-h-[44px] flex items-center justify-between transition-colors bg-white touch-manipulation select-none ${
           isOpen ? "border-neutral-900 ring-1 ring-neutral-900" : "border-neutral-300 hover:border-neutral-700"
         }`}
       >
-        <span className={`text-sm truncate ${value ? "text-neutral-900 font-medium" : "text-neutral-500"}`}>
+        <span className={`text-sm truncate ${value ? "text-neutral-900 font-medium" : "text-neutral-700"}`}>
           {isLoading ? "Loading programs..." : displayLabel}
         </span>
         <ChevronDown
@@ -118,6 +118,8 @@ export function SearchableProgramPicker({
             <Search className="w-4 h-4 text-neutral-600 flex-shrink-0" />
             <input
               ref={searchInputRef}
+              id={`${optionsId}-search`}
+              name="programSearch"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -139,7 +141,7 @@ export function SearchableProgramPicker({
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="p-2 text-neutral-600 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                className="p-2 text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
                 aria-label="Clear search"
               >
                 <X className="w-4 h-4" />
@@ -159,11 +161,11 @@ export function SearchableProgramPicker({
                     key={opt.code}
                     type="button"
                     onClick={() => handleSelect(opt.code)}
-                    className="w-full px-3 py-2.5 text-left text-xs flex items-center justify-between hover:bg-neutral-50 transition-colors min-h-[44px]"
+                    className="w-full px-3 py-2.5 text-left text-xs flex items-center justify-between hover:bg-neutral-50 transition-colors min-h-[44px] touch-manipulation select-none"
                   >
                     <span className="min-w-0 pr-2 block">
                       <span className="font-bold text-neutral-900 font-mono">{opt.code}</span>
-                      <span className="text-neutral-500 mx-1.5">-</span>
+                      <span className="text-neutral-700 mx-1.5">-</span>
                       <span className="text-neutral-800">{opt.name}</span>
                     </span>
                     {isSelected && (
@@ -174,14 +176,14 @@ export function SearchableProgramPicker({
               })
             ) : (
               <div className="p-3 text-center space-y-2">
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-neutral-700">
                   No program matching <strong className="font-bold">&quot;{searchQuery}&quot;</strong>
                 </p>
                 {searchQuery.trim() && (
                   <button
                     type="button"
                     onClick={handleCustomSubmit}
-                    className="w-full py-2 px-3 border border-neutral-900 rounded text-xs font-semibold text-neutral-900 hover:bg-neutral-900 hover:text-white transition-colors min-h-[44px]"
+                    className="w-full py-2 px-3 border border-neutral-900 rounded text-xs font-semibold text-neutral-900 hover:bg-neutral-900 hover:text-white transition-colors min-h-[44px] touch-manipulation select-none"
                   >
                     Use custom: &quot;{searchQuery.trim().toUpperCase()}&quot;
                   </button>

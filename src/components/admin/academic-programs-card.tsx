@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookOpen, Plus, Trash2, Check, RefreshCw, X } from "lucide-react";
+import { BookOpen, ChevronDown, Plus, Trash2, Check, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 
 interface AcademicProgramItem {
@@ -131,11 +131,11 @@ export function AcademicProgramsCard() {
         <div className="flex items-center gap-2.5">
           <BookOpen className="w-5 h-5 text-neutral-800" strokeWidth={1.75} />
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-              Academic Degree Programs Configuration
+            <h2 className="text-base font-semibold tracking-tight text-neutral-900">
+              Academic Degree Programs
             </h2>
             <p className="text-xs text-neutral-600">
-              Configured programs appear in the registration desk searchable dropdown picker
+              Configured programs appear in the registration desk dropdown picker.
             </p>
           </div>
         </div>
@@ -154,12 +154,12 @@ export function AcademicProgramsCard() {
       {/* 2-Column Responsive Layout for Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Column 1: Add New Program Form */}
-        <details className="border border-neutral-300 rounded-lg p-3">
-          <summary className="min-h-11 flex items-center cursor-pointer font-semibold text-sm underline">Add academic program</summary>
-        <form onSubmit={handleCreateProgram} className="border border-neutral-200 p-4 rounded-lg space-y-3">
-          <span className="text-xs font-bold uppercase tracking-wider text-neutral-900 block">
-            Add New Academic Program
-          </span>
+        <details className="group border border-neutral-300 rounded-lg bg-white">
+          <summary className="min-h-11 px-4 py-3 flex items-center justify-between gap-2 cursor-pointer font-semibold text-base tracking-tight text-neutral-900 list-none [&::-webkit-details-marker]:hidden touch-manipulation select-none">
+            <span>Add Academic Program</span>
+            <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+        <form onSubmit={handleCreateProgram} className="border-t border-neutral-200 p-4 space-y-3">
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
@@ -203,7 +203,7 @@ export function AcademicProgramsCard() {
             <button
               type="submit"
               disabled={isSubmitting || !newCode.trim() || !newName.trim()}
-              className="px-4 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded font-semibold text-xs transition-colors disabled:opacity-50 min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none whitespace-nowrap shrink-0"
+              className="px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded font-semibold text-sm transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>{isSubmitting ? "Adding..." : "Add Program"}</span>

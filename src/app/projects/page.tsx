@@ -10,6 +10,7 @@ import {
   type BoothRow,
 } from "@/lib/db/tablesdb";
 import { BoothDirectory, type PublicBoothItem, type PublicAwardItem } from "@/components/public/booth-directory";
+import { ProjectsMobileNav } from "@/components/public/projects-mobile-nav";
 import styles from "./projects.module.css";
 
 export const metadata: Metadata = {
@@ -74,6 +75,17 @@ export default async function ProjectsPage({ searchParams }: {
     <main className={styles.page}>
       <header className={styles.header}>
         <Link href="/" className={styles.wordmark} aria-label="Itechtivity 2027 home">ITECHTIVITY <span>2027</span></Link>
+        <ProjectsMobileNav
+          activeId={activeView}
+          items={[
+            ...PROJECT_VIEWS.map((item) => ({
+              id: item.id,
+              label: item.label,
+              href: item.id === "directory" ? "/projects" : `/projects?view=${item.id}`,
+            })),
+            { id: "validate", label: "Validate card", href: "/validate" },
+          ]}
+        />
         <nav className={styles.navigation} aria-label="Exhibition navigation">
           {PROJECT_VIEWS.map((item) => (
             <Link key={item.id} href={item.id === "directory" ? "/projects" : `/projects?view=${item.id}`}
@@ -88,8 +100,24 @@ export default async function ProjectsPage({ searchParams }: {
       <section className={styles.intro} aria-labelledby="projects-title">
         <div>
           <Link href="/" className={styles.homeLink}><ArrowLeft size={16} aria-hidden="true" /> Back to home</Link>
-          <h1 id="projects-title">Capstone projects</h1>
-          <p className={styles.introDescription}>Find a group, visit their booth, and meet the people behind the project.</p>
+          <h1 id="projects-title">
+            {activeView === "map"
+              ? "Floor map"
+              : activeView === "rules"
+                ? "Voting guide"
+                : activeView === "awards"
+                  ? "Awards"
+                  : "Capstone projects"}
+          </h1>
+          <p className={styles.introDescription}>
+            {activeView === "map"
+              ? "Locate capstone booths across the exhibition hall."
+              : activeView === "rules"
+                ? "How physical bingo cards and award stubs work at the booths."
+                : activeView === "awards"
+                  ? "Six award categories open for community voting."
+                  : "Find a group, visit their booth, and meet the people behind the project."}
+          </p>
         </div>
         <div className={styles.introAside}>
           <div className={styles.stats}>
@@ -103,7 +131,9 @@ export default async function ProjectsPage({ searchParams }: {
 
       <footer className={styles.footer}>
         <p>University of Caloocan City <span>Computer Studies Department</span></p>
-        <Link href="/#how-to-vote">New to the showcase? Read the voting guide <ArrowUpRight size={16} aria-hidden="true" /></Link>
+        {activeView !== "rules" && (
+          <Link href="/projects?view=rules">New to the showcase? Read the voting guide <ArrowUpRight size={16} aria-hidden="true" /></Link>
+        )}
       </footer>
     </main>
   );

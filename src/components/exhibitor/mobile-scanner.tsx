@@ -45,9 +45,12 @@ export function MobileScanner() {
   const [scanFlash, setScanFlash] = useState<"success" | "error" | null>(null);
   const isProcessingScanRef = useRef<boolean>(false);
   const pendingScanRef = useRef<{ payload: string; boothId: string; key: string } | null>(null);
+  const isFetchingTallyRef = useRef<boolean>(false);
 
   const fetchBoothTally = useCallback(async (overrideBoothId?: string) => {
 
+    if (isFetchingTallyRef.current) return;
+    isFetchingTallyRef.current = true;
     try {
       const targetId = overrideBoothId ?? selectedAdminBoothId;
       const url = targetId ? `/api/booths?boothId=${encodeURIComponent(targetId)}` : "/api/booths";
@@ -72,6 +75,8 @@ export function MobileScanner() {
       }
     } catch (err) {
       console.warn("Failed to fetch booth tally telemetry:", err);
+    } finally {
+      isFetchingTallyRef.current = false;
     }
   }, [selectedAdminBoothId]);
 
@@ -257,13 +262,10 @@ export function MobileScanner() {
             </div>
           )}
 
-          {/* Booth Header & Scoped Identity (Fixed layout with min-w-0 and flex-shrink-0 to prevent button overlap) */}
+          {/* Booth Header & Scoped Identity */}
           <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <span className="text-xs font-mono uppercase tracking-wider text-neutral-700 block">
-              Booth Scanner Session
-            </span>
             <h2 className="text-base font-bold text-neutral-900 line-clamp-2 break-words">
               {boothData ? `${boothData.code}: ${boothData.projectTitle}` : "Loading booth..."}
             </h2>
@@ -312,11 +314,47 @@ export function MobileScanner() {
           </p>
         </div>
       )}
+      {/* Visual Feedback Banner — pinned directly below scanner for immediate confirmation */}
+      {lastScanResult && (
+        <div
+          role="status" aria-live="polite"
+          className={`p-4 border-2 rounded-lg transition-all bg-white ${
+            lastScanResult.success
+              ? "border-neutral-900"
+              : "border-neutral-700 border-dashed"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            {lastScanResult.success ? (
+              <CheckCircle2 className="w-5 h-5 text-neutral-900 flex-shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-5 h-5 text-neutral-800 flex-shrink-0 mt-0.5" />
+            )}
+            <div className="flex-1 min-w-0">
+              <span className="text-xs font-mono uppercase tracking-wider text-neutral-600">
+                {lastScanResult.success ? "Vote Recorded" : "Scan Rejected"}
+              </span>
+              <p className="text-sm font-bold text-neutral-900">{lastScanResult.message}</p>
+              {lastScanResult.awardTitle && (
+                <p className="text-xs font-semibold text-neutral-800 mt-1">
+                  Award: {lastScanResult.awardTitle}
+                </p>
+              )}
+              {lastScanResult.stubSerial && (
+                <p className="text-xs font-mono text-neutral-600 select-text">
+                  Stub: #{lastScanResult.stubSerial}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <button
         type="button"
         aria-expanded={showManualInput}
         onClick={() => setShowManualInput(!showManualInput)}
-        className="min-h-11 w-full border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors touch-manipulation select-none"
+        className="min-h-11 w-full border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors touch-manipulation select-none"
       >
         <Keyboard className="w-4 h-4" />
         <span>{showManualInput ? "Hide Manual Entry" : "Manual Stub Entry"}</span>
@@ -334,11 +372,11 @@ export function MobileScanner() {
           className="border border-neutral-300 p-4 rounded-lg bg-white space-y-3"
         >
           <div className="space-y-1">
-            <label htmlFor="manual-stub-input" className="text-xs font-semibold text-neutral-800 uppercase tracking-wider">
+            <label htmlFor="manual-stub-input" className="text-sm font-semibold text-neutral-900">
               Stub Serial + PIN or QR Token
             </label>
             <p className="text-xs text-neutral-600">
-              Enter the Stub Serial and 8-character PIN printed on the stub (Serial.PIN) or paste the encoded QR token
+              Type the Stub Serial and 8-character PIN printed on the stub (Serial.PIN) or paste the QR token.
             </p>
             <input
               id="manual-stub-input"
@@ -348,7 +386,7 @@ export function MobileScanner() {
               value={manualInputText}
               onChange={(e) => setManualInputText(e.target.value)}
               disabled={!isVotingOpen}
-              placeholder={isVotingOpen ? "e.g. B27-B01-0001-S1.9F4A2C8E or QR token" : "Voting is paused"}
+              placeholder={isVotingOpen ? "e.g. B27-B01-0001-S1.9F4A2C8E" : "Voting is paused"}
               className="w-full px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
             />
           </div>
@@ -356,86 +394,50 @@ export function MobileScanner() {
           <button
             type="submit"
             disabled={!isVotingOpen || isSubmitting || !manualInputText.trim()}
-            className="w-full py-2.5 px-4 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded font-semibold text-xs transition-colors disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-1.5 touch-manipulation select-none active:bg-neutral-800"
+            className="w-full py-2.5 px-4 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded font-semibold text-sm transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center justify-center gap-1.5 touch-manipulation select-none"
           >
-            {!isVotingOpen ? "Voting Temporarily Frozen" : isSubmitting ? "Submitting Vote..." : "Process Manual Stub Vote"}
-            <ArrowRight className="w-3.5 h-3.5" />
+            {!isVotingOpen ? "Voting Temporarily Frozen" : isSubmitting ? "Submitting Vote..." : "Record Manual Vote"}
+            <ArrowRight className="w-4 h-4" />
           </button>
         </form>
-      )}
-
-      {/* Visual Feedback Banner */}
-      {lastScanResult && (
-        <div
-          role="status" aria-live="polite"
-          className={`p-4 border rounded-lg transition-all bg-white ${
-            lastScanResult.success
-              ? "border-neutral-900"
-              : "border-neutral-400 border-dashed"
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            {lastScanResult.success ? (
-              <CheckCircle2 className="w-5 h-5 text-neutral-900 flex-shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-neutral-700 flex-shrink-0 mt-0.5" />
-            )}
-            <div className="flex-1 min-w-0">
-              <span className="text-xs font-mono uppercase tracking-wider text-neutral-600">
-                {lastScanResult.success ? "Scan Result: Success" : "Scan Result: Error"}
-              </span>
-              <p className="text-sm font-bold text-neutral-900">{lastScanResult.message}</p>
-              {lastScanResult.awardTitle && (
-                <p className="text-xs font-semibold text-neutral-800 mt-1">
-                  Award: {lastScanResult.awardTitle}
-                </p>
-              )}
-              {lastScanResult.stubSerial && (
-                <p className="text-xs font-mono text-neutral-600 select-text">
-                  Stub: #{lastScanResult.stubSerial}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
       )}
     </div>
 
       {/* Column 2: Scoped Booth Live Tally & Scan History */}
       <div className="space-y-4">
         <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-300 pb-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center justify-between gap-2 border-b border-neutral-300 pb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setActiveTallyTab("tally")}
-                className={`text-xs uppercase tracking-wider px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap ${
+                className={`text-xs uppercase tracking-wider px-2.5 sm:px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
                   activeTallyTab === "tally"
                     ? "border border-neutral-900 text-neutral-900"
-                    : "border border-neutral-300 text-neutral-600 hover:border-neutral-700"
+                    : "border border-neutral-300 text-neutral-700 hover:border-neutral-700"
                 }`}
               >
                 <Award className="w-3.5 h-3.5 flex-shrink-0" />
-                <span>Award Tallies</span>
+                <span>Tallies</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTallyTab("history")}
-                className={`text-xs uppercase tracking-wider px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap ${
+                className={`text-xs uppercase tracking-wider px-2.5 sm:px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
                   activeTallyTab === "history"
                     ? "border border-neutral-900 text-neutral-900"
-                    : "border border-neutral-300 text-neutral-600 hover:border-neutral-700"
+                    : "border border-neutral-300 text-neutral-700 hover:border-neutral-700"
                 }`}
               >
                 <History className="w-3.5 h-3.5 flex-shrink-0" />
-                <span>Scan History</span>
-                <span className="font-mono text-[11px] border border-neutral-300 px-1 rounded">
+                <span>History</span>
+                <span className="font-mono tabular-nums text-xs border border-neutral-300 px-1 rounded">
                   {boothData?.recentScans.length ?? 0}
                 </span>
               </button>
             </div>
 
-            <span className="font-mono text-sm font-bold text-neutral-900 select-text whitespace-nowrap">
+            <span className="font-mono tabular-nums text-sm font-bold text-neutral-900 select-text whitespace-nowrap shrink-0">
               {boothData?.totalVotes ?? 0} {(boothData?.totalVotes ?? 0) === 1 ? "Vote" : "Votes"}
             </span>
           </div>
@@ -443,53 +445,20 @@ export function MobileScanner() {
           {activeTallyTab === "tally" ? (
             <div className="space-y-1.5 divide-y divide-neutral-200">
               {!boothData || boothData.awardTallies.length === 0 ? (
-                <p className="text-xs text-neutral-600 text-center py-2">
+                <p className="text-xs text-neutral-700 text-center py-2">
                   No votes recorded yet for this booth.
                 </p>
               ) : (
                 boothData.awardTallies.map((tally) => (
-                  <div key={tally.slotNumber} className="pt-1.5 flex items-center justify-between text-xs">
-                    <span className="text-neutral-800 font-medium">
+                  <div key={tally.slotNumber} className="pt-1.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-neutral-800 font-medium min-w-0 truncate">
                       Slot {tally.slotNumber}: {tally.awardTitle}
                     </span>
-                    <span className="font-mono font-bold text-neutral-900 border border-neutral-300 px-2 py-0.5 rounded select-text">
+                    <span className="font-mono tabular-nums font-bold text-neutral-900 border border-neutral-300 px-2 py-0.5 rounded select-text shrink-0">
                       {tally.count}
                     </span>
                   </div>
                 ))
-              )}
-
-              {boothData && boothData.recentScans.length > 0 && (
-                <div className="pt-3 border-t border-neutral-200 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-mono uppercase tracking-wider text-neutral-600">
-                    <div className="flex items-center gap-1.5">
-                      <History className="w-3.5 h-3.5 text-neutral-700" />
-                      <span>Latest Scans</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTallyTab("history")}
-                      className="text-xs font-semibold text-neutral-900 underline underline-offset-2 min-h-[44px] flex items-center"
-                    >
-                      View All ({boothData.recentScans.length})
-                    </button>
-                  </div>
-                  <div className="divide-y divide-neutral-100 max-h-48 overflow-y-auto">
-                    {boothData.recentScans.slice(0, 10).map((scan, idx) => (
-                      <div key={`${scan.scannedAt}-${idx}`} className="py-1 flex items-center justify-between text-xs">
-                        <div className="min-w-0 pr-2">
-                          <span className="font-medium text-neutral-800 truncate block">{scan.awardTitle}</span>
-                          {scan.stubSerial && (
-                            <span className="font-mono text-[11px] text-neutral-700 select-text">#{scan.stubSerial}</span>
-                          )}
-                        </div>
-                        <span className="font-mono text-xs text-neutral-600 flex-shrink-0">
-                          {new Date(scan.scannedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
               )}
             </div>
           ) : (
@@ -505,12 +474,12 @@ export function MobileScanner() {
                   value={scanSearchQuery}
                   onChange={(e) => setScanSearchQuery(e.target.value)}
                   placeholder="Search stub serial or award..."
-                  className="w-full pl-9 pr-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                  className="w-full pl-9 pr-3 py-2 text-base font-mono placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
                 />
               </div>
 
               {(!boothData || boothData.recentScans.length === 0) ? (
-                <p className="text-xs text-neutral-600 font-mono text-center py-4">
+                <p className="text-xs text-neutral-700 font-mono text-center py-4">
                   No verified scans recorded for this booth.
                 </p>
               ) : (
@@ -530,16 +499,16 @@ export function MobileScanner() {
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-neutral-900 truncate">{scan.awardTitle}</span>
                             {scan.slotNumber && (
-                              <span className="font-mono text-[10px] border border-neutral-300 px-1 rounded text-neutral-600">
+                              <span className="font-mono text-xs border border-neutral-300 px-1 rounded text-neutral-700 shrink-0">
                                 Slot {scan.slotNumber}
                               </span>
                             )}
                           </div>
-                          <span className="font-mono text-[11px] text-neutral-600 select-text block">
+                          <span className="font-mono tabular-nums text-xs text-neutral-700 select-text block">
                             Stub: {scan.stubSerial || "Verified QR"}
                           </span>
                         </div>
-                        <div className="text-right flex-shrink-0 font-mono text-[11px] text-neutral-700">
+                        <div className="text-right flex-shrink-0 font-mono tabular-nums text-xs text-neutral-700">
                           <div>{new Date(scan.scannedAt).toLocaleDateString([], { month: "short", day: "numeric" })}</div>
                           <div>{new Date(scan.scannedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</div>
                         </div>

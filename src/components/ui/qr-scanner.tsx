@@ -117,10 +117,24 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
   }, [status, stop]);
 
   return (
-    <section aria-label="QR scanner" className="space-y-3 border border-neutral-300 rounded-lg p-3">
-      <div className={`relative w-full mx-auto overflow-hidden border border-neutral-300 rounded ${status === "active" ? "aspect-square max-w-[280px]" : "h-20"}`}>
-        <video ref={videoRef} muted playsInline aria-label="Camera preview" className="h-full w-full object-cover" />
-        {status !== 'active' && <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-neutral-900">{status === 'starting' ? 'Starting camera...' : 'Camera is inactive'}</p>}
+    <section aria-label="QR scanner" className="space-y-3 border border-neutral-300 rounded-lg p-3.5 bg-white">
+      <div className={`relative w-full mx-auto overflow-hidden rounded ${status === "active" ? "aspect-square max-w-[280px] border border-neutral-900" : "min-h-14 py-3 border border-dashed border-neutral-300 bg-neutral-50"}`}>
+        <video ref={videoRef} muted playsInline aria-label="Camera preview" className={status === "active" ? "h-full w-full object-cover" : "hidden"} />
+        {status !== 'active' && (
+          <div className="flex items-center justify-center gap-2 px-3 text-center text-sm text-neutral-700">
+            {status === 'starting' ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-neutral-900 flex-shrink-0" />
+                <span>Starting camera...</span>
+              </>
+            ) : (
+              <>
+                <Camera className="w-4 h-4 text-neutral-700 flex-shrink-0" />
+                <span>Ready to scan QR codes</span>
+              </>
+            )}
+          </div>
+        )}
       </div>
       {status === 'active' && cameras.length > 1 && (
         <button
@@ -129,7 +143,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
             const index = cameras.findIndex((camera) => camera.deviceId === activeCameraId);
             void start(cameras[(index + 1) % cameras.length].deviceId);
           }}
-          className="min-h-11 w-full border border-neutral-300 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-neutral-800 transition-colors"
+          className="min-h-11 w-full border border-neutral-300 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-neutral-800 transition-colors touch-manipulation select-none"
         >
           <FlipHorizontal className="w-4 h-4" />
           <span>Switch Camera</span>
@@ -153,7 +167,11 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
             stop();
           }
         }}
-        className="w-full min-h-11 border border-neutral-900 hover:border-neutral-700 rounded px-3 py-2 font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
+        className={`w-full min-h-11 rounded px-3 py-2.5 font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] touch-manipulation select-none ${
+          status === 'inactive'
+            ? "border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800"
+            : "border border-neutral-900 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white"
+        }`}
       >
         {status === 'starting' ? (
           <>
@@ -195,7 +213,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
             type="button"
             disabled={readingImage}
             onClick={() => fileRef.current?.click()}
-            className="w-full min-h-11 border border-neutral-300 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-neutral-800 transition-colors disabled:opacity-50"
+            className="w-full min-h-11 border border-neutral-300 bg-white hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-neutral-800 transition-colors disabled:opacity-50 touch-manipulation select-none"
           >
             {readingImage ? (
               <>

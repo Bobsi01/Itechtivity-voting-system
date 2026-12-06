@@ -74,11 +74,11 @@ export function SimpleSelect({
         aria-controls={optionsId}
         onClick={() => setIsOpen(!isOpen)}
         aria-label={ariaLabel}
-        className={`w-full px-3 py-2 text-left border rounded min-h-[44px] flex items-center justify-between transition-colors bg-white ${
+        className={`w-full px-3 py-2 text-left border rounded min-h-[44px] flex items-center justify-between transition-colors bg-white touch-manipulation select-none ${
           isOpen ? "border-neutral-900 ring-1 ring-neutral-900" : "border-neutral-300 hover:border-neutral-700"
         }`}
       >
-        <span className={`text-sm truncate ${value ? "text-neutral-900 font-medium font-mono" : "text-neutral-500"}`}>
+        <span className={`text-sm truncate ${value ? "text-neutral-900 font-medium font-mono" : "text-neutral-700"}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
@@ -100,7 +100,7 @@ export function SimpleSelect({
                 key={opt.value}
                 type="button"
                 onClick={() => handleSelect(opt.value)}
-                className="w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between hover:bg-neutral-50 transition-colors min-h-[44px] font-mono font-medium"
+                className="w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between hover:bg-neutral-50 transition-colors min-h-[44px] font-mono font-medium touch-manipulation select-none"
               >
                 <span className={isSelected ? "font-bold text-neutral-900" : "text-neutral-700"}>
                   {opt.label}

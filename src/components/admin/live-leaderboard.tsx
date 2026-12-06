@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { Shield, Lock, Unlock, RefreshCw, Trophy, Users, History, Edit2, Check, X, Pause, Play, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { Shield, Lock, Unlock, RefreshCw, Trophy, Users, History, Edit2, Check, X, Pause, Play, Search, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   subscribeToVoteEvents,
   subscribeToCardActivationEvents,
@@ -68,6 +68,7 @@ export function LiveLeaderboard() {
   const [awardDrafts, setAwardDrafts] = useState<Record<number, string>>({});
   const [showFreezeConfirm, setShowFreezeConfirm] = useState<boolean>(false);
   const [showPauseRegistrationConfirm, setShowPauseRegistrationConfirm] = useState<boolean>(false);
+  const [showLockConfirm, setShowLockConfirm] = useState<boolean>(false);
 
   const fetchStats = async () => {
 
@@ -231,6 +232,16 @@ export function LiveLeaderboard() {
     }
   };
 
+  const handleToggleLockClick = () => {
+
+    if (!stats) return;
+    if (!stats.config.isAwardsLocked) {
+      setShowLockConfirm(true);
+      return;
+    }
+    void handleToggleLock();
+  };
+
   const handleToggleLock = async () => {
 
     if (!stats) return;
@@ -337,7 +348,7 @@ export function LiveLeaderboard() {
 
   if (!stats) {
     return (
-      <div className="p-12 text-center text-xs font-mono text-neutral-500">
+      <div className="p-12 text-center text-xs font-mono text-neutral-700">
         Loading administrative telemetry...
       </div>
     );
@@ -398,7 +409,7 @@ export function LiveLeaderboard() {
 
           <button
             type="button"
-            onClick={handleToggleLock}
+            onClick={handleToggleLockClick}
             disabled={isUpdatingConfig}
             className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
           >
@@ -453,21 +464,21 @@ export function LiveLeaderboard() {
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-500">Cards Printed</span>
-          <p className="text-2xl font-bold text-neutral-900 font-mono mt-0.5 select-text">{stats.counts.totalCards}</p>
+          <span className="text-xs font-mono uppercase text-neutral-700">Cards Printed</span>
+          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">{stats.counts.totalCards}</p>
         </div>
         <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-500">Cards Bound (Sales)</span>
-          <p className="text-2xl font-bold text-neutral-900 font-mono mt-0.5 select-text">{stats.counts.activatedCards}</p>
+          <span className="text-xs font-mono uppercase text-neutral-700">Cards Bound (Sales)</span>
+          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">{stats.counts.activatedCards}</p>
         </div>
         <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-500">Total Scanned Votes</span>
-          <p className="text-2xl font-bold text-neutral-900 font-mono mt-0.5 select-text">{stats.counts.totalVotes}</p>
+          <span className="text-xs font-mono uppercase text-neutral-700">Total Scanned Votes</span>
+          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">{stats.counts.totalVotes}</p>
         </div>
         <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-500">Redemption Rate</span>
+          <span className="text-xs font-mono uppercase text-neutral-700">Redemption Rate</span>
           <p className="text-xs text-neutral-700">Used stubs / activated stubs</p>
-          <p className="text-2xl font-bold text-neutral-900 font-mono mt-0.5 select-text">
+          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">
             {stats.counts.activatedCards > 0
               ? `${Math.round((stats.counts.totalVotes / (stats.counts.activatedCards * 6)) * 100)}%`
               : "0%"}
@@ -479,34 +490,32 @@ export function LiveLeaderboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Column 1: Configuration, Demographics & Activity Logs */}
         <div className="space-y-6 lg:order-first">
-          <details className="border border-neutral-300 rounded-lg p-3">
-            <summary className="min-h-11 flex items-center cursor-pointer font-semibold text-sm underline">Award configuration and totals</summary>
+          <details className="group border border-neutral-300 rounded-lg bg-white">
+            <summary className="min-h-11 px-4 py-3 flex items-center justify-between gap-2 cursor-pointer font-semibold text-base tracking-tight text-neutral-900 list-none [&::-webkit-details-marker]:hidden touch-manipulation select-none">
+              <span className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-neutral-800" />
+                <span>Award Slots & Totals</span>
+                <span className="text-xs font-mono font-normal border border-neutral-300 px-2 py-0.5 rounded text-neutral-700">
+                  {stats.config.isAwardsLocked ? "Locked" : "Unlocked"}
+                </span>
+              </span>
+              <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+            </summary>
           {/* 6 Award Slots Breakdown & Editor */}
           {stats.awards && stats.awards.length > 0 && (
-        <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-300 pb-2">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-neutral-800" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                Award Slots Configuration & Tally (6 Slots)
-              </h3>
+        <div className="border-t border-neutral-200 p-4 space-y-3 bg-white">
+          {!stats.config.isAwardsLocked && !isEditingAwards && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleStartEditAwards}
+                className="flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] touch-manipulation select-none"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Edit Slot Titles</span>
+              </button>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-800">
-                {stats.config.isAwardsLocked ? "Locked" : "Unlocked"}
-              </span>
-              {!stats.config.isAwardsLocked && !isEditingAwards && (
-                <button
-                  type="button"
-                  onClick={handleStartEditAwards}
-                  className="flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px]"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit Slot Titles</span>
-                </button>
-              )}
-            </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
             {stats.awards.map((award) => (
@@ -550,7 +559,7 @@ export function LiveLeaderboard() {
                 type="button"
                 onClick={() => setIsEditingAwards(false)}
                 disabled={isUpdatingConfig}
-                className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px]"
+                className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] touch-manipulation select-none"
               >
                 <X className="w-4 h-4" />
                 <span>Cancel</span>
@@ -570,16 +579,20 @@ export function LiveLeaderboard() {
       )}
 
           </details>
-      <details className="border border-neutral-300 rounded-lg p-3">
-        <summary className="min-h-11 flex items-center cursor-pointer font-semibold text-sm underline">Attendance and recent registrations</summary>
+      <details className="group border border-neutral-300 rounded-lg bg-white">
+        <summary className="min-h-11 px-4 py-3 flex items-center justify-between gap-2 cursor-pointer font-semibold text-base tracking-tight text-neutral-900 list-none [&::-webkit-details-marker]:hidden touch-manipulation select-none">
+          <span className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-neutral-800" />
+            <span>Attendance & Recent Registrations</span>
+          </span>
+          <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
       {/* Demographics Summary */}
-      <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
-        <div className="flex items-center gap-2 border-b border-neutral-300 pb-2">
-          <Users className="w-4 h-4 text-neutral-800" />
-          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-            Attendance Demographics (Cards Purchased)
+      <div className="border-t border-neutral-200 p-4 space-y-4 bg-white">
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-700">
+            Cards Purchased by Category
           </h3>
-        </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {stats.demographics.map((demo) => (
             <div key={demo.buyerType} className="border border-neutral-200 p-2.5 rounded">
@@ -592,15 +605,15 @@ export function LiveLeaderboard() {
             </div>
           ))}
         </div>
-      </div>
+        </div>
 
       {/* Recent Attendee Activity Logs (Displaying Program Year Section format, e.g. BSCS 1 A) */}
       {stats.recentRegistrations && stats.recentRegistrations.length > 0 && (
-        <div className="border border-neutral-300 rounded-lg p-4 space-y-3 bg-white">
-          <div className="flex items-center gap-2 border-b border-neutral-200 pb-2">
+        <div className="border-t border-neutral-200 pt-4 space-y-3">
+          <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-neutral-800" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-              Recent Attendee Registrations & Class Logs
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-700">
+              Recent Attendee Registrations
             </h3>
           </div>
 
@@ -637,6 +650,7 @@ export function LiveLeaderboard() {
           </div>
         </div>
       )}
+      </div>
       </details>
       </div>
 
@@ -647,11 +661,11 @@ export function LiveLeaderboard() {
         <div className="p-4 border-b border-neutral-300 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-neutral-900" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-900">
+            <h2 className="text-base font-semibold tracking-tight text-neutral-900">
               Global Booth Live Standings
             </h2>
           </div>
-          <span className="text-xs font-mono text-neutral-600">Updates every 5 seconds</span>
+          <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-800">Live</span>
         </div>
 
         <div className="p-3 space-y-2">
@@ -667,33 +681,10 @@ export function LiveLeaderboard() {
               value={boothSearch}
               onChange={(event) => { setBoothSearch(event.target.value); setStandingsPage(0); }}
               placeholder="Search booth code or project..."
-              className="min-h-11 w-full border border-neutral-300 rounded pl-9 pr-3 text-base font-mono"
+              className="min-h-11 w-full border border-neutral-300 rounded pl-9 pr-3 text-base font-mono placeholder:text-neutral-500"
             />
           </div>
-          <div className="flex items-center justify-between gap-2 text-sm font-mono text-xs">
-            <button
-              type="button"
-              aria-label="Previous standings page"
-              disabled={page === 0}
-              onClick={() => setStandingsPage(page - 1)}
-              className="min-h-11 border border-neutral-300 hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Previous</span>
-            </button>
-            <span aria-live="polite">Page {page + 1} of {pageCount}</span>
-            <button
-              type="button"
-              aria-label="Next standings page"
-              disabled={page + 1 >= pageCount}
-              onClick={() => setStandingsPage(page + 1)}
-              className="min-h-11 border border-neutral-300 hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors"
-            >
-              <span>Next</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-          {filteredStandings.length === 0 && <p role="status" className="text-xs text-neutral-500 font-mono py-2">No matching booths.</p>}
+          {filteredStandings.length === 0 && <p role="status" className="text-xs text-neutral-700 font-mono py-2">No matching booths.</p>}
         </div>
         <div className="divide-y divide-neutral-200">
           {filteredStandings.slice(page * 10, (page + 1) * 10).map((booth) => (
@@ -713,7 +704,7 @@ export function LiveLeaderboard() {
                   </div>
                   <p className="text-xs text-neutral-600 font-mono truncate select-text">{booth.category}</p>
                   {Object.keys(booth.awardCounts).length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 pt-1.5 text-[11px] font-mono text-neutral-700">
+                    <div className="flex flex-wrap items-center gap-1 pt-1.5 text-xs font-mono tabular-nums text-neutral-700">
                       {Object.entries(booth.awardCounts).map(([awardTitle, count]) => (
                         <span key={awardTitle} className="border border-neutral-200 px-1.5 py-0.5 rounded select-text">
                           {awardTitle}: {count}
@@ -725,16 +716,80 @@ export function LiveLeaderboard() {
               </div>
 
               <div className="flex items-center flex-shrink-0 pl-2">
-                <span className="font-mono text-base font-bold text-neutral-900 border border-neutral-900 px-3 py-1 rounded select-text">
+                <span className="font-mono tabular-nums text-base font-bold text-neutral-900 border border-neutral-900 px-3 py-1 rounded select-text">
                   {booth.totalVotes}
                 </span>
               </div>
             </div>
           ))}
         </div>
+        {pageCount > 1 && (
+          <div className="p-3 border-t border-neutral-200 flex items-center justify-between gap-2 text-xs font-mono">
+            <button
+              type="button"
+              aria-label="Previous standings page bottom"
+              disabled={page === 0}
+              onClick={() => setStandingsPage(page - 1)}
+              className="min-h-11 border border-neutral-300 hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Previous</span>
+            </button>
+            <span>Page {page + 1} of {pageCount}</span>
+            <button
+              type="button"
+              aria-label="Next standings page bottom"
+              disabled={page + 1 >= pageCount}
+              onClick={() => setStandingsPage(page + 1)}
+              className="min-h-11 border border-neutral-300 hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
       </div>
       </div>
+
+      {/* Lock Configuration Confirmation Modal */}
+      {showLockConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lock-config-dialog-title"
+          className="fixed inset-0 h-dvh w-screen z-50 flex items-center justify-center p-4 bg-black/50"
+        >
+          <div className="bg-white border border-neutral-300 rounded-lg max-w-md w-full p-6 space-y-4 shadow-lg">
+            <h3 id="lock-config-dialog-title" className="text-base font-bold text-neutral-900">
+              Lock Award Configuration?
+            </h3>
+            <p className="text-xs text-neutral-700 leading-relaxed">
+              Locking the award configuration freezes all 6 award slot titles for card printing and stage presentation. You can unlock later if needed.
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLockConfirm(false)}
+                className="px-4 py-2 border border-neutral-300 bg-white text-neutral-800 hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLockConfirm(false);
+                  void handleToggleLock();
+                }}
+                disabled={isUpdatingConfig}
+                className="px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded text-xs font-bold transition-colors min-h-[44px] touch-manipulation select-none disabled:opacity-50"
+              >
+                Confirm Lock Configuration
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Emergency Freeze Confirmation Modal */}
       {showFreezeConfirm && (
@@ -742,7 +797,7 @@ export function LiveLeaderboard() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="freeze-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+          className="fixed inset-0 h-dvh z-50 flex items-center justify-center p-4 bg-black/50"
         >
           <div className="bg-white border border-neutral-300 rounded-lg max-w-md w-full p-6 space-y-4 shadow-lg">
             <h3 id="freeze-dialog-title" className="text-base font-bold text-neutral-900 uppercase">
@@ -781,7 +836,7 @@ export function LiveLeaderboard() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="pause-registration-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+          className="fixed inset-0 h-dvh z-50 flex items-center justify-center p-4 bg-black/50"
         >
           <div className="bg-white border border-neutral-300 rounded-lg max-w-md w-full p-6 space-y-4 shadow-lg">
             <h3 id="pause-registration-dialog-title" className="text-base font-bold text-neutral-900 uppercase">

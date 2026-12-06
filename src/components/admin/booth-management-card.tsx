@@ -289,7 +289,7 @@ export function BoothManagementCard() {
             className="p-2.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
             aria-label="Refresh booths"
           >
-            <RefreshCw className={`w-4 h-4 text-neutral-700 ${isLoading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
@@ -312,31 +312,33 @@ export function BoothManagementCard() {
           />
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2 text-xs font-mono">
-          <button
-            type="button"
-            aria-label="Previous registry page"
-            disabled={page === 0}
-            onClick={() => setPageIndex(page - 1)}
-            className="min-h-11 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            <span>Previous</span>
-          </button>
-          <span aria-live="polite" className="px-2 font-semibold">
-            Page {page + 1} of {pageCount} ({filteredBooths.length} booths)
-          </span>
-          <button
-            type="button"
-            aria-label="Next registry page"
-            disabled={page + 1 >= pageCount}
-            onClick={() => setPageIndex(page + 1)}
-            className="min-h-11 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
-          >
-            <span>Next</span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
+        {pageCount > 1 && (
+          <div className="flex items-center justify-between sm:justify-end gap-2 text-xs font-mono tabular-nums">
+            <button
+              type="button"
+              aria-label="Previous registry page"
+              disabled={page === 0}
+              onClick={() => setPageIndex(page - 1)}
+              className="min-h-11 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Previous</span>
+            </button>
+            <span aria-live="polite" className="px-2 font-semibold">
+              Page {page + 1} of {pageCount} ({filteredBooths.length} booths)
+            </span>
+            <button
+              type="button"
+              aria-label="Next registry page"
+              disabled={page + 1 >= pageCount}
+              onClick={() => setPageIndex(page + 1)}
+              className="min-h-11 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Registered Booths Grid (Card-like Display) */}
@@ -443,7 +445,7 @@ export function BoothManagementCard() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="booth-modal-title"
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto backdrop-blur-sm"
+          className="fixed inset-0 h-dvh w-screen z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-hidden backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               handleCloseModal();

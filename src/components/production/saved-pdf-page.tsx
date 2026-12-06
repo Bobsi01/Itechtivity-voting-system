@@ -54,7 +54,7 @@ export function SavedPdfPage({ url, pageNumber }: SavedPdfPageProps) {
       } catch (cause) {
         if (cancelled) return;
         console.warn('Saved PDF loading failed:', cause);
-        setError('The PDF could not be displayed. Open or download the saved file above.');
+        setError('The PDF could not be displayed. Open or download the saved file below.');
       }
     })();
     return () => {
@@ -85,7 +85,7 @@ export function SavedPdfPage({ url, pageNumber }: SavedPdfPageProps) {
         // Cancellation is expected when switching sheets or resizing the preview.
         if (cancelled) return;
         console.warn('Saved PDF rendering failed:', cause);
-        setError('This page could not be rendered. Open or download the PDF above.');
+        setError('This page could not be rendered. Open or download the PDF below.');
       }
     })();
     return () => { cancelled = true; task?.cancel(); };
@@ -105,12 +105,14 @@ export function SavedPdfPage({ url, pageNumber }: SavedPdfPageProps) {
           <span>Rendering saved PDF page...</span>
         </div>
       )}
-      <canvas
-        ref={canvasRef}
-        role="img"
-        aria-label={`Saved print PDF, sheet ${pageNumber}`}
-        className="w-full h-auto border border-neutral-300"
-      />
+      {!error && (
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`Saved print PDF, sheet ${pageNumber}`}
+          className="w-full h-auto border border-neutral-300"
+        />
+      )}
     </div>
   );
 }

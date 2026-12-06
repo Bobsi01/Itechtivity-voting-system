@@ -199,12 +199,12 @@ export function CardValidator() {
       {activeTab === "camera" && (
         <div className="space-y-3">
           <QrScanner
-            autoStart
+            autoStart={false}
             imageInput
             onDecode={handleQrDecode}
           />
-          <p className="text-xs text-neutral-600 text-center">
-            Point camera at the Master QR code on the Bingo Card or any detachable stub QR.
+          <p className="text-xs text-neutral-700 text-center">
+            Point your camera at the Master QR code on the Bingo Card or any detachable stub QR.
           </p>
         </div>
       )}
@@ -236,7 +236,7 @@ export function CardValidator() {
           <button
             type="submit"
             disabled={isValidating || !manualCode.trim()}
-            className="w-full min-h-11 px-4 py-2 border border-neutral-900 hover:border-neutral-700 rounded text-xs font-bold uppercase tracking-wider text-neutral-900 flex items-center justify-center gap-2 transition-colors disabled:opacity-50 touch-manipulation select-none"
+            className="w-full min-h-11 px-4 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded text-sm font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-40 touch-manipulation select-none"
           >
             {isValidating ? (
               <>
@@ -354,17 +354,17 @@ export function CardValidator() {
             {result.demographics ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span className="text-neutral-500 block text-[11px] uppercase tracking-wide">
+                  <span className="text-neutral-700 block text-xs uppercase tracking-wide">
                     Attendee Name
                   </span>
-                  <span className="font-bold text-neutral-900">
+                  <span className="font-bold text-neutral-900 select-text">
                     {result.demographics.buyerName}
                   </span>
                 </div>
 
                 {result.demographics.academicAffiliation && (
                   <div>
-                    <span className="text-neutral-500 block text-[11px] uppercase tracking-wide">
+                    <span className="text-neutral-700 block text-xs uppercase tracking-wide">
                       Academic Affiliation
                     </span>
                     <span className="font-mono text-neutral-900">
@@ -375,10 +375,10 @@ export function CardValidator() {
 
                 {result.demographics.studentNumber && (
                   <div>
-                    <span className="text-neutral-500 block text-[11px] uppercase tracking-wide">
+                    <span className="text-neutral-700 block text-xs uppercase tracking-wide">
                       Student ID
                     </span>
-                    <span className="font-mono text-neutral-900">
+                    <span className="font-mono tabular-nums text-neutral-900 select-text">
                       {result.demographics.studentNumber}
                     </span>
                   </div>
@@ -386,10 +386,10 @@ export function CardValidator() {
 
                 {result.demographics.registeredAt && (
                   <div>
-                    <span className="text-neutral-500 block text-[11px] uppercase tracking-wide">
+                    <span className="text-neutral-700 block text-xs uppercase tracking-wide">
                       Registration Date
                     </span>
-                    <span className="font-mono text-neutral-900">
+                    <span className="font-mono tabular-nums text-neutral-900">
                       {new Date(result.demographics.registeredAt).toLocaleString()}
                     </span>
                   </div>
@@ -406,20 +406,20 @@ export function CardValidator() {
           {result.stubsSummary && (
             <div className="grid grid-cols-3 gap-2 text-center text-xs">
               <div className="border border-neutral-300 rounded p-2">
-                <span className="text-neutral-500 block text-[11px] uppercase">Total Stubs</span>
-                <span className="font-bold text-base text-neutral-900">
+                <span className="text-neutral-700 block text-xs uppercase">Total Stubs</span>
+                <span className="font-mono tabular-nums font-bold text-base text-neutral-900">
                   {result.stubsSummary.total}
                 </span>
               </div>
               <div className="border border-neutral-300 rounded p-2">
-                <span className="text-neutral-500 block text-[11px] uppercase">Redeemed</span>
-                <span className="font-bold text-base text-neutral-900">
+                <span className="text-neutral-700 block text-xs uppercase">Redeemed</span>
+                <span className="font-mono tabular-nums font-bold text-base text-neutral-900">
                   {result.stubsSummary.redeemed}
                 </span>
               </div>
               <div className="border border-neutral-300 rounded p-2">
-                <span className="text-neutral-500 block text-[11px] uppercase">Available</span>
-                <span className="font-bold text-base text-neutral-900">
+                <span className="text-neutral-700 block text-xs uppercase">Available</span>
+                <span className="font-mono tabular-nums font-bold text-base text-neutral-900">
                   {result.stubsSummary.available}
                 </span>
               </div>
@@ -452,13 +452,13 @@ export function CardValidator() {
                         </span>
                       </div>
 
-                      <span className="font-mono text-[11px] uppercase border border-neutral-300 px-2 py-0.5 rounded text-neutral-900 font-bold">
+                      <span className="font-mono text-xs uppercase border border-neutral-300 px-2 py-0.5 rounded text-neutral-900 font-bold">
                         {stub.status}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between text-[11px] text-neutral-600 gap-2">
-                      <span className="font-mono">{stub.stubSerial}</span>
+                    <div className="flex flex-wrap items-center justify-between text-xs text-neutral-700 gap-2">
+                      <span className="font-mono tabular-nums select-text">{stub.stubSerial}</span>
 
                       {stub.status === "REDEEMED" && stub.votedBooth && (
                         <div className="flex items-center gap-1.5 text-neutral-900 font-medium">
@@ -477,11 +477,11 @@ export function CardValidator() {
                       )}
 
                       {stub.status === "INACTIVE" && (
-                        <span className="text-neutral-500 italic">Unsold (inactive)</span>
+                        <span className="text-neutral-700 italic">Unsold (inactive)</span>
                       )}
 
                       {stub.status === "VOID" && (
-                        <span className="text-neutral-500 italic">Deactivated</span>
+                        <span className="text-neutral-700 italic">Deactivated</span>
                       )}
                     </div>
                   </div>

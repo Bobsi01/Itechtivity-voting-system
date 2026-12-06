@@ -19,7 +19,7 @@
 
 ### Gate 3: Concrete Implementations Over Bloated Abstractions
 * Reject multi-layered factory wrapper classes, provider managers, and premature micro-utilities.
-* Write direct, idiomatic Next.js Server Actions and route handlers. Single clear functions are preferred over multi-level inheritance.
+* Write direct, idiomatic Next.js Route Handlers and Server Components. Single clear functions are preferred over multi-level inheritance.
 
 ### Gate 4: Explicit Error Handling
 * Never write empty or swallowed catch blocks (`catch (e) {}` or `catch (e) { console.log(e); }`).
@@ -27,7 +27,7 @@
 
 ---
 
-## 2. UI Anti-Slop Scope (Strictly Scoped)
+## 2. UI Anti-Slop Scope
 
-UI anti-slop enforcement is strictly limited to the four constraints defined in [UI rules 2-5](ui-ux.md#rule-2-never-use-background-colors-on-text-or-icons): text/icon backgrounds, decorative gradients, redundant eyebrow labels, and repeated information. The separate accessibility and mobile requirements in that file still apply.
+UI anti-slop enforcement enforces [UI rules 2-5](ui-ux.md#rule-2-never-use-background-colors-on-text-or-icons) (zero chromatic text/icon backgrounds, no decorative gradients, no redundant eyebrow labels, no repeated headings/clutter or card-in-card nesting) and [UI rule 14](ui-ux.md#rule-14-state-completeness--venue-resilience) (state completeness and direct operational copy), executed via the 4-pass hardening gate in [anti-slop](../skills/anti-slop/SKILL.md). All other accessibility, contrast, and mobile requirements in `ui-ux.md` still apply.
 

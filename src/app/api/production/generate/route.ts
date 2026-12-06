@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { z } from 'zod';
 import { getCurrentUser } from '@/lib/auth/session';
+import { MAX_BATCH_CARDS } from '@/lib/db/tablesdb';
 import { generateCardBatch } from '@/lib/pdf/local-generator';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 
 const GenerateBatchSchema = z.object({
-  totalCards: z.number().int().min(4).max(200).multipleOf(4),
+  totalCards: z.number().int().min(4).max(MAX_BATCH_CARDS).multipleOf(4),
 });
 
 export async function POST(request: Request) {

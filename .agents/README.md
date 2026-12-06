@@ -17,7 +17,7 @@ Evaluate concrete event-day conditions: intermittent Wi-Fi, constrained containe
 
 ## Evidence and proposals
 
-1. Identify the affected route, action, component, or service and trace its dependencies before proposing a change.
+1. Identify the affected route, handler, component, or service and trace its dependencies before proposing a change.
 2. Explain the failure trigger, current behavior, expected behavior, and practical impact. Label unverified assumptions.
 3. Assess security, concurrency, tenant isolation, compatibility, and recovery implications.
 4. Follow the verification guidance in [AGENTS.md](../AGENTS.md#verification-and-delivery), using isolated data where checks mutate state.

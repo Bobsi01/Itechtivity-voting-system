@@ -87,34 +87,37 @@ export function PdfFileExplorer({
       </div>
 
       {/* Search and Filter Bar */}
-      <div className="p-3 border-b border-neutral-200">
-        <div className="relative">
-          <label htmlFor="batch-search-input" className="sr-only">
-            Search batch number, file, or serial
-          </label>
-          <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            id="batch-search-input"
-            type="text"
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search batch #, file, or serial..."
-            className="w-full pl-9 pr-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
-          />
+      {files.length > 0 && (
+        <div className="p-3 border-b border-neutral-200">
+          <div className="relative">
+            <label htmlFor="batch-search-input" className="sr-only">
+              Search batch number, file, or serial
+            </label>
+            <Search className="w-4 h-4 text-neutral-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              id="batch-search-input"
+              name="batchSearch"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Search batch #, file, or serial..."
+              className="w-full pl-9 pr-3 py-2 text-base font-mono placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+            />
+          </div>
+          <div className="flex items-center justify-between mt-2 text-xs font-mono tabular-nums text-neutral-700">
+            <span>Showing {filteredFiles.length} of {files.length} Batches</span>
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => handleSearchChange("")}
+                className="text-neutral-900 underline hover:no-underline min-h-[44px] flex items-center touch-manipulation select-none"
+              >
+                Clear Search
+              </button>
+            )}
+          </div>
         </div>
-        <div className="flex items-center justify-between mt-2 text-[11px] font-mono text-neutral-600">
-          <span>Showing {filteredFiles.length} of {files.length} Batches</span>
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => handleSearchChange("")}
-              className="text-neutral-900 underline hover:no-underline min-h-[44px] flex items-center touch-manipulation select-none"
-            >
-              Clear Search
-            </button>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* Explorer Content */}
       {error && <p role="alert" className="p-4 text-sm text-neutral-900">{error}{files.length > 0 && " Showing the last loaded batches."}</p>}
@@ -148,11 +151,11 @@ export function PdfFileExplorer({
                   <FileText className="w-5 h-5 text-neutral-700 flex-shrink-0 mt-0.5" strokeWidth={1.75} />
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-neutral-900 truncate select-text">
+                      <span className="font-mono tabular-nums text-xs font-bold text-neutral-900 truncate select-text">
                         Batch #{file.batchNumber}
                       </span>
 
-                      <span className="text-[10px] font-mono border border-neutral-900 px-1.5 py-0.5 rounded text-neutral-900 flex-shrink-0 select-text uppercase">
+                      <span className="text-xs font-mono border border-neutral-900 px-1.5 py-0.5 rounded text-neutral-900 flex-shrink-0 select-text uppercase">
                         {file.status || "COMPLETED"}
                       </span>
                     </div>
@@ -167,13 +170,13 @@ export function PdfFileExplorer({
                       <p>{formatFileSize(file.fileSizeBytes)}</p>
                     </details>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 font-mono select-text">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-700 font-mono tabular-nums select-text">
                       <span className="flex items-center gap-1">
-                        <Layers className="w-3.5 h-3.5 text-neutral-500" />
+                        <Layers className="w-3.5 h-3.5 text-neutral-700" />
                         <span>{file.totalSheets} A4 {file.totalSheets === 1 ? "Sheet" : "Sheets"} ({file.totalCards} Cards)</span>
                       </span>
                       <span className="flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-neutral-500" />
+                        <Calendar className="w-3.5 h-3.5 text-neutral-700" />
                         <span>{formatDate(file.createdAt)}</span>
                       </span>
                     </div>

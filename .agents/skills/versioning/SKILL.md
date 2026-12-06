@@ -20,7 +20,7 @@ The Itechtivity 2027 voting web application adheres to a deterministic 3-tier ve
 ```text
 V<major>.<minor>.<patch>
 ```
-Examples: `V1.0.0`, `V1.0.33`, `V2.10.45` (double digits are fully supported across all three positions).
+Examples: `V1.0.0`, `V1.0.52`, `V2.10.45` (double digits are fully supported across all three positions).
 
 ---
 
@@ -53,7 +53,7 @@ Examples: `V1.0.0`, `V1.0.33`, `V2.10.45` (double digits are fully supported acr
 | **+2 pts** | Low Impact | Missing error toast, secondary input validation fix, sanitized console warning. |
 | **+3 pts** | Moderate Impact | Scanner decoding edge case, modal state desync, broken pagination link. |
 | **+4 pts** | High Impact | Concurrency race condition, idempotency collision, session refresh timeout. |
-| **+5 pts** | Critical / Security | Cryptographic token bypass fix, double-spending flaw remediation, SQL sink isolation. |
+| **+5 pts** | Critical / Security | Cryptographic token bypass fix, double-spending flaw remediation, TablesDB query/permission isolation. |
 
 ### 3.2 New Features & Adjustments Matrix (1 to 5 Points)
 
@@ -97,7 +97,7 @@ export interface ContributorItem {
 }
 
 export interface VersionRelease {
-  version: ReleaseVersion; // e.g. "V1.0.33"
+  version: ReleaseVersion; // e.g. "V1.0.52"
   releaseDate: string; // e.g. "October 20, 2026"
   title: string; // Release headline
   isLatest: boolean;
@@ -109,5 +109,5 @@ export interface VersionRelease {
 
 ### Mandatory Release Update Checklist
 1. Prepend the new `VersionRelease` entry to `SYSTEM_RELEASES` in `src/lib/version/releases.ts` with `isLatest: true`, and flip previous entries to `isLatest: false`.
-2. Synchronize `"version"` in `package.json` without the `V` prefix (for example, `"version": "1.0.33"` in `package.json` matches `"V1.0.33"` in `SYSTEM_RELEASES`).
+2. Synchronize `"version"` in `package.json` without the `V` prefix (for example, `"version": "1.0.52"` in `package.json` matches `"V1.0.52"` in `SYSTEM_RELEASES`).
 3. Verify release history rendering in `src/components/notifications/notification-bell.tsx`, `src/components/notifications/version-update-modal.tsx`, and `src/app/notifications/page.tsx`.

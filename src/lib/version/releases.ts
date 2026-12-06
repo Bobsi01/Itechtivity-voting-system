@@ -27,18 +27,18 @@ export const SYSTEM_RELEASES: VersionRelease[] = [
   {
     version: "V1.0.52",
     releaseDate: "November 17, 2026",
-    title: "Full-Lifecycle QA Remediation, Dependency Security Hardening & Framework Upgrades",
+    title: "Mobile Usability Polish, Security Updates & Appwrite Cloud Upgrades",
     isLatest: true,
     majorHighlights: [
-      "Eliminated all npm audit security vulnerabilities via Zod v4 (4.6.7), Next.js 16.4.6, and ESLint/toolchain patches.",
-      "Upgraded core infrastructure to Prisma ORM 7.10.1 (PostgreSQL driver adapter), Appwrite SDKs v29/v31, Tailwind CSS 4.3.5, and TypeScript 6.0.3.",
-      "Resolved exhibitor duplicate-scan idempotency key caching so repeated scans immediately surface duplicate warnings.",
-      "Added dedicated Audit Log CSV export (type=audit) and dynamic academic program synchronization across Booth Management and /projects.",
-      "Enforced 44x44px touch targets, 16px+ input typography, monochrome styling, and high-contrast legibility across 1080p desktop and mobile viewports.",
+      "Upgraded core web framework and security dependencies with zero known vulnerabilities.",
+      "Migrated event data, live vote updates, and PDF storage onto Appwrite Cloud Pro.",
+      "Improved booth scanner duplicate-vote detection so already-used stubs warn exhibitors immediately.",
+      "Added Admin audit log exports and live academic program sync across registration and the project directory.",
+      "Improved mobile touch targets (44x44px), legible 16px+ form inputs, and high-contrast monochrome styling across all portals.",
     ],
     minorChanges: [
       {
-        description: "Upgraded Zod to 4.6.7, Next.js to 16.4.6, Prisma to 7.10.1, Appwrite SDKs to v29/v31, Tailwind CSS to 4.3.5, and TypeScript to 6.0.3 with zero audit vulnerabilities",
+        description: "Upgraded Next.js, Zod, Appwrite SDKs, Tailwind CSS, and TypeScript with zero security audit vulnerabilities",
         points: 5,
         type: "security",
       },
@@ -86,7 +86,7 @@ export const SYSTEM_RELEASES: VersionRelease[] = [
       "Maximized 2x2 Master QR center block (44.5pt / 1.57cm) with bilateral alignment and enhanced camera acquisition.",
       "Prominent 30% enlarged CSD department heading (7.8pt Helvetica-Bold) with clean monospaced card serial.",
       "Removed legacy labels (MASTER QR, bottom gray CSD, prototype annotations) for a cleaner layout.",
-      "Full synchronization across Next.js PDF engine, Appwrite Cloud Functions, PostgreSQL seed, and Admin SVG preview.",
+      "Full synchronization across the printable PDF card layout, Appwrite Cloud Functions, database seed, and Admin preview.",
     ],
     minorChanges: [
       {

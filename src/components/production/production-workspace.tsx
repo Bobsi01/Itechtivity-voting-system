@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BatchGeneratorCard } from "@/components/production/batch-generator-card";
 import { PdfFileExplorer } from "@/components/production/pdf-file-explorer";
 import { PdfPreviewModal } from "@/components/production/pdf-preview-modal";
@@ -14,9 +14,12 @@ export function ProductionWorkspace() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<PdfFileItem | null>(null);
+  const isFetchingRef = useRef<boolean>(false);
 
-  const fetchFiles = async () => {
+  const fetchFiles = useCallback(async () => {
 
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     setIsLoading(true);
     try {
       const res = await fetch("/api/production/files");
@@ -28,17 +31,18 @@ export function ProductionWorkspace() {
         setLoadError("Could not load print batches. Use Refresh to retry.");
         toast.error("Failed to load generated files list");
       }
-    } catch (err) {
+    } catch {
       setLoadError("Connection lost. Use Refresh to reload print batches.");
       toast.error("Network error fetching file list");
     } finally {
+      isFetchingRef.current = false;
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
 
-    fetchFiles();
+    void fetchFiles();
 
     const poller = createResilientPoller(() => fetchFiles(), {
       initialIntervalMs: 5000,
@@ -55,11 +59,11 @@ export function ProductionWorkspace() {
         poller.reset();
       } else if (batchEvent.status === "COMPLETED") {
         toast.success(`Appwrite Cloud Sync: Batch #${batchEvent.batchNumber} archived to Storage`);
-        fetchFiles();
+        void fetchFiles();
         poller.reset();
       } else if (batchEvent.status === "FAILED") {
         toast.error(`PDF Generation Failed: Batch #${batchEvent.batchNumber} encountered an error`);
-        fetchFiles();
+        void fetchFiles();
         poller.reset();
       }
     });
@@ -70,7 +74,7 @@ export function ProductionWorkspace() {
       unsubscribe();
       poller.stop();
     };
-  }, []);
+  }, [fetchFiles]);
 
   const completedFiles = files.filter((file) => file.status === "COMPLETED");
   const totalCardsGenerated = completedFiles.reduce((total, file) => total + file.totalCards, 0);
@@ -78,15 +82,15 @@ export function ProductionWorkspace() {
 
   return (
     <div className="space-y-6">
-      <div role="status" className="text-sm text-neutral-700">
-        {loadError && files.length === 0 ? "Print batch totals unavailable." : isLoading && files.length === 0 ? "Loading print batches..." : (
+      {!isLoading && !loadError && (
+        <div role="status" className="text-sm font-mono tabular-nums text-neutral-700">
           <p>{completedFiles.length} {completedFiles.length === 1 ? "completed batch" : "completed batches"} · {totalCardsGenerated} {totalCardsGenerated === 1 ? "card" : "cards"} · {totalSheetsGenerated} A4 {totalSheetsGenerated === 1 ? "sheet" : "sheets"}
             {files.some((file) => file.status !== "COMPLETED") && (
               <span> · {files.filter((file) => file.status === "FAILED").length} failed · {files.filter((file) => file.status !== "COMPLETED" && file.status !== "FAILED").length} in progress</span>
             )}
           </p>
-        )}
-      </div>
+        </div>
+      )}
       {/* 2-Column Responsive Layout for Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Column 1: Batch Generator Control */}

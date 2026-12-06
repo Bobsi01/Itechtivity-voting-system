@@ -432,9 +432,8 @@ export function AuditTrailCard() {
           }`}
         >
           {/* Metadata Counter Bar */}
-          <div className="flex items-center justify-between text-xs font-mono text-neutral-600 px-0.5">
+          <div className="flex items-center justify-between text-xs font-mono tabular-nums text-neutral-700 px-0.5">
             <span>Showing {logs.length} of {totalCount} Events</span>
-            <span>Page {page} of {totalPages}</span>
           </div>
 
           {/* Compact List Container */}
@@ -466,11 +465,11 @@ export function AuditTrailCard() {
                           <span className="font-mono text-xs font-bold text-neutral-900 break-words">
                             {log.action}
                           </span>
-                          <span className="font-mono text-[10px] border border-neutral-300 px-1 py-0.5 rounded text-neutral-600 flex-shrink-0">
+                          <span className="font-mono text-xs border border-neutral-300 px-1.5 py-0.5 rounded text-neutral-700 flex-shrink-0">
                             {getResourceLabel(log.resource)}
                           </span>
                         </div>
-                        <span className="font-mono text-[11px] text-neutral-500 whitespace-nowrap flex-shrink-0">
+                        <span className="font-mono tabular-nums text-xs text-neutral-700 whitespace-nowrap flex-shrink-0">
                           {formatTimestampCompact(log.createdAt)}
                         </span>
                       </div>
@@ -481,9 +480,9 @@ export function AuditTrailCard() {
                       </p>
 
                       {/* Row 3: Actor Name + Role */}
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono text-neutral-500 truncate">
-                        <User className="w-3 h-3 text-neutral-500 flex-shrink-0" />
-                        <span className="text-neutral-700 font-medium truncate">{log.actorName}</span>
+                      <div className="flex items-center gap-1.5 text-xs font-mono text-neutral-700 truncate">
+                        <User className="w-3 h-3 text-neutral-700 flex-shrink-0" />
+                        <span className="text-neutral-800 font-medium truncate">{log.actorName}</span>
                         <span>•</span>
                         <span className="truncate">{log.actorRole}</span>
                       </div>
@@ -494,31 +493,33 @@ export function AuditTrailCard() {
             )}
 
             {/* Pagination Controls */}
-            <div className="border-t border-neutral-200 px-3 py-2 flex items-center justify-between bg-white text-xs flex-shrink-0">
-              <button
-                type="button"
-                onClick={() => handlePageChange(Math.max(1, page - 1))}
-                disabled={page <= 1 || isLoading}
-                className="px-2.5 py-1.5 border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded text-xs font-semibold disabled:opacity-40 transition-colors min-h-[44px] flex items-center gap-1 touch-manipulation select-none"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Prev</span>
-              </button>
+            {totalPages > 1 && (
+              <div className="border-t border-neutral-200 px-3 py-2 flex items-center justify-between bg-white text-xs flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(Math.max(1, page - 1))}
+                  disabled={page <= 1 || isLoading}
+                  className="px-2.5 py-1.5 border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded text-xs font-semibold disabled:opacity-40 transition-colors min-h-[44px] flex items-center gap-1 touch-manipulation select-none"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Prev</span>
+                </button>
 
-              <span className="text-xs font-mono text-neutral-600">
-                Page <strong>{page}</strong> of <strong>{totalPages}</strong>
-              </span>
+                <span className="text-xs font-mono tabular-nums text-neutral-700">
+                  Page <strong>{page}</strong> of <strong>{totalPages}</strong>
+                </span>
 
-              <button
-                type="button"
-                onClick={() => handlePageChange(Math.min(totalPages, page + 1))}
-                disabled={page >= totalPages || isLoading}
-                className="px-2.5 py-1.5 border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded text-xs font-semibold disabled:opacity-40 transition-colors min-h-[44px] flex items-center gap-1 touch-manipulation select-none"
-              >
-                <span>Next</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(Math.min(totalPages, page + 1))}
+                  disabled={page >= totalPages || isLoading}
+                  className="px-2.5 py-1.5 border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded text-xs font-semibold disabled:opacity-40 transition-colors min-h-[44px] flex items-center gap-1 touch-manipulation select-none"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -560,7 +561,7 @@ export function AuditTrailCard() {
                   <button
                     type="button"
                     onClick={handleCopyJson}
-                    className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors"
+                    className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
                     title="Copy payload JSON"
                     aria-label="Copy payload JSON"
                   >
@@ -569,7 +570,7 @@ export function AuditTrailCard() {
                   <button
                     type="button"
                     onClick={() => setSelectedLog(null)}
-                    className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors"
+                    className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
                     title="Close details"
                     aria-label="Close details"
                   >
@@ -593,24 +594,24 @@ export function AuditTrailCard() {
                 {/* Actor & Metadata Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono border border-neutral-200 p-3 rounded">
                   <div>
-                    <span className="text-neutral-500 block">Actor:</span>
+                    <span className="text-neutral-700 block">Actor:</span>
                     <strong className="text-neutral-900 select-text">{selectedLog.actorName}</strong>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Role:</span>
+                    <span className="text-neutral-700 block">Role:</span>
                     <strong className="text-neutral-900 select-text">{selectedLog.actorRole}</strong>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Email:</span>
+                    <span className="text-neutral-700 block">Email:</span>
                     <strong className="text-neutral-900 select-text">{selectedLog.actorEmail}</strong>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">IP Address:</span>
+                    <span className="text-neutral-700 block">IP Address:</span>
                     <strong className="text-neutral-900 select-text">{selectedLog.ipAddress}</strong>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Timestamp:</span>
-                    <strong className="text-neutral-900 select-text">
+                    <span className="text-neutral-700 block">Timestamp:</span>
+                    <strong className="text-neutral-900 tabular-nums select-text">
                       {new Date(selectedLog.createdAt).toLocaleString([], {
                         month: "short",
                         day: "2-digit",
@@ -622,26 +623,17 @@ export function AuditTrailCard() {
                     </strong>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Log ID:</span>
+                    <span className="text-neutral-700 block">Log ID:</span>
                     <strong className="text-neutral-900 select-text break-all">{selectedLog.id}</strong>
                   </div>
                 </div>
 
                 {/* Technical JSON Payload */}
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
-                      Complete Technical Payload (JSON)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyJson}
-                      className="text-[11px] font-mono text-neutral-600 hover:text-neutral-900 underline select-none min-h-[44px] inline-flex items-center px-1"
-                    >
-                      Copy JSON
-                    </button>
-                  </div>
-                  <pre className="font-mono text-xs border border-neutral-300 p-3 rounded bg-white overflow-x-auto select-text">
+                  <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono block">
+                    Complete Technical Payload (JSON)
+                  </span>
+                  <pre className="font-mono text-xs border border-neutral-300 p-3 rounded bg-white overflow-x-auto whitespace-pre-wrap break-all select-text">
                     {JSON.stringify(selectedLog.details, null, 2)}
                   </pre>
                 </div>
@@ -649,12 +641,12 @@ export function AuditTrailCard() {
             </div>
           ) : (
             <div className="border border-neutral-300 border-dashed rounded-lg p-6 bg-white flex flex-col items-center justify-center text-center min-h-[320px] space-y-3">
-              <FileText className="w-10 h-10 text-neutral-400 stroke-1" />
+              <FileText className="w-10 h-10 text-neutral-600 stroke-1" />
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-neutral-800">
+                <h3 className="text-sm font-bold text-neutral-900">
                   No Audit Event Selected
                 </h3>
-                <p className="text-xs text-neutral-500 max-w-xs font-mono">
+                <p className="text-xs text-neutral-700 max-w-xs font-mono">
                   Select an event from the activity list on the left to inspect its complete details, actor metadata, and payload.
                 </p>
               </div>

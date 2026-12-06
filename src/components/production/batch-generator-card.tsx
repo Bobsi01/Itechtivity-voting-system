@@ -14,12 +14,12 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
   const [cardCount, setCardCount] = useState<string>("20");
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
+  const MAX_CARDS = 140;
   const presets = [
     { cards: 4, sheets: 1 },
     { cards: 20, sheets: 5 },
-    { cards: 40, sheets: 10 },
-    { cards: 100, sheets: 25 },
-    { cards: 200, sheets: 50 },
+    { cards: 60, sheets: 15 },
+    { cards: 140, sheets: 35 },
   ];
 
   const calculatedSheets = Math.ceil(Number(cardCount) / 4);
@@ -33,8 +33,8 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
       return;
     }
 
-    if (Number(cardCount) > 200) {
-      toast.error("Maximum batch size is 200 cards (50 A4 sheets)");
+    if (Number(cardCount) > MAX_CARDS) {
+      toast.error(`Maximum batch size is ${MAX_CARDS} cards (${MAX_CARDS / 4} A4 sheets)`);
       return;
     }
 
@@ -76,11 +76,11 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
         <div className="flex items-center gap-2.5">
           <Printer className="w-5 h-5 text-neutral-800" strokeWidth={1.75} />
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
+            <h2 className="text-base font-semibold tracking-tight text-neutral-900">
               Batch Ticket Sheet Generator
             </h2>
             <p className="text-xs text-neutral-600">
-              A4 Vellum Paper (4 Cards / Sheet with 5mm margins)
+              A4 Vellum Paper (4 cards per sheet with 5mm margins)
             </p>
           </div>
         </div>
@@ -93,7 +93,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
           <p id={presetsLabelId} className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
             Quick Batch Presets
           </p>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {presets.map((preset) => (
               <button
                 key={preset.cards}
@@ -101,12 +101,14 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
                 onClick={() => setCardCount(String(preset.cards))}
                 className={`p-2.5 border rounded text-left transition-colors min-h-[44px] flex flex-col justify-center touch-manipulation select-none ${
                   Number(cardCount) === preset.cards
-                    ? "border-neutral-900 font-bold"
+                    ? "border-2 border-neutral-900 font-bold"
                     : "border-neutral-300 hover:border-neutral-600"
                 }`}
               >
-                <span className="text-xs text-neutral-900">{preset.cards} Cards</span>
-
+                <span className="text-xs font-mono tabular-nums text-neutral-900">{preset.cards} Cards</span>
+                <span className="text-xs font-mono tabular-nums text-neutral-700">
+                  {preset.sheets} A4 {preset.sheets === 1 ? "sheet" : "sheets"}
+                </span>
               </button>
             ))}
           </div>
@@ -116,14 +118,14 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
         <div className="flex flex-col items-stretch gap-3 pt-1">
           <div className="flex-1 space-y-1.5">
             <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="batch-generator-card-field-1">
-              Exact Card Quantity (4-200, Multiples of 4)
+              Exact Card Quantity (4-{MAX_CARDS}, Multiples of 4)
             </label>
             <input id="batch-generator-card-field-1"
               aria-label="Exact card quantity"
               required
               type="number"
               min={4}
-              max={200}
+              max={MAX_CARDS}
               step={4}
               value={cardCount}
               onChange={(e) => setCardCount(e.target.value)}
@@ -131,10 +133,10 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
             />
           </div>
 
-          <p className="text-sm text-neutral-700">
-            {Number(cardCount) >= 4 && Number(cardCount) <= 200 && Number(cardCount) % 4 === 0
-              ? `${calculatedSheets} A4 ${calculatedSheets === 1 ? "sheet" : "sheets"} · 4 cards per sheet`
-              : "Choose a multiple of 4 between 4 and 200."}
+          <p className="text-sm font-mono tabular-nums text-neutral-700">
+            {Number(cardCount) >= 4 && Number(cardCount) <= MAX_CARDS && Number(cardCount) % 4 === 0
+              ? `Output: ${calculatedSheets} A4 ${calculatedSheets === 1 ? "sheet" : "sheets"}`
+              : `Choose a multiple of 4 between 4 and ${MAX_CARDS}.`}
           </p>
           <div className="flex flex-col xl:flex-row items-stretch gap-2">
             <a
@@ -143,7 +145,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
               rel="noopener noreferrer"
               className="px-4 py-2.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded font-semibold text-sm transition-colors min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none whitespace-nowrap"
             >
-              <Crosshair className="w-4 h-4 text-neutral-700" />
+              <Crosshair className="w-4 h-4" />
               <span>Print Calibration Sheet</span>
             </a>
 

@@ -19,19 +19,15 @@ export default function ValidatePage() {
         <header className="flex items-center justify-between border-b border-neutral-300 pb-3">
           <Link
             href="/"
-            className="flex items-center gap-1.5 text-xs font-semibold text-neutral-800 hover:text-neutral-900 transition-colors min-h-11 px-2 py-1 -ml-2 rounded"
+            className="flex items-center gap-1.5 text-xs font-semibold text-neutral-800 hover:text-neutral-900 transition-colors min-h-11 px-2 py-1 -ml-2 rounded touch-manipulation select-none"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to home</span>
           </Link>
 
-          <Link
-            href="/"
-            aria-label="Itechtivity 2027 Home"
-            className="min-h-11 min-w-11 inline-flex items-center px-2 text-xs font-black tracking-widest uppercase text-neutral-900 select-none"
-          >
-            ITECHTIVITY <span className="font-light text-neutral-500">2027</span>
-          </Link>
+          <span className="text-xs font-black tracking-widest uppercase text-neutral-900 select-none">
+            ITECHTIVITY <span className="font-semibold text-neutral-700">2027</span>
+          </span>
         </header>
 
         <section aria-labelledby="validator-title" className="space-y-1">

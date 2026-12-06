@@ -1,14 +1,7 @@
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, Camera, ClipboardCheck, Fingerprint, Presentation, Printer, QrCode, RotateCcw, Shield, ShieldCheck } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Fingerprint, Presentation, QrCode, RotateCcw, Shield, ShieldCheck } from "lucide-react";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
 import styles from "./page.module.css";
-
-const STAFF_PORTALS = [
-  { title: "Exhibitor", description: "Scan award stubs and follow your booth’s votes.", href: "/exhibitor", icon: Camera },
-  { title: "Registration", description: "Welcome visitors and activate their bingo cards.", href: "/registration", icon: ClipboardCheck },
-  { title: "Production", description: "Prepare card batches and print exhibition materials.", href: "/production", icon: Printer },
-  { title: "Administration", description: "Manage awards, event settings, and the live tally.", href: "/admin", icon: Shield },
-];
 
 const VOTING_STEPS = [
   { title: "Pick up your card.", description: "Visit the registration counter to purchase and activate your physical bingo card." },
@@ -36,8 +29,7 @@ export default function HomePage() {
 
       <section className={styles.hero} id="showcase" aria-labelledby="showcase-title">
         <div className={styles.heroCopy}>
-          <p className={styles.eventLabel}>The CSD capstone exhibition</p>
-          <h1 id="showcase-title">Big ideas.<br /><span className={styles.projectLine}>Real projects.<i className={styles.typingCaret} aria-hidden="true" /></span><br /><span className={styles.voteLine}>Your vote.</span></h1>
+          <h1 id="showcase-title">Big ideas.<br /><span className={styles.projectLine}>Real projects.</span><br /><span className={styles.voteLine}>Your vote.</span></h1>
           <p className={styles.heroDescription}>Meet the minds behind the projects. Find your favorite, take a closer look, and help recognize the work that stands out.</p>
           <div className={styles.heroActions}>
             <Link href="/projects" className={styles.primaryLink}>Explore Capstone Projects <ArrowUpRight aria-hidden="true" size={22} /></Link>
@@ -145,17 +137,11 @@ export default function HomePage() {
       <section className={styles.teamSection} id="event-team" aria-labelledby="team-title">
         <div className={styles.teamIntro}>
           <h2 id="team-title">Behind the<br />showcase.</h2>
-          <p>Running a booth or working the event? Open your workspace to keep things moving.</p>
-          <Link href="/presentation" className={styles.stageLink}><Presentation size={19} aria-hidden="true" /> Open stage display <ArrowUpRight size={17} aria-hidden="true" /></Link>
-        </div>
-        <div className={styles.portalList}>
-          {STAFF_PORTALS.map((portal) => (
-            <Link href={portal.href} key={portal.href} className={styles.portal}>
-              <portal.icon size={22} strokeWidth={1.5} aria-hidden="true" />
-              <div><h3>{portal.title}</h3><p>{portal.description}</p></div>
-              <ArrowRight size={20} aria-hidden="true" className={styles.portalArrow} />
-            </Link>
-          ))}
+          <p>Running a booth or working the event? Sign in to open your assigned workspace.</p>
+          <div className={styles.heroActions}>
+            <Link href="/login" className={styles.primaryLink}>Staff Login <ArrowUpRight aria-hidden="true" size={20} /></Link>
+            <Link href="/presentation" className={styles.stageLink}><Presentation size={19} aria-hidden="true" /> Open stage display <ArrowUpRight size={17} aria-hidden="true" /></Link>
+          </div>
         </div>
       </section>
 

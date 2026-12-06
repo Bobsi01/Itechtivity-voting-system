@@ -16,175 +16,64 @@ description: >-
 
 ## 1. Core Principles & A4 Quadrant Geometry
 
-* **Bounded Batch Sizes (`MAX_BATCH_CARDS = 140`):** Production batches are restricted to multiples of 4 between 4 and **140 cards** per `pdf_batches` row (`GenerateBatchSchema` in `src/app/api/production/generate/route.ts` and `generateCardBatch` in `src/lib/pdf/local-generator.ts`) so that 140 cards x 6 stubs + 140 cards + 1 batch = **981 rows <= 1,000** Appwrite Pro operations-per-transaction limit. Monotonic `batchNumber` values are reserved atomically via `sequence_counters` (`Operator.increment(1)`).
-* **4-Up A4 Sheet Geometry (`src/lib/pdf/a4-geometry.ts`):** Render 4 cards per A4 page (`595.28 x 841.89 pt`, `margin: 0` with `5.0mm` / `14.1732pt` computed margins), arranged in 2x2 quadrants (`~283.47 x 406.77 pt` per card), with dashed guillotine cut lines (`CUT_VERTICAL_X`, `CUT_HORIZONTAL_Y`) and corner crop ticks.
-* **Card Internal Structure (`src/lib/pdf/a4-sheet-renderer.ts` & `functions/generate-bingo-pdf/src/main.js`):**
+* **Bounded Batch Sizes (`MAX_BATCH_CARDS = 140`):** Production batches are restricted to multiples of 4 between 4 and **140 cards** per `pdf_batches` row (`src/app/api/production/generate/route.ts` and `generateCardBatch` in `src/lib/pdf/local-generator.ts`) so that 140 cards x 6 stubs + 140 cards + 1 batch = **981 rows <= 1,000** Appwrite Pro operations-per-transaction ceiling.
+* **Monotonic Sequence Reservation:** Reserve `batchNumber` atomically via `tablesDB.incrementRowColumn` on `itech2027-core.sequence_counters` (`rowId: 'pdf_batch_number'`, `column: 'value'`, `value: 1`) with a 404 lazy-create fallback. Do not use `Operator.increment(1)`.
+* **4-Up A4 Sheet Geometry (`src/lib/pdf/a4-geometry.ts`):** Render 4 cards per A4 page (`595.28 x 841.89 pt`, `margin: 0` with `5.0mm` / `14.1732pt` computed margins), arranged in 2x2 quadrants (`283.467 x 406.772 pt` per card), with dashed guillotine cut lines (`CUT_VERTICAL_X = 297.64`, `CUT_HORIZONTAL_Y = 420.945`) and corner crop ticks.
+* **Card Internal Structure (`src/lib/pdf/a4-sheet-renderer.ts`):**
   - Header (`42pt`): title, department subtitle, and `#cardSerial` (`B27-B<batch>-<seq>`).
-  - Booth Grid (`240pt`): 8 columns x 7 rows (52 booths `CS-01`..`CS-52` via `getBoothCode(r, c)` in `src/lib/pdf/booth-grid.ts`), enclosing a central 2x2 Master QR block (columns 3-4, rows 2-3) containing `CSD`, a `44.5pt` vector QR encoding `MASTER:${cardSerial}`, and `#${cardSerial}`.
+  - Booth Grid (`240pt`): 8 columns x 7 rows (52 booths `CS-01`..`CS-52` via `getBoothCode(row, col)` in `src/lib/pdf/booth-grid.ts`), enclosing a central 2x2 Master QR block (columns 3–4, rows 2–3) containing `CSD`, a `44.5pt` vector QR encoding `MASTER:${cardSerial}`, and `#${cardSerial}`.
   - Demographic Line (`18pt`): `Name` and `Program/Yr/Sec` lines above the horizontal perforation line.
   - Detachable Stubs: 6 vertical columns (`stubWidth = CARD_WIDTH_PT / 6`), each containing a `32x32pt` vector QR (`encodeStubPayload`), `#stubSerial`, `PIN:<8-char>` (`generateStubVerificationCode`), `SLOT <n>`, `awardTitle`, and a `VOTE` watermark.
-* **True Vector QRs (Zero Base64 PNG Overhead):** Draw QR modules directly onto the PDFKit canvas using `doc.rect(...).fill()` with `errorCorrectionLevel: 'M'`, wrapped in `doc.save()` / `doc.restore()`.
+* **True Vector QRs (Zero Base64 PNG Overhead):** Draw QR modules directly onto the PDFKit canvas via `renderVectorQR` (`src/lib/pdf/vector-qr.ts`) using `doc.rect(...).fill()` at `errorCorrectionLevel: 'M'`, wrapped in `doc.save()` / `doc.restore()`.
 
-## 2. Vector QR & Quadrant Renderers
+---
 
-### 2.1 Vector QR Module Renderer (`src/lib/pdf/vector-qr.ts`)
+## 2. Authoritative PDF Module Contracts (`src/lib/pdf/`)
 
-```typescript
-import QRCode from 'qrcode';
+Inspect and reuse these modules directly rather than duplicating geometry or drawing code:
 
-export function renderVectorQR(
-  doc: PDFKit.PDFDocument,
-  text: string,
-  x: number,
-  y: number,
-  size: number
-): void {
-
-  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
-  const modules = qr.modules;
-  const cellSize = size / modules.size;
-
-  doc.save();
-  doc.fillColor('#000000');
-
-  for (let row = 0; row < modules.size; row++) {
-    for (let col = 0; col < modules.size; col++) {
-      if (modules.get(row, col)) {
-        doc.rect(x + col * cellSize, y + row * cellSize, cellSize, cellSize).fill();
-      }
-    }
-  }
-
-  doc.restore();
-}
-```
-
-### 2.2 4-Up A4 Sheet Renderer (`src/lib/pdf/a4-sheet-renderer.ts`)
+| Module | Key Exports | Responsibility |
+|---|---|---|
+| `src/lib/pdf/a4-geometry.ts` | `A4_WIDTH_PT`, `A4_HEIGHT_PT`, `CARDS_PER_SHEET`, `CUT_VERTICAL_X`, `CUT_HORIZONTAL_Y`, `getCardQuadrantBounds`, `getCardInternalLayout` | Exact point dimensions and 2x2 quadrant/internal section bounds. |
+| `src/lib/pdf/booth-grid.ts` | `getBoothCode(row, column)` | O(1) mapping of the 8x7 grid to `CS-01`..`CS-52` (returns `null` for central 2x2 Master QR cells). |
+| `src/lib/pdf/vector-qr.ts` | `renderVectorQR(doc, text, x, y, size)` | Direct PDFKit vector rectangle QR renderer (`errorCorrectionLevel: 'M'`). |
+| `src/lib/pdf/a4-sheet-renderer.ts` | `drawSheetGuidelines`, `renderSingleCardQuadrant`, `generateA4BingoPdfBuffer` | Full 4-up A4 sheet buffer generation with optional `boothLogos` (`Record<string, Buffer>`). |
+| `src/lib/pdf/local-generator.ts` | `generateCardBatch(params)` | Sequence reservation, booth logo download (`booth-logos`), PDF generation, `bingo-cards-pdf` upload, and atomic TablesDB OCC persistence. |
 
 ```typescript
-import PDFDocument from 'pdfkit';
-import {
-  A4_WIDTH_PT,
-  A4_HEIGHT_PT,
-  CARDS_PER_SHEET,
-  CUT_VERTICAL_X,
-  CUT_HORIZONTAL_Y,
-  getCardQuadrantBounds,
-  getCardInternalLayout,
-  type CardQuadrantBounds,
-} from './a4-geometry';
-import { renderVectorQR } from './vector-qr';
-import { encodeStubPayload, generateStubVerificationCode } from '@/lib/crypto/stub-tokens';
+// Canonical invocation pattern for generating an in-memory 4-up A4 PDF buffer
+import { generateA4BingoPdfBuffer } from '@/lib/pdf/a4-sheet-renderer';
 
-export interface CardStubData {
-  slotNumber: number;
-  stubSerial: string;
-  awardTitle: string;
-  qrPayload: string;
-  verificationCode?: string;
-}
-
-export interface SheetRenderOptions {
-  batchNumber: number;
-  startCardNumber: number;
-  totalCards: number;
-  awardsList: Array<{ slotNumber: number; title: string }>;
-  secretKey: string;
-  boothLogos?: Record<string, Buffer>;
-}
-
-function drawSheetGuidelines(doc: PDFKit.PDFDocument): void {
-
-  doc.save();
-  doc.strokeColor('#999999').lineWidth(0.5).dash(4, { space: 4 });
-  doc.moveTo(CUT_VERTICAL_X, 0).lineTo(CUT_VERTICAL_X, A4_HEIGHT_PT).stroke();
-  doc.moveTo(0, CUT_HORIZONTAL_Y).lineTo(A4_WIDTH_PT, CUT_HORIZONTAL_Y).stroke();
-  doc.restore();
-}
-
-function renderSingleCardQuadrant(
-  doc: PDFKit.PDFDocument,
-  bounds: CardQuadrantBounds,
-  card: { cardSerial: string; stubs: CardStubData[] },
-  boothLogos?: Record<string, Buffer>
-): void {
-
-  const internal = getCardInternalLayout(bounds.y);
-  const logoCount = boothLogos ? Object.keys(boothLogos).length : 0;
-
-  // Condensed excerpt; see src/lib/pdf/a4-sheet-renderer.ts for full 8x7 booth grid, crop marks, and labels
-  renderVectorQR(doc, `MASTER:${card.cardSerial}`, bounds.x + 120, bounds.y + internal.headerHeight + 70, 44.5);
-  for (let s = 0; s < card.stubs.length; s++) {
-    const stubX = bounds.x + s * internal.stubWidth;
-    renderVectorQR(doc, card.stubs[s].qrPayload, stubX + (internal.stubWidth - 32) / 2, internal.perforationY + 4, 32);
-  }
-  doc.fontSize(6).text(`${card.cardSerial} (${logoCount} logos)`, bounds.x + 4, bounds.y + 34);
-}
-
-export async function generateA4BingoPdfBuffer(
-  options: SheetRenderOptions
-): Promise<{ buffer: Buffer; totalSheets: number; totalCards: number }> {
-
-  const { batchNumber, startCardNumber, totalCards, awardsList, secretKey, boothLogos } = options;
-  const totalSheets = Math.ceil(totalCards / CARDS_PER_SHEET);
-
-  const doc = new PDFDocument({
-    size: 'A4',
-    margin: 0,
-    autoFirstPage: false,
-  });
-
-  const chunks: Buffer[] = [];
-  doc.on('data', (chunk: Buffer) => {
-
-    chunks.push(chunk);
-  });
-
-  let cardSequence = startCardNumber;
-
-  for (let sheetIndex = 0; sheetIndex < totalSheets; sheetIndex++) {
-    doc.addPage({ size: 'A4', margin: 0 });
-    drawSheetGuidelines(doc);
-
-    for (let quadIndex = 0; quadIndex < CARDS_PER_SHEET; quadIndex++) {
-      if (cardSequence - startCardNumber >= totalCards) {
-        break;
-      }
-
-      const cardSerial = `B27-B${batchNumber.toString().padStart(2, '0')}-${cardSequence.toString().padStart(4, '0')}`;
-      const bounds = getCardQuadrantBounds(quadIndex);
-      const stubs: CardStubData[] = awardsList.slice(0, 6).map((award) => {
-
-        const stubSerial = `${cardSerial}-S${award.slotNumber}`;
-        return {
-          slotNumber: award.slotNumber,
-          stubSerial,
-          awardTitle: award.title,
-          qrPayload: encodeStubPayload(stubSerial, award.slotNumber, secretKey),
-          verificationCode: generateStubVerificationCode(stubSerial, award.slotNumber, secretKey),
-        };
-      });
-
-      renderSingleCardQuadrant(doc, bounds, { cardSerial, stubs }, boothLogos);
-      cardSequence++;
-    }
-  }
-
-  doc.end();
-
-  return new Promise((resolve, reject) => {
-
-    doc.on('end', () => {
-
-      resolve({ buffer: Buffer.concat(chunks), totalSheets, totalCards });
-    });
-    doc.on('error', reject);
-  });
-}
+const { buffer, totalSheets, totalCards } = await generateA4BingoPdfBuffer({
+  batchNumber,
+  startCardNumber,
+  totalCards: requestedCards,
+  awardsList,
+  secretKey,
+  boothLogos, // Optional raw PNG/JPEG buffers downloaded from `booth-logos`
+});
 ```
+
+---
 
 ## 3. Persistence, Appwrite Storage & 3-Tier Delivery Fallback
 
-* **Atomic Inventory Persistence (`src/lib/pdf/local-generator.ts`):** Reserve the next monotonic `batchNumber` via `sequence_counters` (`Operator.increment(1)`), create a `pdf_batches` row (`status: 'GENERATING'`), render the PDF buffer (loading raw PNG/JPEG booth logos from `booth-logos`; UI views separately use `storage.getFilePreview` WebP transformations), upload the PDF to Appwrite Cloud Storage (`uploadBatchPdfToAppwrite`, mandatory outside `NODE_ENV === 'development'`), and persist all `bingo_cards`, `ticket_stubs`, and the `COMPLETED` batch status inside a single Appwrite TablesDB OCC transaction (`createTransaction`, bulk `createRows` on `bingo_cards` and `ticket_stubs` — enabled by scalar FK strings with zero native relationship columns — and `updateRow` on `pdf_batches`, committed via `updateTransaction({ commit: true })`, or marked `FAILED` on rollback/error).
-* **Serverless Sync (`functions/generate-bingo-pdf/src/main.js`):** Keep geometry, `getBoothCode`, `MAX_BATCH_CARDS = 140`, QR level `'M'`, and `generateStubSignature` / `generateStubVerificationCode` synchronized with `src/lib/pdf/`.
-* **Resilient File Download (`src/app/api/production/files/[filename]/route.ts`):** Enforce `PRODUCTION`/`ADMIN` RBAC and safe-filename path guards, then serve from: (1) local private cache (`storage/private-pdfs`) in dev, (2) Appwrite Cloud Storage (`downloadBatchPdfFromAppwrite`), or (3) deterministic HMAC vector PDF regeneration from `itech2027-core` `pdf_batches` parameters.
+* **Atomic Inventory Persistence (`src/lib/pdf/local-generator.ts`):**
+  1. Reserve monotonic `batchNumber` via `tablesDB.incrementRowColumn` on `sequence_counters` (`pdf_batch_number`).
+  2. Create a `pdf_batches` row (`status: 'GENERATING'`).
+  3. Load raw PNG/JPEG booth logos from `booth-logos` (`downloadBoothLogoFromAppwrite`, 3 MB / 5s guard; UI views separately use WebP previews via `getBoothLogoPreviewUrl`) and render the vector PDF buffer via `generateA4BingoPdfBuffer`.
+  4. Upload the PDF to Appwrite Cloud Storage (`uploadBatchPdfToAppwrite`, mandatory outside `NODE_ENV === 'development'`).
+  5. Persist `bingo_cards` and `ticket_stubs` via bulk `createRows` (enabled by scalar FK strings) and mark `pdf_batches` as `COMPLETED` inside a single `runTablesDbTransaction` call (marking `FAILED` on rollback/error).
+* **Serverless Sync (`functions/generate-bingo-pdf/src/main.js`):**
+  - Keep A4 geometry, `getBoothCode`, `MAX_BATCH_CARDS = 140`, QR error correction level `'M'`, `incrementRowColumn` sequence reservation, and `generateStubSignature` / `generateStubVerificationCode` synchronized with `src/lib/pdf/`.
+  - **Known parity caveat:** `functions/generate-bingo-pdf/src/main.js` currently renders booth cells without embedding `boothLogos` images (unlike `src/lib/pdf/local-generator.ts`). Keep this distinction explicit when testing or modifying serverless PDF output.
+* **Resilient File Download (`src/app/api/production/files/[filename]/route.ts`):**
+  1. Enforce `PRODUCTION`/`ADMIN` RBAC and safe-filename path guards.
+  2. **Integrity gate:** Verify `batchRecord.status === 'COMPLETED'` and persisted card count equals `batchRecord.totalCards`; otherwise return `409 BATCH_NOT_READY`.
+  3. **3-tier delivery:** (1) serve cached local file under `storage/private-pdfs` if present on disk, (2) download from Appwrite Storage (`downloadBatchPdfFromAppwrite`), or (3) deterministically regenerate the exact HMAC vector PDF from `itech2027-core` `pdf_batches` parameters (with best-effort local disk cache write).
+  4. **Iframe preview headers:** Override `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy` (`frame-ancestors 'self'`) on the PDF response so the in-app Production PDF preview modal can embed it safely.
+
+---
+
+## 4. Verification
+Run `npm run test:pdf` (geometry & 52-booth grid assertions) and `npm run test:e2e:flow` after any PDF geometry, QR rendering, or batch persistence change.

@@ -14,59 +14,53 @@ description: >-
 ---
 
 ## 1. Core Objectives
-This skill ensures that all code produced in the Itechtivity 2027 codebase is approachable, intuitive, and clean for university students and peer reviewers, while maintaining rigorous enterprise-grade security and performance standards.
+This skill implements the formatting and readability standards in [.agents/rules/code-quality.md](../../rules/code-quality.md) so university students and peer reviewers can trace every code path without hidden abstractions, while preserving the security invariants in [.agents/rules/security.md](../../rules/security.md).
 
 ---
 
 ## 2. Naming Conventions Reference
 
-|Element|Format|Rule|Example|
+| Element | Format | Rule | Example |
 |---|---|---|---|
-|**Functions / Actions**|`camelCase`|Start with an action verb|`registerBuyerTransaction`, `verifyStubPayload`|
-|**Variables / Properties**|`camelCase`|Full words, no cryptic abbreviations|`selectedAwardCategory`, `scannerTorchActive`|
-|**Types / Interfaces**|`PascalCase`|Descriptive noun phrase|`TicketRedemptionReceipt`, `BoothSummary`|
-|**Components**|`PascalCase`|Descriptive component name|`LiveTallyBoard`, `QrScanner`|
-|**Constants / Env**|`UPPER_SNAKE_CASE`|Strict uppercase with underscores|`MAX_ALLOWED_AWARDS`, `EVENT_HMAC_SECRET`|
+| **Functions / Handlers** | `camelCase` | Start with an active verb | `bindPurchasedCards`, `verifyStubPayload` |
+| **Variables / Properties** | `camelCase` | Full words, no cryptic abbreviations | `selectedAwardCategory`, `normalizedSerials` |
+| **Types / Interfaces** | `PascalCase` | Descriptive noun phrase | `TicketRedemptionReceipt`, `BoothSummary` |
+| **Components** | `PascalCase` | Descriptive component name | `LiveTallyBoard`, `QrScanner` |
+| **Constants / Env** | `UPPER_SNAKE_CASE` | Strict uppercase with underscores | `MAX_BATCH_CARDS`, `EVENT_HMAC_SECRET` |
 
 ---
 
 ## 3. The Vertical Spacing & Formatting Mannerism
 
-Code must breathe. Leave an intentional single empty line immediately after every function opening brace `{`, and separate logical phases with single blank lines. The example below mirrors the active cashier POS card-binding model in `src/app/api/registration/bind/route.ts` (batch activation was permanently deprecated in `V1.0.19`):
+Leave a single empty line immediately after every function opening brace `{`, and separate distinct execution phases with single blank lines. The condensed Appwrite TablesDB example below mirrors the active cashier POS card-binding pattern in `src/app/api/registration/bind/route.ts` (batch activation was permanently retired in `V1.0.19`):
 
 ```typescript
-import { BuyerType, CardStatus, StubStatus } from '@prisma/client';
-import prisma from '@/lib/db/prisma';
+import { Query } from 'node-appwrite';
+import {
+  CardStatus,
+  CORE_TABLES,
+  runTablesDbTransaction,
+  type BingoCardRow,
+} from '@/lib/db/tablesdb';
 
-interface BindCardsInput {
-  buyerType: BuyerType;
-  buyerName: string;
+interface NormalizeBindInput {
   cardSerials: string[];
   staffUserId: string;
-  clientIp: string;
 }
 
-interface BindCardsResult {
-  success: boolean;
-  transactionId?: string;
-  cardsActivatedCount?: number;
-  stubsActivatedCount?: number;
-  error?: string;
-}
+type NormalizeBindResult =
+  | { success: true; cardIds: string[] }
+  | { success: false; error: string };
 
-export async function bindPurchasedCards(
-  input: BindCardsInput
-): Promise<BindCardsResult> {
+export async function verifyGeneratedCardsForBind(
+  input: NormalizeBindInput
+): Promise<NormalizeBindResult> {
 
-  // Phase 1: Normalize and validate input card serials
+  // Phase 1: Normalize and deduplicate scanned serials before touching TablesDB
   const normalizedSerials = Array.from(
     new Set(
       input.cardSerials.map((serial) =>
-        serial
-          .trim()
-          .toUpperCase()
-          .replace(/^(#|MASTER:|M-)/i, '')
-          .trim()
+        serial.trim().toUpperCase().replace(/^(#|MASTER:|M-)/i, '').trim()
       )
     )
   );
@@ -74,103 +68,47 @@ export async function bindPurchasedCards(
     return { success: false, error: 'NO_CARDS_PROVIDED' };
   }
 
-  // Phase 2: Execute atomic registration gate check, card/stub activation, and audit trail
+  // Phase 2: Validate card states inside an atomic Appwrite TablesDB OCC transaction
   try {
-    const activationOutcome = await prisma.$transaction(async (tx) => {
+    return await runTablesDbTransaction<NormalizeBindResult>(async (tx) => {
 
-      const configs = await tx.$queryRaw<Array<{ isRegistrationOpen: boolean }>>`
-        SELECT "isRegistrationOpen" FROM "EventConfig" LIMIT 1 FOR SHARE
-      `;
-      if (!configs[0]?.isRegistrationOpen) {
-        return { success: false, error: 'REGISTRATION_CLOSED' };
-      }
-
-      const existingCards = await tx.bingoCard.findMany({
-        where: { cardSerial: { in: normalizedSerials } },
-        include: { stubs: true },
+      const cardList = await tx.tablesDB.listRows<BingoCardRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.equal('cardSerial', normalizedSerials), Query.limit(normalizedSerials.length)],
       });
-      if (existingCards.length !== normalizedSerials.length) {
+      if (cardList.rows.length !== normalizedSerials.length) {
         return { success: false, error: 'MISSING_CARDS' };
       }
 
-      const alreadyActive = existingCards.filter((card) => card.status !== CardStatus.GENERATED);
-      if (alreadyActive.length > 0) {
+      // Reject any non-GENERATED card so leaked or already-sold cards cannot be rebound
+      const invalidCards = cardList.rows.filter((card) => card.status !== CardStatus.GENERATED);
+      if (invalidCards.length > 0) {
         return { success: false, error: 'ALREADY_ACTIVE' };
       }
 
-      const transaction = await tx.registrationTransaction.create({
-        data: {
-          processedByUserId: input.staffUserId,
-          buyerType: input.buyerType,
-          buyerName: input.buyerName,
-          quantityBought: normalizedSerials.length,
-        },
-      });
-
-      const cardIds = existingCards.map((card) => card.id);
-      const updatedCards = await tx.bingoCard.updateMany({
-        where: { id: { in: cardIds }, status: CardStatus.GENERATED },
-        data: {
-          status: CardStatus.ACTIVATED,
-          transactionId: transaction.id,
-          activatedAt: new Date(),
-        },
-      });
-      if (updatedCards.count !== cardIds.length) {
-        throw new Error('CONCURRENCY_CONFLICT');
-      }
-
-      // Cascade activation to all INACTIVE stubs on the purchased cards
-      const expectedStubsCount = existingCards.reduce((sum, card) => sum + card.stubs.length, 0);
-      const updatedStubs = await tx.ticketStub.updateMany({
-        where: { bingoCardId: { in: cardIds }, status: StubStatus.INACTIVE },
-        data: { status: StubStatus.ACTIVATED },
-      });
-      if (updatedStubs.count !== expectedStubsCount) {
-        throw new Error('CONCURRENCY_CONFLICT');
-      }
-
-      await tx.auditLog.create({
-        data: {
-          userId: input.staffUserId,
-          action: 'REGISTRATION_BIND',
-          resource: 'REGISTRATION',
-          ipAddress: input.clientIp,
-        },
-      });
-
-      return {
-        success: true,
-        transactionId: transaction.id,
-        cardsActivatedCount: updatedCards.count,
-        stubsActivatedCount: updatedStubs.count,
-      };
+      return { success: true, cardIds: cardList.rows.map((card) => card.$id) };
     });
-
-    // Phase 3: Return structured response
-    return activationOutcome;
   } catch (error) {
-    if (error instanceof Error && error.message === 'CONCURRENCY_CONFLICT') {
-      return { success: false, error: 'CONCURRENCY_CONFLICT' };
-    }
-    console.error('Card binding failed:', error);
+    console.error('Card bind verification failed:', error);
     return { success: false, error: 'REGISTRATION_BIND_FAILED' };
   }
 }
 ```
 
+For the full production registration POS flow (including `event_config` gate checks, `card_activations` single-bind lock rows, `ticket_stubs` cascade activation, `demographic_stats`, `stageIdempotencyReceipt`, and `recordAuditLog`), inspect `src/app/api/registration/bind/route.ts`.
+
 ---
 
 ## 4. Balanced Commenting Standard
 
-* **Keep comments focused on non-obvious constraints, security logic, or architectural invariants.**
-* Do not write trivial comments that simply repeat the syntax.
-* Do not write lengthy multi-paragraph narratives.
-* Target 1 to 2 clear sentences describing the constraint:
+* Explain **why** a business constraint, security invariant, or concurrency guard exists in 1–2 sentences.
+* Never narrate syntax (`// increment counter`) and never write multi-paragraph history essays.
+* Example:
   ```typescript
   // Reject unactivated stubs to prevent unauthorized voting from leaked print batches
   if (stubRecord.status !== 'ACTIVATED') {
-    return { success: false, error: 'UNACTIVATED_STUB' };
+    return { success: false, error: 'TICKET_NOT_ACTIVATED' };
   }
   ```
 
@@ -182,5 +120,5 @@ export async function bindPurchasedCards(
 - [ ] Are variable names self-explanatory without ambiguous single-letter shortcuts?
 - [ ] Is there an intentional empty line after every function opening brace `{` and vertical spacing between phases?
 - [ ] Are comments concise, purposeful, and explaining the "why"?
-- [ ] Is security strictly preserved (e.g. atomic row locks, HMAC verification, input validation, audit logging)?
+- [ ] Are all Appwrite TablesDB mutations routed through `runTablesDbTransaction` with Zod validation, HMAC checks, and audit logging per `.agents/rules/security.md`?
 - [ ] Are zero emojis present in code, comments, or UI templates?

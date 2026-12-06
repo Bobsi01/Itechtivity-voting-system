@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { ArrowLeft, ArrowRight, ExternalLink, MapPin, Search, Users, X } from "lucide-react";
 import styles from "./booth-directory.module.css";
 import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
@@ -257,18 +258,51 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
           </section>
         )}
 
-        {activeView === "map" && (
-          <section className={styles.floorMapSection} aria-labelledby="floormap-heading">
-            <div className={styles.guideIntro}>
-              <h2 id="floormap-heading">Venue floor layout</h2>
-              <p>The map shows 52 venue positions. {booths.filter((booth) => booth.mapSlot).length} of {booths.length} projects have a floor assignment. For projects without an assignment, use the booth location in the directory.</p>
-            </div>
-            <VenueFloorMap
-              booths={booths.filter((b): b is PublicBoothItem & { mapSlot: string } => Boolean(b.mapSlot))}
-              mode="public"
-            />
-          </section>
-        )}
+        {activeView === "map" && (() => {
+          const assignedBooths = booths.filter((b): b is PublicBoothItem & { mapSlot: string } => Boolean(b.mapSlot));
+          return (
+            <section className={styles.floorMapSection} aria-labelledby="floormap-heading">
+              {assignedBooths.length > 0 && (
+                <div className={styles.guideIntro}>
+                  <h2 id="floormap-heading">Venue floor layout</h2>
+                  <p>
+                    {`The map shows 52 venue positions. ${assignedBooths.length} of ${booths.length} projects have a floor assignment. For projects without an assignment, use the booth location in the directory.`}
+                  </p>
+                </div>
+              )}
+              {assignedBooths.length > 0 ? (
+                <VenueFloorMap booths={assignedBooths} mode="public" />
+              ) : (
+                <div className="space-y-4">
+                  <div className="border border-neutral-300 rounded-lg p-6 bg-white space-y-3">
+                    <h2 id="floormap-heading" className="text-base font-semibold text-neutral-900">
+                      Floor assignments are being finalized
+                    </h2>
+                    <p className="text-sm text-neutral-700">
+                      Look up every project&apos;s assigned table number in the Capstone Projects directory while hall positions are finalized.
+                    </p>
+                    <Link
+                      href="/projects"
+                      className="min-h-11 px-5 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded text-sm font-semibold inline-flex items-center gap-2 transition-all active:scale-[0.98] touch-manipulation select-none"
+                    >
+                      <span>Browse Capstone Projects</span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                  </div>
+                  <details className="group border border-neutral-300 rounded-lg bg-white">
+                    <summary className="min-h-11 px-4 py-3 flex items-center justify-between gap-2 cursor-pointer text-sm font-semibold text-neutral-900 list-none [&::-webkit-details-marker]:hidden touch-manipulation select-none">
+                      <span>Preview blank 52-slot hall layout</span>
+                      <ArrowRight size={15} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+                    </summary>
+                    <div className="p-4 border-t border-neutral-200">
+                      <VenueFloorMap booths={[]} mode="public" />
+                    </div>
+                  </details>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {activeView === "rules" && (
           <section className={styles.guide} aria-labelledby="guide-title">
