@@ -81,6 +81,16 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get('itech2027_session')?.value;
 
+  // Staff enter through the staff subdomain; the public site no longer links to /login.
+  // Locally, staff.localhost:3000 resolves to the dev server without any hosts-file change.
+  if (pathname === '/') {
+    const hostname = (request.headers.get('host') ?? '').toLowerCase();
+    if (hostname.startsWith('staff.')) {
+      return NextResponse.redirect(new URL('/login', request.url));
+    }
+    return NextResponse.next();
+  }
+
   // Handle protected API routes with perimeter JSON responses
   if (pathname.startsWith('/api/')) {
     const publicApiRoutes = [
@@ -205,6 +215,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/',
     '/admin',
     '/admin/:path*',
     '/production',

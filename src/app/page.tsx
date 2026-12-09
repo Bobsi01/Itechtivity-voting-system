@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight, Fingerprint, Presentation, QrCode, RotateCcw, Shield, ShieldCheck } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Fingerprint, QrCode, RotateCcw, Shield, ShieldCheck } from "lucide-react";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
 import styles from "./page.module.css";
 
@@ -21,9 +21,7 @@ export default function HomePage() {
         </a>
         <nav className={styles.navigation} aria-label="Main navigation">
           <a href="#how-to-vote" className={styles.desktopLink}>How to vote</a>
-          <a href="#event-team" className={styles.desktopLink}>Event team</a>
           <Link href="/validate" className={styles.desktopLink}>Validate card</Link>
-          <Link href="/login" className={styles.loginLink}>Staff login <ArrowUpRight aria-hidden="true" size={16} /></Link>
         </nav>
       </header>
 
@@ -131,17 +129,6 @@ export default function HomePage() {
         <div className={styles.votingNote}>
           <span>One stub. One award. One choice.</span>
           <p>Each award stub can be used once. You can support the same project in different award categories.</p>
-        </div>
-      </section>
-
-      <section className={styles.teamSection} id="event-team" aria-labelledby="team-title">
-        <div className={styles.teamIntro}>
-          <h2 id="team-title">Behind the<br />showcase.</h2>
-          <p>Running a booth or working the event? Sign in to open your assigned workspace.</p>
-          <div className={styles.heroActions}>
-            <Link href="/login" className={styles.primaryLink}>Staff Login <ArrowUpRight aria-hidden="true" size={20} /></Link>
-            <Link href="/presentation" className={styles.stageLink}><Presentation size={19} aria-hidden="true" /> Open stage display <ArrowUpRight size={17} aria-hidden="true" /></Link>
-          </div>
         </div>
       </section>
 
