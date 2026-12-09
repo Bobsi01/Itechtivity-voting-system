@@ -74,9 +74,6 @@
 }
 .status span { display: inline-block; }
 
-/* Each step is a snap point, so a flick lands on the next step instead of between two.
-   Proximity keeps the rest of the page free to scroll normally. */
-:global(html):has(.steps) { scroll-snap-type: y proximity; }
 .steps { list-style: none; }
 
 .step {
@@ -86,8 +83,6 @@
   min-height: 60dvh;
   padding-block: 32px;
   scroll-margin-top: calc(var(--sticky-offset, 0px) + 270px);
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
   transition: opacity 300ms;
 }
 
@@ -109,6 +104,10 @@
 }
 
 .stepBody { position: relative; }
+
+/* The bonus step stacks the wheel under the copy on phones, beside it on desktop. */
+.prizeStep { flex-direction: column; align-items: stretch; justify-content: center; gap: 24px; }
+.prize { display: grid; justify-items: center; }
 
 .step h3 {
   font-family: var(--font-display), sans-serif;
@@ -157,6 +156,7 @@
   .status { font-size: 14px; }
   .step { min-height: 72vh; scroll-margin-top: 10vh; }
   .ghostNumber { font-size: 340px; right: 0; }
+  .prizeStep { flex-direction: row; align-items: center; justify-content: space-between; }
   .step h3 { font-size: 48px; }
   .step p { font-size: 19px; }
   .rules { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }

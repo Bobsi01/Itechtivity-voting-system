@@ -20,7 +20,7 @@ export const VOTING_STEPS: readonly VotingStep[] = [
   },
   {
     title: "Collect stickers",
-    summary: "Visit the booths and get a sticker from each team. A full card enters you for Itechtivity merch.",
+    summary: "Visit the booths and get a sticker from each team. Fill all 52 spots and you unlock a bonus round.",
     detail: "Every booth code on your card matches a booth in the hall. Try the demo, talk to the team, and they will place their sticker on your card.",
     place: "One sticker per booth",
     cardStatus: "26 of 52 stickers",
@@ -31,6 +31,13 @@ export const VOTING_STEPS: readonly VotingStep[] = [
     detail: "Each stub is printed with its award slot. The exhibitor scans the QR code to record your vote and keeps the stub, so it cannot be used twice.",
     place: "Scanned at the booth you choose",
     cardStatus: "Stub 3 given, 5 left",
+  },
+  {
+    title: "Spin for merch",
+    summary: "Filled every sticker spot? Bring your full card to the prize wheel and give it a spin for exclusive Itechtivity merch.",
+    detail: "Each full card earns one spin. Show your card to the staff at the wheel, spin it, and take home whatever it lands on.",
+    place: "Full cards only, one spin each",
+    cardStatus: "52 of 52, spin unlocked",
   },
 ];
 
