@@ -39,7 +39,7 @@
 }
 
 .caption { min-height: 22px; font-size: 14px; font-weight: 600; text-align: center; color: var(--muted); }
-.caption[data-result="win"] { padding: 4px 12px; border-radius: 999px; background: var(--spot); color: var(--ink); font-weight: 700; }
+.caption[data-result="win"] { padding: 4px 12px; border: 1px solid var(--ink); border-radius: 999px; color: var(--ink); font-weight: 700; }
 .caption[data-result="miss"] { color: var(--ink); }
 
 /* Confetti bursts from the hub; pieces are positioned by motion transforms. */

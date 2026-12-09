@@ -160,10 +160,10 @@ export function PrizeWheel() {
           className={styles.caption}
           data-result={isSpinning ? undefined : result ?? undefined}
           aria-live="polite"
-          initial={{ opacity: 0, y: 6, scale: 0.96 }}
+          initial={isStill ? false : { opacity: 0, y: 6, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ type: "spring", stiffness: 420, damping: 26 }}
+          exit={isStill ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -4 }}
+          transition={isStill ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 26 }}
         >
           {caption}
         </motion.p>
