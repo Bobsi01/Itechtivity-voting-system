@@ -84,9 +84,21 @@ async function runSmokeChecks() {
   }
 }
 
+function readStaffPassword(variableName) {
+
+  const password = process.env[variableName]?.trim() ?? '';
+
+  // Full checks log in as every role; credentials come from the environment so none are committed.
+  if (!password) {
+    throw new Error(`Missing ${variableName}: full deployed checks need every staff password in the environment.`);
+  }
+
+  return password;
+}
+
 async function runFullChecks() {
 
-  const prod = await login('prod@itech2027.edu', 'ProdPass2027!');
+  const prod = await login('prod@itech2027.edu', readStaffPassword('STAFF_PRODUCTION_PASSWORD'));
   check(prod.status === 200 && prod.cookie.length > 0, 'Production login succeeds against Supabase', `got ${prod.status} ${JSON.stringify(prod.body)}`);
   if (!prod.cookie) return;
 
@@ -128,9 +140,9 @@ async function runFullChecks() {
 
   // Authenticate Admin, Registration, and Exhibitor roles in parallel
   const [admin, reg, booth] = await Promise.all([
-    login('admin@itech2027.edu', 'AdminPass2027!'),
-    login('reg.desk1@itech2027.edu', 'RegPass2027!'),
-    login('booth.cs01@itech2027.edu', 'BoothPass2027!'),
+    login('admin@itech2027.edu', readStaffPassword('STAFF_ADMIN_PASSWORD')),
+    login('reg.desk1@itech2027.edu', readStaffPassword('STAFF_REGISTRATION_PASSWORD')),
+    login('booth.cs01@itech2027.edu', readStaffPassword('STAFF_EXHIBITOR_PASSWORD')),
   ]);
 
   check(admin.status === 200, 'Admin login succeeds', `got ${admin.status}`);

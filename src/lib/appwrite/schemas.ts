@@ -1,13 +1,16 @@
 import { z } from 'zod';
 
+// Appwrite ID.unique() values are 20-character hex strings, not UUIDs (security rule 5).
+const APPWRITE_ID_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
+
 /**
  * Public Vote Event Broadcast Payload Schema
  * Scoped strictly to public tallies and booth code with zero voter identity or stub token info.
  */
 export const VoteBroadcastSchema = z.object({
-  boothId: z.string().uuid(),
+  boothId: z.string().regex(APPWRITE_ID_REGEX),
   boothCode: z.string().regex(/^CS-\d{2}$/),
-  awardId: z.string().uuid(),
+  awardId: z.string().regex(APPWRITE_ID_REGEX),
   awardTitle: z.string().min(2).max(100),
   slotNumber: z.number().int().min(1).max(6),
   totalVotesForAward: z.number().int().nonnegative(),
@@ -40,7 +43,7 @@ export type BatchBroadcastPayload = z.infer<typeof BatchBroadcastSchema>;
  */
 export const RegistrationBroadcastSchema = z.object({
   eventType: z.literal('REGISTRATION_EVENT'),
-  transactionId: z.string().uuid(),
+  transactionId: z.string().regex(APPWRITE_ID_REGEX),
   quantity: z.number().int().positive(),
   timestamp: z.string().datetime({ offset: true }),
   processedByRole: z.enum(['REGISTRATION', 'ADMIN']),
