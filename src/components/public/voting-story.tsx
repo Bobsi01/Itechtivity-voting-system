@@ -20,7 +20,8 @@ const PRIZE_STEP = 3;
 
 // After scrolling stops, the page settles on the nearest step if it is this far off.
 const SNAP_TOLERANCE_PX = 6;
-const SCROLL_IDLE_MS = 140;
+// Fallback for browsers without the scrollend event: settle this long after the last scroll.
+const SCROLL_IDLE_MS = 70;
 
 const CARD_LABELS = [
   "The bingo card with its award stubs stamped as activated.",
@@ -55,7 +56,6 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
     let frame = 0;
     let idleTimer = 0;
     let isTouching = false;
-    let isSettling = false;
 
     function measure() {
 
@@ -92,12 +92,8 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
 
       if (isTouching) return;
       const { offset, isInside } = measure();
-      if (!isInside || Math.abs(offset) <= SNAP_TOLERANCE_PX) {
-        isSettling = false;
-        return;
-      }
+      if (!isInside || Math.abs(offset) <= SNAP_TOLERANCE_PX) return;
 
-      isSettling = true;
       const isStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       window.scrollBy({ top: offset, behavior: isStill ? "auto" : "smooth" });
     }
@@ -106,25 +102,32 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
 
       if (!frame) frame = requestAnimationFrame(update);
       window.clearTimeout(idleTimer);
-      // The settle animation fires its own scroll events; only re-check once it has finished.
-      idleTimer = window.setTimeout(isSettling ? () => { isSettling = false; } : settle, SCROLL_IDLE_MS);
+      idleTimer = window.setTimeout(settle, SCROLL_IDLE_MS);
+    }
+
+    // Fires the moment scrolling (including touch momentum) comes to rest, so the settle
+    // starts right away instead of after a timeout. A settle that lands on target is a no-op.
+    function handleScrollEnd() {
+
+      window.clearTimeout(idleTimer);
+      settle();
     }
 
     function handleTouchStart() {
 
       isTouching = true;
-      isSettling = false;
     }
 
     function handleTouchEnd() {
 
       isTouching = false;
       window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(settle, SCROLL_IDLE_MS * 2);
+      idleTimer = window.setTimeout(settle, SCROLL_IDLE_MS);
     }
 
     update();
     window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("scrollend", handleScrollEnd);
     window.addEventListener("resize", handleScroll);
     window.addEventListener("touchstart", handleTouchStart, { passive: true });
     window.addEventListener("touchend", handleTouchEnd, { passive: true });
@@ -133,6 +136,7 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
       cancelAnimationFrame(frame);
       window.clearTimeout(idleTimer);
       window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("scrollend", handleScrollEnd);
       window.removeEventListener("resize", handleScroll);
       window.removeEventListener("touchstart", handleTouchStart);
       window.removeEventListener("touchend", handleTouchEnd);
