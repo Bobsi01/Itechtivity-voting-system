@@ -17,6 +17,7 @@
 /* Hero: the field-green poster with a perforated bottom edge. */
 .hero {
   position: relative;
+  isolation: isolate;
   padding: 0 var(--gutter) 64px;
   background: var(--field);
   color: var(--card);
@@ -32,6 +33,7 @@
   background: radial-gradient(circle 7px at 11px 14px, var(--paper) 96%, transparent) 0 0 / 22px 14px repeat-x;
 }
 
+.header, .heroBody { position: relative; z-index: 1; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; }
 .header > a { display: inline-flex; align-items: center; min-height: 44px; padding-top: 6px; }
 .headerMark { font-size: 17px; }
@@ -101,14 +103,62 @@
 .programList { margin-top: 24px; }
 .programList > div { padding: 18px 0 20px; border-top: 2px solid var(--ink); }
 .programList > div:last-child { border-bottom: 2px solid var(--ink); }
+/* Each programme row carries a small mark from the card: stickers, a lectern, stubs. */
+.programToken { display: flex; align-items: center; height: 44px; margin-bottom: 12px; color: var(--field); }
+.miniSticker {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--spot);
+  box-shadow: 0 0 0 2px var(--paper);
+  font-family: var(--font-code), monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.miniSticker:nth-child(1) { transform: rotate(-10deg); }
+.miniSticker:nth-child(2) { transform: rotate(6deg) translateY(-3px); }
+.miniSticker:nth-child(3) { transform: rotate(-4deg); }
+.miniStubs { gap: 0; }
+.miniStubs span {
+  display: grid;
+  place-items: end center;
+  width: 26px;
+  height: 38px;
+  padding-bottom: 4px;
+  border: 1.5px solid var(--ink);
+  border-left-style: dashed;
+  border-left-width: 1px;
+  background: var(--card);
+  font-family: var(--font-code), monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.miniStubs span:first-child { border-left-style: solid; border-left-width: 1.5px; }
+.miniStubs span:nth-child(3) { transform: translate(3px, 6px) rotate(9deg); }
 .programList dt { font-family: var(--font-display), sans-serif; font-size: 26px; font-weight: 800; font-stretch: 92%; line-height: 1.1; }
 .programList dd { margin-top: 6px; max-width: 48ch; font-size: 16px; line-height: 1.6; color: var(--muted); }
 
-.voting { padding: 24px var(--gutter) 64px; scroll-margin-top: 0; }
+.voting { --story-bg: var(--mint); padding: 56px var(--gutter) 64px; background: var(--mint); scroll-margin-top: 0; }
 
-.awards { padding: 56px var(--gutter) 64px; background: var(--card); border-block: 1px solid var(--hair); }
-.awardsIntro h2 { font-size: 38px; }
-.awardsIntro p { margin-top: 12px; max-width: 46ch; font-size: 16px; color: var(--muted); }
+/* Awards: a dark band so the paper stubs read as objects you could pick up. */
+.awards { position: relative; padding: 64px var(--gutter) 64px; background: var(--ink); color: var(--card); }
+.awards::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 14px;
+  background: radial-gradient(circle 7px at 11px 0, var(--mint) 96%, transparent) 0 0 / 22px 14px repeat-x;
+}
+.awardsIntro h2 { font-size: 40px; }
+.awardsIntro p { margin-top: 12px; max-width: 46ch; font-size: 16px; color: var(--on-field); }
+.swipeHint { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; font-weight: 600; color: var(--spot); }
 
 .closer { position: relative; display: grid; justify-items: start; gap: 16px; padding: 72px var(--gutter) 64px; background: var(--field); color: var(--card); }
 .closer::before {
@@ -118,7 +168,7 @@
   right: 0;
   top: -1px;
   height: 14px;
-  background: radial-gradient(circle 7px at 11px 0, var(--card) 96%, transparent) 0 0 / 22px 14px repeat-x;
+  background: radial-gradient(circle 7px at 11px 0, var(--ink) 96%, transparent) 0 0 / 22px 14px repeat-x;
 }
 .closer h2 { max-width: 12ch; font-size: 46px; }
 .closer p { max-width: 40ch; font-size: 17px; color: var(--on-field); }
@@ -144,10 +194,12 @@
   .landing { --gutter: max(64px, calc((100vw - 1320px) / 2)); }
   .header { min-height: 84px; }
   .headerMark { font-size: 20px; }
-  .hero { padding-bottom: 88px; }
-  .heroBody { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); align-items: center; gap: 48px; padding-top: 24px; }
-  .titleLine { font-size: clamp(112px, 10.4vw, 170px); }
-  .titleYear { font-size: clamp(56px, 4.6vw, 76px); }
+  /* The hero fills the first screen: type and card scale with height as well as width, so the
+     buttons stay above the fold on short laptop screens and the hero grows on tall monitors. */
+  .hero { display: flex; flex-direction: column; min-height: 100svh; padding-bottom: 56px; }
+  .heroBody { flex: 1; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); align-items: center; gap: 48px; padding-top: 8px; }
+  .titleLine { font-size: clamp(80px, min(10.4vw, 15svh), 210px); }
+  .titleYear { margin-top: 0.12em; font-size: clamp(44px, min(4.6vw, 7svh), 96px); }
   .edition { font-size: 21px; }
   .ticket { display: inline-grid; }
   .about { display: grid; grid-template-columns: 140px minmax(0, 1fr); column-gap: 40px; padding-block: 112px 96px; }
@@ -161,9 +213,45 @@
   .awards { padding-block: 96px; }
   .awardsIntro { display: flex; justify-content: space-between; align-items: flex-end; gap: 40px; }
   .awardsIntro h2 { font-size: 64px; }
+  .swipeHint { display: none; }
   .closer { grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 48px; padding-block: 112px 96px; }
   .closer h2 { font-size: 84px; }
   .closer p { grid-column: 1; }
   .closer a { grid-column: 2; grid-row: 1 / span 2; align-self: end; }
   .footer { grid-template-columns: 1fr auto; align-items: center; }
+}
+
+/* Large monitors (1080p and up at 100% scaling, 1440p, 4K): widen the column and scale the
+   supporting text so the page does not shrink into a narrow strip in the middle. */
+@media (min-width: 1680px) {
+  .landing { --gutter: max(96px, calc((100vw - 1640px) / 2)); }
+  .header { min-height: 104px; }
+  .headerMark { font-size: 24px; }
+  .headerNav a { font-size: 17px; padding-inline: 14px; }
+  .heroBody { gap: 80px; }
+  .edition { font-size: 24px; }
+  .ticket > div { padding: 16px 22px 18px 26px; }
+  .ticket dt { font-size: 15px; }
+  .ticket dd { font-size: 24px; }
+  .ticket > div + div dd { font-size: 18px; }
+  .scheduleNote { font-size: 16px; }
+  .heroActions { margin-top: 36px; gap: 16px; }
+  .heroActions a { min-height: 60px; padding-inline: 32px; font-size: 18px; }
+  .about { grid-template-columns: 160px minmax(0, 1fr); }
+  .editionSticker { width: 140px; height: 140px; font-size: 48px; }
+  .about h2, .awardsIntro h2 { font-size: 80px; }
+  .about p { font-size: 21px; }
+  .program h2 { font-size: 60px; }
+  .programList dt { font-size: 40px; }
+  .programList dd { font-size: 18px; }
+  .awardsIntro p { font-size: 18px; }
+  .closer h2 { font-size: 104px; }
+}
+
+/* Short desktop windows, such as a laptop with browser chrome: tighten vertical rhythm. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .header { min-height: 68px; }
+  .edition { margin-top: 12px; }
+  .ticket { margin-top: 14px; }
+  .heroActions { margin-top: 18px; }
 }

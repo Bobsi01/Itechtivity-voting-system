@@ -1,0 +1,57 @@
+.page {
+  --gutter: max(20px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+.masthead { position: relative; padding: 0 var(--gutter) 40px; background: var(--field); color: var(--card); }
+/* Perforated bottom edge, shared with the landing hero. */
+.masthead::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 14px;
+  background: radial-gradient(circle 7px at 11px 14px, var(--paper) 96%, transparent) 0 0 / 22px 14px repeat-x;
+}
+
+.topRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
+.homeLink { display: inline-flex; align-items: center; min-height: 44px; padding-top: 6px; font-size: 17px; }
+
+.intro { padding-top: 14px; }
+.intro h1 {
+  font-family: var(--font-display), sans-serif;
+  font-size: 44px;
+  font-weight: 900;
+  font-stretch: 80%;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+.intro p { margin-top: 10px; max-width: 46ch; font-size: 16px; line-height: 1.5; color: var(--on-field); }
+
+.body { flex: 1; width: 100%; max-width: 760px; margin-inline: auto; padding: 28px var(--gutter) 0; }
+
+.footer { display: grid; gap: 14px; margin-top: 56px; padding: 24px var(--gutter); border-top: 2px solid var(--ink); font-size: 14px; }
+.footer p { font-weight: 600; }
+.footer p > span { display: block; font-weight: 400; color: var(--muted); }
+.footer nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.footer nav a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 5px; }
+
+@media (min-width: 640px) {
+  .page { --gutter: 40px; }
+  .intro h1 { font-size: 56px; }
+}
+
+@media (min-width: 1024px) {
+  .masthead { padding-bottom: 56px; }
+  .topRow, .intro { max-width: 760px; margin-inline: auto; }
+  .topRow { min-height: 76px; }
+  .homeLink { font-size: 20px; }
+  .intro h1 { font-size: 72px; }
+  .intro p { font-size: 18px; }
+  .body { padding-top: 40px; }
+  .footer { grid-template-columns: 1fr auto; align-items: center; margin-top: 96px; }
+}

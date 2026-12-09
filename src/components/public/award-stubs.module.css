@@ -1,69 +1,90 @@
 .strip {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: min(74vw, 280px);
-  gap: 14px;
-  margin-inline: -20px;
-  padding: 18px 20px 26px;
+  grid-auto-columns: min(76vw, 290px);
+  gap: 16px;
+  margin-inline: calc(var(--gutter, 20px) * -1);
+  padding: 22px var(--gutter, 20px) 30px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  scroll-padding-inline: 20px;
+  scroll-padding-inline: var(--gutter, 20px);
   list-style: none;
   overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
+.strip::-webkit-scrollbar { display: none; }
 
 /* Notched ends and a perforated left edge, like a stub torn from the card. */
 .stub {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 236px;
-  padding: 18px 18px 20px 22px;
+  min-height: 300px;
+  padding: 20px 20px 16px 24px;
   scroll-snap-align: start;
   background: var(--card);
-  border: 1.5px solid var(--ink);
-  border-left: 2px dashed var(--ink);
+  color: var(--ink);
+  border-left: 2px dashed var(--muted);
+  box-shadow: 0 14px 30px rgb(6 24 14 / 0.18);
   -webkit-mask:
-    radial-gradient(circle 10px at 50% 0, #0000 97%, #000) top / 100% 51% no-repeat,
-    radial-gradient(circle 10px at 50% 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
+    radial-gradient(circle 11px at 50% 0, #0000 97%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle 11px at 50% 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
   mask:
-    radial-gradient(circle 10px at 50% 0, #0000 97%, #000) top / 100% 51% no-repeat,
-    radial-gradient(circle 10px at 50% 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
+    radial-gradient(circle 11px at 50% 0, #0000 97%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle 11px at 50% 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
   touch-action: pan-x;
   cursor: default;
 }
 
+.stubTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+
 .slot {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
   font-family: var(--font-display), sans-serif;
-  font-size: 64px;
+  font-size: 88px;
   font-weight: 900;
   font-stretch: 62%;
-  line-height: 0.85;
+  line-height: 0.8;
   color: var(--field);
   font-variant-numeric: tabular-nums;
 }
 
-.slotLabel { font-family: var(--font-code), monospace; font-size: 13px; font-weight: 600; color: var(--muted); }
+.mark { width: 44px; height: 44px; fill: var(--ink); opacity: 0.85; }
 
 .stub h3 {
-  margin-top: 18px;
+  margin-top: 22px;
   font-family: var(--font-display), sans-serif;
-  font-size: 22px;
-  font-weight: 800;
-  font-stretch: 92%;
-  line-height: 1.1;
+  font-size: 24px;
+  font-weight: 850;
+  font-stretch: 90%;
+  line-height: 1.05;
   overflow-wrap: anywhere;
 }
 
 .stub p { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--muted); }
 
-.empty { margin-top: 16px; max-width: 46ch; font-size: 16px; color: var(--muted); }
+.stub .stubFoot {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px dashed var(--hair);
+  font-family: var(--font-code), monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.empty { margin-top: 16px; max-width: 46ch; font-size: 16px; color: inherit; opacity: 0.85; }
 
 @media (min-width: 1024px) {
-  .strip { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-columns: auto; gap: 22px; margin-inline: 0; padding: 26px 0 0; overflow: visible; }
-  .stub { min-height: 260px; padding: 24px 26px 26px 30px; }
-  .slot { font-size: 84px; }
+  .strip { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-columns: auto; gap: 28px 32px; margin-inline: 0; padding: 32px 0 0; overflow: visible; }
+  .stub { min-height: 320px; padding: 26px 28px 20px 32px; }
+  .slot { font-size: 112px; }
+}
+
+@media (min-width: 1680px) {
+  .stub { min-height: 360px; padding: 30px 34px 24px 38px; }
+  .slot { font-size: 136px; }
+  .mark { width: 56px; height: 56px; }
+  .stub h3 { font-size: 30px; }
+  .stub p { font-size: 17px; }
+  .stub .stubFoot { font-size: 13px; }
 }

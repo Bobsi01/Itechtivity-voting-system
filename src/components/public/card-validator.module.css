@@ -1,0 +1,172 @@
+.validator { display: grid; gap: 16px; }
+
+/* Input mode: a two-part switch printed like a ticket strip. */
+.modes { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; background: var(--mint); border-radius: 8px; }
+.modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  transition: background-color 150ms, color 150ms;
+}
+.modes button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 2px 6px rgb(6 24 14 / 0.12); }
+
+.scanArea { display: grid; gap: 10px; }
+.hint { font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+.form { display: grid; gap: 8px; }
+.form label { font-size: 14px; font-weight: 600; color: var(--ink); }
+.form input {
+  min-height: 56px;
+  padding: 0 16px;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  font-family: var(--font-code), monospace;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+  user-select: text;
+}
+.form input::placeholder { color: #8a978f; font-weight: 500; }
+.form input:focus { outline: 3px solid var(--spot); outline-offset: 2px; }
+
+.submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  margin-top: 8px;
+  background: var(--spot);
+  color: var(--ink);
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.submit:disabled { opacity: 0.45; }
+
+.checking { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; font-size: 15px; font-weight: 600; }
+
+.error {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--card);
+  border-left: 4px solid var(--ink);
+  border-radius: 4px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.result { display: grid; gap: 28px; }
+
+/* Card status: a ticket with notched sides, tinted by status. */
+.cardTicket {
+  --tone: var(--field);
+  display: grid;
+  gap: 10px;
+  padding: 20px 22px 22px;
+  background: var(--card);
+  border-top: 6px solid var(--tone);
+  box-shadow: 0 10px 28px rgb(6 24 14 / 0.12);
+  -webkit-mask:
+    radial-gradient(circle 9px at 0 60%, #0000 96%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 9px at 100% 60%, #0000 96%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle 9px at 0 60%, #0000 96%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 9px at 100% 60%, #0000 96%, #000) right / 51% 100% no-repeat;
+}
+.cardTicket[data-status="GENERATED"] { --tone: var(--spot); }
+.cardTicket[data-status="VOID"] { --tone: var(--ink); }
+.cardTicket > p { font-size: 15px; line-height: 1.55; color: var(--muted); }
+
+.ticketTop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.serial { font-family: var(--font-code), monospace; font-size: 22px; font-weight: 600; letter-spacing: 0.02em; user-select: text; }
+.cardStatus { padding: 4px 12px; border-radius: 999px; background: var(--tone); color: var(--card); font-size: 14px; font-weight: 700; }
+.cardTicket[data-status="GENERATED"] .cardStatus { color: var(--ink); }
+
+.count { padding-top: 12px; border-top: 1px dashed var(--hair); font-size: 16px; }
+.count strong { font-family: var(--font-display), sans-serif; font-size: 40px; font-weight: 900; font-stretch: 70%; line-height: 1; color: var(--field); margin-right: 4px; }
+
+.sectionTitle {
+  margin-bottom: 12px;
+  font-family: var(--font-display), sans-serif;
+  font-size: 24px;
+  font-weight: 850;
+  font-stretch: 85%;
+}
+
+/* Stubs mirror the strip at the bottom of the card. Used ones look torn away. */
+.stubs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; list-style: none; }
+
+.stub {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  column-gap: 10px;
+  row-gap: 4px;
+  min-height: 132px;
+  padding: 14px 14px 12px;
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-left-style: dashed;
+  border-radius: 4px;
+}
+
+.slot {
+  grid-row: span 2;
+  font-family: var(--font-display), sans-serif;
+  font-size: 44px;
+  font-weight: 900;
+  font-stretch: 62%;
+  line-height: 0.85;
+  color: var(--field);
+}
+
+.stubState { align-self: center; justify-self: start; padding: 2px 8px; border-radius: 999px; background: var(--spot); font-size: 12px; font-weight: 700; color: var(--ink); }
+
+.award { font-size: 14px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.voted { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; color: var(--ink); }
+.stubSerial { grid-column: 1 / -1; align-self: end; margin-top: 6px; font-family: var(--font-code), monospace; font-size: 11px; color: var(--muted); user-select: text; overflow-wrap: anywhere; }
+
+.stub[data-status="REDEEMED"] { background: transparent; border-color: var(--muted); border-style: dashed; transform: rotate(-1.2deg); }
+.stub[data-status="REDEEMED"] .slot { color: var(--muted); }
+.stub[data-status="REDEEMED"] .stubState { background: var(--ink); color: var(--card); }
+.stub[data-status="INACTIVE"] .stubState,
+.stub[data-status="VOID"] .stubState { background: var(--hair); }
+.stub[data-status="INACTIVE"],
+.stub[data-status="VOID"] { opacity: 0.6; }
+
+.owner dl { display: grid; gap: 0; }
+.owner dl > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--hair); font-size: 15px; }
+.owner dt { color: var(--muted); }
+.owner dd { font-weight: 600; overflow-wrap: anywhere; }
+.private { font-size: 15px; line-height: 1.5; color: var(--muted); }
+.batch { margin-top: 10px; font-family: var(--font-code), monospace; font-size: 12px; color: var(--muted); }
+
+.reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.reset:hover { background: var(--mint); }
+
+@media (min-width: 640px) {
+  .stubs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

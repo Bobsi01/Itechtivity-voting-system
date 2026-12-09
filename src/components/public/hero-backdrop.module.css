@@ -1,0 +1,80 @@
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Unscaled on phones so the dots fade out across the screen instead of filling it. */
+.halftone { position: absolute; top: -40px; right: 0; width: 1000px; height: 800px; fill: var(--field-deep); opacity: 0.55; }
+
+.perforation { position: absolute; left: 0; right: 0; top: 57%; border-top: 1.5px dashed rgb(219 232 223 / 0.08); }
+
+.mark { position: absolute; width: 34px; height: 34px; fill: none; stroke: rgb(219 232 223 / 0.2); stroke-width: 1; }
+.registrationTop { top: 74px; right: 14px; }
+.registrationBottom { bottom: 34px; left: 12px; }
+
+/* Crop marks at the sheet corners, as on an uncut press sheet. */
+.crop { position: absolute; width: 18px; height: 18px; border-color: rgb(219 232 223 / 0.22); border-style: solid; border-width: 0; }
+.cropTopLeft { top: 6px; left: 6px; border-top-width: 1.5px; border-left-width: 1.5px; }
+.cropTopRight { top: 6px; right: 6px; border-top-width: 1.5px; border-right-width: 1.5px; }
+.cropBottomLeft { bottom: 22px; left: 6px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.cropBottomRight { bottom: 22px; right: 6px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+
+.sticker {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--spot);
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--card), 0 10px 22px rgb(6 24 14 / 0.22);
+  opacity: var(--depth, 0.9);
+  font-family: var(--font-code), monospace;
+  font-size: calc(var(--size) * 0.23);
+  font-weight: 600;
+}
+
+.stickerA { --size: 48px; top: 116px; right: -10px; }
+.stickerB { --size: 38px; --depth: 0.7; top: 296px; right: 38px; filter: blur(0.4px); }
+.stickerC { --size: 52px; bottom: 170px; left: -14px; }
+.stickerD { --size: 34px; --depth: 0.6; bottom: 74px; right: 18px; filter: blur(0.6px); }
+
+.strayStub {
+  position: absolute;
+  bottom: 300px;
+  right: -18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 68px;
+  height: 98px;
+  padding-bottom: 10px;
+  background: var(--card);
+  border: 1px dashed var(--muted);
+  box-shadow: 0 12px 24px rgb(6 24 14 / 0.25);
+  opacity: 0.92;
+}
+.strayStub svg { width: 100%; height: auto; fill: var(--ink); }
+.strayStub span { margin-top: auto; font-family: var(--font-code), monospace; font-size: 10px; font-weight: 600; color: var(--ink); }
+
+@media (min-width: 640px) {
+  .stickerA { top: 120px; right: 8%; }
+  .stickerB { top: 300px; right: 22%; }
+}
+
+@media (min-width: 1024px) {
+  .halftone { top: -60px; width: 100%; height: auto; }
+  .perforation { top: 78%; }
+  .registrationTop { top: 46%; right: 20px; width: 40px; height: 40px; }
+  .registrationBottom { bottom: 40px; left: 24px; width: 40px; height: 40px; }
+  .stickerA { --size: 60px; top: 15%; right: auto; left: 47%; }
+  .stickerB { --size: 44px; top: 64%; right: auto; left: 52%; }
+  .stickerC { --size: 52px; bottom: 5%; left: 46%; }
+  .stickerD { --size: 40px; top: 9%; bottom: auto; right: 4%; }
+  .strayStub { bottom: 7%; right: 5%; width: 72px; height: 104px; }
+}

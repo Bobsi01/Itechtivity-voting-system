@@ -10,6 +10,7 @@ import {
 } from "@/lib/db/tablesdb";
 import { BoothDirectory, type PublicBoothItem, type PublicAwardItem } from "@/components/public/booth-directory";
 import { Wordmark } from "@/components/public/wordmark";
+import { PublicMenu } from "@/components/public/public-menu";
 import theme from "@/components/public/public-theme.module.css";
 import { publicFontVariables } from "../public-fonts";
 import styles from "./projects.module.css";
@@ -92,14 +93,17 @@ export default async function ProjectsPage({ searchParams }: {
       <header className={styles.masthead}>
         <div className={styles.topRow}>
           <Link href="/" className={styles.homeLink} aria-label="Itechtivity 2027 home"><Wordmark /></Link>
-          <Link href="/validate" className={styles.utilityLink}>Check card</Link>
+          <PublicMenu currentHref="/projects" />
         </div>
 
         <div className={styles.intro}>
           <h1 id="projects-title">{activeView.title}</h1>
           <p>{describeView(activeView.id, publicBooths.length, publicAwards.length)}</p>
         </div>
+      </header>
 
+      {/* Kept outside the masthead so it can stay pinned while the list scrolls. */}
+      <div className={styles.tabBar}>
         <nav className={styles.tabs} aria-label="Exhibition views">
           {PROJECT_VIEWS.map((item) => (
             <Link
@@ -111,7 +115,7 @@ export default async function ProjectsPage({ searchParams }: {
             </Link>
           ))}
         </nav>
-      </header>
+      </div>
 
       <div className={styles.content}>
         <BoothDirectory key={activeView.id} booths={publicBooths} awards={publicAwards} programCodes={publicProgramCodes} activeView={activeView.id} />

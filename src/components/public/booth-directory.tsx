@@ -9,6 +9,7 @@ import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
 import { VenueFloorMap } from "@/components/public/venue-floor-map";
 import { AwardStubs } from "@/components/public/award-stubs";
 import { VotingStory } from "@/components/public/voting-story";
+import { FilterSelect, type FilterOption } from "@/components/public/filter-select";
 import theme from "@/components/public/public-theme.module.css";
 
 export interface PublicBoothItem {
@@ -56,6 +57,15 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
       ...booths.map((booth) => booth.programCode).filter((code): code is string => Boolean(code)),
     ])
   );
+  const categoryOptions: FilterOption[] = [
+    { value: "", label: "All categories" },
+    ...categories.map((category) => ({ value: category, label: category })),
+  ];
+  const programOptions: FilterOption[] = [
+    { value: "", label: "All programs" },
+    ...availableProgramCodes.map((program) => ({ value: program, label: program })),
+    { value: "unassigned", label: "Not assigned" },
+  ];
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredBooths = booths.filter((booth) => {
@@ -128,29 +138,26 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
                 </button>
               )}
             </div>
-            <div className={styles.selectField}>
-              <label htmlFor="project-category">Category</label>
-              <select id="project-category" value={selectedCategory} onChange={(event) => {
+            <FilterSelect
+              label="Category"
+              value={selectedCategory}
+              options={categoryOptions}
+              onChange={(nextValue) => {
 
-                setSelectedCategory(event.target.value);
+                setSelectedCategory(nextValue);
                 setPage(1);
-              }}>
-                <option value="">All categories</option>
-                {categories.map((category) => <option key={category} value={category}>{category}</option>)}
-              </select>
-            </div>
-            <div className={styles.selectField}>
-              <label htmlFor="project-program">Program</label>
-              <select id="project-program" value={selectedProgram} onChange={(event) => {
+              }}
+            />
+            <FilterSelect
+              label="Program"
+              value={selectedProgram}
+              options={programOptions}
+              onChange={(nextValue) => {
 
-                setSelectedProgram(event.target.value);
+                setSelectedProgram(nextValue);
                 setPage(1);
-              }}>
-                <option value="">All programs</option>
-                {availableProgramCodes.map((program) => <option key={program} value={program}>{program}</option>)}
-                <option value="unassigned">Not assigned</option>
-              </select>
-            </div>
+              }}
+            />
           </div>
 
           {unassignedCount > 0 && selectedProgram === "unassigned" && (
@@ -259,7 +266,7 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
 
       {activeView === "rules" && (
         <section className={styles.viewSection} aria-labelledby="guide-title">
-          <VotingStory headingId="guide-title" heading="Three steps, one card" showDetail />
+          <VotingStory headingId="guide-title" heading="Three steps, one card" idPrefix="guide-step" showDetail />
         </section>
       )}
 

@@ -65,7 +65,7 @@ function getStickerTilt(code: string): number {
 }
 
 // A nonfunctional QR-like mark: three finder squares plus a deterministic fill.
-function buildQrPath(size: number, seedText: string): string {
+export function buildQrPath(size: number, seedText: string): string {
 
   const modules = 11;
   const unit = size / modules;

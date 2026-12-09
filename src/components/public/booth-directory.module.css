@@ -22,14 +22,10 @@
 .searchField input::-webkit-search-cancel-button { display: none; }
 .searchField button { display: grid; flex-shrink: 0; place-items: center; min-width: 44px; min-height: 44px; margin-right: 4px; color: var(--ink); }
 
-.selectField { display: flex; align-items: center; min-width: 0; min-height: 52px; background: var(--card); border: 1.5px solid var(--muted); border-radius: 4px; }
-.selectField:focus-within { outline: 3px solid var(--spot); outline-offset: 2px; }
-.selectField label { display: none; padding-inline: 14px 10px; font-size: 13px; font-weight: 600; color: var(--muted); border-right: 1px solid var(--hair); }
-.selectField select { flex: 1; width: 100%; min-width: 0; min-height: 48px; padding-inline: 12px; background: transparent; font-size: 16px; color: var(--ink); outline: none; }
 
 .note { margin-top: 12px; max-width: 70ch; font-size: 14px; color: var(--muted); }
 
-.resultsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; min-height: 60px; padding-block: 14px; font-size: 14px; color: var(--muted); scroll-margin-top: 16px; }
+.resultsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; min-height: 60px; padding-block: 14px; font-size: 14px; color: var(--muted); scroll-margin-top: calc(var(--sticky-offset, 0px) + 16px); }
 .resultsHeader:focus { outline: none; }
 .resultsHeader button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 
@@ -96,15 +92,13 @@
 
 @media (min-width: 640px) {
   .projectList { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; }
-  .selectField select { padding-inline: 14px; }
-}
+  }
 
 @media (min-width: 1024px) {
   .directory { padding-top: 32px; }
   .filters { grid-template-columns: minmax(0, 1fr) 300px 240px; gap: 14px; }
   .filters > .searchField { grid-column: auto; }
-  .selectField label { display: block; }
-  .projectList { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 44px; }
+    .projectList { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 44px; }
   .project h2 { font-size: 30px; }
   .viewSection { padding-top: 16px; gap: 32px; }
   .viewIntro { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }

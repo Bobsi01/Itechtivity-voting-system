@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
+import { buildQrPath } from "./bingo-card-art";
 import styles from "./award-stubs.module.css";
 
 export interface AwardStubItem {
@@ -13,6 +14,8 @@ export interface AwardStubItem {
 interface AwardStubsProps {
   awards: readonly AwardStubItem[];
 }
+
+const STUB_MARKS = Array.from({ length: 6 }, (_, index) => buildQrPath(44, `STUB-${index + 1}`));
 
 export function AwardStubs({ awards }: AwardStubsProps) {
 
@@ -30,17 +33,20 @@ export function AwardStubs({ awards }: AwardStubsProps) {
         <motion.li
           key={award.id}
           className={styles.stub}
-          style={{ rotate: index % 2 === 0 ? -1.2 : 1 }}
-          whileTap={{ rotate: index % 2 === 0 ? -5 : 5, y: 6 }}
-          whileHover={{ y: -4 }}
-          transition={{ type: "spring", stiffness: 380, damping: 20 }}
+          style={{ rotate: index % 2 === 0 ? -1.4 : 1.1 }}
+          whileHover={{ y: -6, rotate: 0 }}
+          whileTap={{ y: 10, rotate: index % 2 === 0 ? -6 : 6 }}
+          transition={{ type: "spring", stiffness: 320, damping: 22 }}
         >
-          <span className={styles.slot}>
-            <span className={styles.slotLabel}>Stub</span>
-            {award.slotNumber}
-          </span>
+          <div className={styles.stubTop}>
+            <span className={styles.slot}>{award.slotNumber}</span>
+            <svg className={styles.mark} viewBox="0 0 44 44" aria-hidden="true">
+              <path d={STUB_MARKS[(award.slotNumber - 1 + 6) % 6]} />
+            </svg>
+          </div>
           <h3>{award.title}</h3>
           <p>{award.description || "Criteria will be announced by the event team."}</p>
+          <p className={styles.stubFoot}>Award stub {award.slotNumber} of {awards.length}</p>
         </motion.li>
       ))}
     </ul>

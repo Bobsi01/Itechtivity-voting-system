@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Presentation } from "lucide-react";
 import { Query } from "node-appwrite";
 import { CORE_TABLES, listAllRows, type AwardRow, type BoothRow } from "@/lib/db/tablesdb";
 import { EVENT_DETAILS } from "@/lib/event/details";
 import { AwardStubs, type AwardStubItem } from "@/components/public/award-stubs";
+import { HeroBackdrop } from "@/components/public/hero-backdrop";
 import { HeroCard } from "@/components/public/hero-card";
 import { VotingStory } from "@/components/public/voting-story";
 import { Wordmark } from "@/components/public/wordmark";
@@ -54,6 +55,7 @@ export default async function HomePage() {
       <a className={styles.skipLink} href="#about">Skip to content</a>
 
       <section className={styles.hero} aria-labelledby="hero-title">
+        <HeroBackdrop />
         <header className={styles.header}>
           <a href="#top" aria-label="Itechtivity 2027, back to top"><Wordmark className={styles.headerMark} /></a>
           <nav aria-label="Main navigation" className={styles.headerNav}>
@@ -104,28 +106,44 @@ export default async function HomePage() {
         <h2 id="program-title">What you&apos;ll find there</h2>
         <dl className={styles.programList}>
           <div>
-            <dt>{boothLabel}</dt>
+            <dt>
+              <span className={styles.programToken} aria-hidden="true">
+                <span className={styles.miniSticker}>CS-01</span>
+                <span className={styles.miniSticker}>CS-26</span>
+                <span className={styles.miniSticker}>CS-52</span>
+              </span>
+              {boothLabel}
+            </dt>
             <dd>Working apps, devices and games. Try the demos and talk to the teams that built them.</dd>
           </div>
           <div>
-            <dt>The research conference</dt>
+            <dt>
+              <span className={styles.programToken} aria-hidden="true"><Presentation size={30} strokeWidth={1.5} /></span>
+              The research conference
+            </dt>
             <dd>Student researchers present their papers alongside the exhibit.</dd>
           </div>
           <div>
-            <dt>{awardLabel}</dt>
+            <dt>
+              <span className={`${styles.programToken} ${styles.miniStubs}`} aria-hidden="true">
+                {[1, 2, 3, 4, 5, 6].map((slot) => <span key={slot}>{slot}</span>)}
+              </span>
+              {awardLabel}
+            </dt>
             <dd>Decided by visitors, one award stub at a time, scanned at the booths.</dd>
           </div>
         </dl>
       </section>
 
       <section className={styles.voting} id="how-to-vote" aria-labelledby="voting-title">
-        <VotingStory headingId="voting-title" heading="How to take part" />
+        <VotingStory headingId="voting-title" heading="How to take part" idPrefix="take-part-step" />
       </section>
 
       <section className={styles.awards} aria-labelledby="awards-title">
         <div className={styles.awardsIntro}>
           <h2 id="awards-title">One stub per award</h2>
           <p>Match the slot number on your stub to the award you want to give.</p>
+          {awards.length > 1 && <p className={styles.swipeHint}>Swipe for all {awards.length} <ArrowRight size={16} aria-hidden="true" /></p>}
         </div>
         <AwardStubs awards={awards} />
       </section>

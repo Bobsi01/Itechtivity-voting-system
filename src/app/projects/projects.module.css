@@ -1,5 +1,6 @@
 .page {
   --gutter: max(20px, env(safe-area-inset-left));
+  --sticky-offset: 56px;
   display: flex;
   flex-direction: column;
   overflow-x: clip;
@@ -9,7 +10,6 @@
 .masthead { padding: 0 var(--gutter); background: var(--field); color: var(--card); }
 .topRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
 .homeLink { display: inline-flex; align-items: center; min-height: 44px; padding-top: 6px; font-size: 17px; }
-.utilityLink { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 
 .intro { padding: 14px 0 20px; }
 .intro h1 {
@@ -21,6 +21,16 @@
   letter-spacing: -0.01em;
 }
 .intro p { margin-top: 8px; max-width: 52ch; font-size: 16px; color: var(--on-field); }
+
+/* Pinned on phones so the views stay one tap away while a long list scrolls. */
+.tabBar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: 8px var(--gutter) 0;
+  background: var(--field);
+  box-shadow: 0 6px 14px -10px rgb(6 24 14 / 0.6);
+}
 
 .tabs {
   display: flex;
@@ -63,7 +73,8 @@
 }
 
 @media (min-width: 1024px) {
-  .page { --gutter: max(64px, calc((100vw - 1320px) / 2)); }
+  .page { --gutter: max(64px, calc((100vw - 1320px) / 2)); --sticky-offset: 0px; }
+  .tabBar { position: static; padding-top: 0; box-shadow: none; }
   .topRow { min-height: 76px; }
   .homeLink { font-size: 20px; }
   .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; padding: 28px 0 32px; }
