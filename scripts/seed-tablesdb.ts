@@ -223,15 +223,33 @@ async function seedBooths(): Promise<Map<string, string>> {
   return boothIdByCode;
 }
 
+const MIN_STAFF_PASSWORD_LENGTH = 12;
+
+function readRequiredStaffPassword(variableName: string): string {
+
+  const password = process.env[variableName]?.trim() ?? '';
+
+  // Staff passwords come from the environment so no credential is committed to the repository.
+  if (password.length < MIN_STAFF_PASSWORD_LENGTH) {
+    throw new Error(
+      `Missing or weak ${variableName}: set it to at least ${MIN_STAFF_PASSWORD_LENGTH} characters before seeding.`
+    );
+  }
+
+  return password;
+}
+
 async function seedUsers(boothIdByCode: Map<string, string>): Promise<void> {
 
   const tablesDB = getTablesDB();
   const databaseId = getCoreDatabaseId();
 
-  const passwordAdmin = await bcrypt.hash('AdminPass2027!', 10);
-  const passwordProd = await bcrypt.hash('ProdPass2027!', 10);
-  const passwordReg = await bcrypt.hash('RegPass2027!', 10);
-  const passwordBooth = await bcrypt.hash('BoothPass2027!', 10);
+  const shouldResetPasswords = process.env.SEED_RESET_PASSWORDS === 'true';
+
+  const passwordAdmin = await bcrypt.hash(readRequiredStaffPassword('STAFF_ADMIN_PASSWORD'), 10);
+  const passwordProd = await bcrypt.hash(readRequiredStaffPassword('STAFF_PRODUCTION_PASSWORD'), 10);
+  const passwordReg = await bcrypt.hash(readRequiredStaffPassword('STAFF_REGISTRATION_PASSWORD'), 10);
+  const passwordBooth = await bcrypt.hash(readRequiredStaffPassword('STAFF_EXHIBITOR_PASSWORD'), 10);
 
   const users: Array<{
     email: string;
@@ -285,12 +303,13 @@ async function seedUsers(boothIdByCode: Map<string, string>): Promise<void> {
     });
 
     if (existing.rows.length > 0) {
+      // Re-seeding must never silently replace a live account's password; resets are opt-in.
       await tablesDB.updateRow<UserRow>({
         databaseId,
         tableId: CORE_TABLES.USERS,
         rowId: existing.rows[0].$id,
         data: {
-          passwordHash: user.passwordHash,
+          ...(shouldResetPasswords ? { passwordHash: user.passwordHash } : {}),
           role: user.role,
           boothId: user.boothId,
         },
@@ -305,7 +324,11 @@ async function seedUsers(boothIdByCode: Map<string, string>): Promise<void> {
     }
   }
 
-  console.log('[Seed] Seeded User Accounts for all roles.');
+  console.log(
+    shouldResetPasswords
+      ? '[Seed] Seeded User Accounts for all roles (existing passwords reset).'
+      : '[Seed] Seeded User Accounts for all roles (existing passwords kept).'
+  );
 }
 
 async function seedSequenceCounters(): Promise<void> {

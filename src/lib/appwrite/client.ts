@@ -121,7 +121,7 @@ interface ChannelSubscription {
 const channelSubscriptions = new Map<string, ChannelSubscription>();
 
 /**
- * Strips only Appwrite row/document system metadata fields from plain objects
+ * Strips Appwrite row/document system metadata fields and null-valued columns from plain objects
  * while preserving all other keys so strict Zod schemas still reject PII.
  */
 export function stripAppwriteDocumentMetadata(raw: unknown): unknown {
@@ -130,9 +130,11 @@ export function stripAppwriteDocumentMetadata(raw: unknown): unknown {
     return raw;
   }
 
+  // Shared tables such as system_events return every column, so unused optional columns
+  // arrive as null; dropping them lets each event type's strict schema match its own keys.
   const sanitized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (!APPWRITE_SYSTEM_FIELDS.has(key)) {
+    if (!APPWRITE_SYSTEM_FIELDS.has(key) && value !== null) {
       sanitized[key] = value;
     }
   }
@@ -471,6 +473,12 @@ export function createResilientPoller(
 
   const scheduleNext = () => {
     if (!isRunning) return;
+
+    // A reset() during an in-flight poll already armed a timer; clearing it here keeps exactly one chain alive.
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
 
     timerId = setTimeout(async () => {
       if (!isRunning) return;

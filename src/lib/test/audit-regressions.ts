@@ -38,7 +38,7 @@ async function main() {
 
   // Verify SEC-FIND-01: No hardcoded plaintext passwords in client login bundle
   const loginSource = await readFile('src/app/login/page.tsx', 'utf8');
-  assert.equal(loginSource.includes('AdminPass2027!'), false, 'Login page must not contain hardcoded passwords');
+  assert.equal(/password\s*:\s*['"][^'"]{6,}['"]/.test(loginSource), false, 'Login page must not contain hardcoded passwords');
   assert.equal(loginSource.includes('testAccounts'), false, 'Login page must not embed testAccounts array');
 
   // Verify SEC-FIND-03: Middleware matcher explicitly covers root portal paths

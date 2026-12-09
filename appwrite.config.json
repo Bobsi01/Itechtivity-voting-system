@@ -374,7 +374,18 @@
       "permissions": ["read(\"any\")"],
       "columns": [
         { "key": "eventType", "type": "string", "size": 64, "required": true, "array": false },
-        { "key": "timestamp", "type": "datetime", "required": true, "array": false }
+        { "key": "timestamp", "type": "datetime", "required": true, "array": false },
+        { "key": "action", "type": "string", "size": 64, "required": false, "array": false },
+        { "key": "resource", "type": "string", "size": 64, "required": false, "array": false },
+        { "key": "transactionId", "type": "string", "size": 64, "required": false, "array": false },
+        { "key": "quantity", "type": "integer", "required": false, "array": false },
+        { "key": "processedByRole", "type": "string", "size": 32, "required": false, "array": false },
+        { "key": "batchId", "type": "string", "size": 64, "required": false, "array": false },
+        { "key": "mode", "type": "string", "size": 32, "required": false, "array": false },
+        { "key": "activatedCount", "type": "integer", "required": false, "array": false },
+        { "key": "isVotingOpen", "type": "boolean", "required": false, "array": false },
+        { "key": "isAwardsLocked", "type": "boolean", "required": false, "array": false },
+        { "key": "isRegistrationOpen", "type": "boolean", "required": false, "array": false }
       ],
       "indexes": []
     },

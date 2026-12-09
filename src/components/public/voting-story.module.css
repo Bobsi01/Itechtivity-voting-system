@@ -1,0 +1,183 @@
+.story { position: relative; }
+
+.heading {
+  font-family: var(--font-display), sans-serif;
+  font-size: 40px;
+  font-weight: 850;
+  font-stretch: 78%;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+
+.layout { position: relative; margin-top: 8px; }
+
+/* The card stays docked at the top while the steps scroll underneath it. */
+.cardDock {
+  position: sticky;
+  top: var(--sticky-offset, 0px);
+  z-index: 2;
+  display: grid;
+  grid-template-columns: min(42vw, 176px) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: max(14px, env(safe-area-inset-top)) 0 16px;
+  background: var(--story-bg, var(--paper));
+  box-shadow: 0 1px 0 var(--hair);
+}
+
+.cardFrame { transform: rotate(-3deg); }
+.art { display: block; width: 100%; height: auto; }
+
+/* Step rail: names the step being read, and jumps to any step on tap. */
+.rail { display: grid; gap: 10px; min-width: 0; }
+.rail ol { display: grid; list-style: none; }
+
+.rail a {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--muted);
+  transition: color 200ms;
+}
+
+.railNumber {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  font-family: var(--font-display), sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  transition: background-color 200ms, border-color 200ms, color 200ms;
+}
+
+.rail a[data-done="true"] .railNumber { background: var(--field); border-color: var(--field); color: var(--card); }
+.rail a[aria-current="step"] { color: var(--ink); }
+.rail a[aria-current="step"] .railNumber { background: var(--spot); border-color: var(--spot); color: var(--ink); }
+
+.status {
+  min-height: 24px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--hair);
+  font-family: var(--font-code), monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--field);
+  font-variant-numeric: tabular-nums;
+}
+.status span { display: inline-block; }
+
+.steps { list-style: none; }
+
+.step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 60dvh;
+  padding-block: 32px;
+  scroll-margin-top: calc(var(--sticky-offset, 0px) + 270px);
+  transition: opacity 300ms;
+}
+
+.step[data-active="false"] { opacity: 0.35; }
+
+.ghostNumber {
+  position: absolute;
+  top: 50%;
+  right: -6px;
+  transform: translateY(-58%);
+  font-family: var(--font-display), sans-serif;
+  font-size: 220px;
+  font-weight: 900;
+  font-stretch: 62%;
+  line-height: 1;
+  color: var(--field);
+  opacity: 0.07;
+  pointer-events: none;
+}
+
+.stepBody { position: relative; }
+
+/* The bonus step stacks the wheel under the copy on phones, beside it on desktop. */
+.prizeStep { flex-direction: column; align-items: stretch; justify-content: center; gap: 24px; }
+.prize { display: grid; justify-items: center; }
+
+.step h3 {
+  font-family: var(--font-display), sans-serif;
+  font-size: 32px;
+  font-weight: 850;
+  font-stretch: 88%;
+  line-height: 1.02;
+}
+
+.step p { margin-top: 10px; max-width: 44ch; font-size: 17px; line-height: 1.6; color: var(--muted); }
+.step .detail { font-size: 15px; }
+
+.step .place {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 8px 14px 8px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.step .place svg { color: var(--field); flex-shrink: 0; }
+
+.rules {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 18px 0 0;
+  border-top: 2px solid var(--ink);
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.rules li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; }
+.rules li::before { content: ""; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--spot); }
+
+@media (min-width: 1024px) {
+  .heading { font-size: 64px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 72px; margin-top: 0; }
+  .cardDock { top: 6vh; align-self: start; grid-template-columns: minmax(0, 1fr) 210px; gap: 32px; padding: 40px 0; box-shadow: none; background: transparent; }
+  .rail a { font-size: 16px; min-height: 52px; }
+  .status { font-size: 14px; }
+  .step { min-height: 72vh; scroll-margin-top: 10vh; }
+  .ghostNumber { font-size: 340px; right: 0; }
+  .prizeStep { flex-direction: row; align-items: center; justify-content: space-between; }
+  .step h3 { font-size: 48px; }
+  .step p { font-size: 19px; }
+  .rules { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step,
+  .rail a,
+  .railNumber { transition: none; }
+}
+
+@media (min-width: 1680px) {
+  .heading { font-size: 80px; }
+  .cardDock { grid-template-columns: minmax(0, 1fr) 260px; }
+  .rail a { font-size: 18px; min-height: 60px; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; }
+  .railNumber { width: 32px; height: 32px; font-size: 15px; }
+  .status { font-size: 16px; }
+  .step h3 { font-size: 64px; }
+  .step p { font-size: 22px; }
+  .step .detail { font-size: 18px; }
+  .step .place { font-size: 16px; padding: 10px 18px 10px 14px; }
+  .ghostNumber { font-size: 420px; }
+  .rules { font-size: 17px; }
+}

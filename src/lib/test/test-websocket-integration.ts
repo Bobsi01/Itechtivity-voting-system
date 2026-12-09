@@ -38,6 +38,7 @@ import {
   stripAppwriteDocumentMetadata,
   EventDeduplicator,
   createEventDeduplicator,
+  createResilientPoller,
 } from '../appwrite/client';
 
 let totalAssertions = 0;
@@ -872,12 +873,12 @@ function testVector6MalformedPayloadProtection(): void {
     regCallbackInvoked = false;
     emitRawEvent('tablesdb.test-itech2027-db.tables.test-system_events.rows', {
       eventType: 'REGISTRATION_EVENT',
-      transactionId: 'invalid-non-uuid-string',
+      transactionId: 'invalid id with spaces!',
       quantity: -5,
     });
     assertCondition(
       regCallbackInvoked === false,
-      'Target registration event with invalid UUID and negative quantity is safely rejected'
+      'Target registration event with invalid Appwrite ID and negative quantity is safely rejected'
     );
     unsubReg();
 
@@ -1276,6 +1277,135 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
 }
 
 /**
+ * Vector 10: Audit 2026-12-09 Regressions (H-1, H-2, H-4)
+ * Appwrite row IDs are not UUIDs, shared system_events rows carry null columns,
+ * and a poller reset during an in-flight poll must not leave a second timer chain.
+ */
+async function testVector10AuditRegressions(): Promise<void> {
+
+  console.log('\n--- Vector 10: Audit 2026-12-09 Regressions ---');
+
+  const appwriteRowId = '6b192baf00113aae1a28';
+  const timestamp = new Date().toISOString();
+
+  assertCondition(
+    VoteBroadcastSchema.safeParse({
+      boothId: appwriteRowId,
+      boothCode: 'CS-01',
+      awardId: appwriteRowId,
+      awardTitle: "People's Choice",
+      slotNumber: 1,
+      totalVotesForAward: 3,
+      timestamp,
+    }).success,
+    'Vote broadcast accepts 20-character Appwrite row IDs for boothId and awardId'
+  );
+  assertCondition(
+    RegistrationBroadcastSchema.safeParse({
+      eventType: 'REGISTRATION_EVENT',
+      transactionId: appwriteRowId,
+      quantity: 2,
+      timestamp,
+      processedByRole: 'REGISTRATION',
+    }).success,
+    'Registration broadcast accepts an Appwrite row ID as transactionId'
+  );
+  assertCondition(
+    !VoteBroadcastSchema.safeParse({
+      boothId: 'booth id with spaces',
+      boothCode: 'CS-01',
+      awardId: appwriteRowId,
+      awardTitle: "People's Choice",
+      slotNumber: 1,
+      totalVotesForAward: 3,
+      timestamp,
+    }).success,
+    'Vote broadcast still rejects IDs outside the Appwrite ID pattern'
+  );
+
+  const sharedAuditRow = stripAppwriteDocumentMetadata({
+    $id: appwriteRowId,
+    eventType: 'AUDIT_EVENT',
+    action: 'VOTE_CAST',
+    resource: 'VOTE',
+    timestamp,
+    transactionId: null,
+    quantity: null,
+    processedByRole: null,
+    batchId: null,
+    mode: null,
+    activatedCount: null,
+    isVotingOpen: null,
+    isAwardsLocked: null,
+    isRegistrationOpen: null,
+  });
+  assertCondition(
+    AuditBroadcastSchema.safeParse(sharedAuditRow).success,
+    'Audit event parses from a shared system_events row once null columns are dropped'
+  );
+  assertCondition(
+    !AuditBroadcastSchema.safeParse(stripAppwriteDocumentMetadata({
+      eventType: 'AUDIT_EVENT',
+      action: 'VOTE_CAST',
+      resource: 'VOTE',
+      timestamp,
+      buyerName: 'Leaked Name',
+    })).success,
+    'Null-column stripping still lets strict schemas reject non-null PII keys'
+  );
+
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  // Track live timers so the test counts polling chains without relying on wall-clock timing.
+  globalThis.setTimeout = ((callback: () => void, delayMs?: number) => {
+    const timerId: ReturnType<typeof setTimeout> = originalSetTimeout(() => {
+      pendingTimers.delete(timerId);
+      callback();
+    }, delayMs);
+    pendingTimers.add(timerId);
+    return timerId;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((timerId: ReturnType<typeof setTimeout>) => {
+    pendingTimers.delete(timerId);
+    originalClearTimeout(timerId);
+  }) as typeof clearTimeout;
+
+  let releaseInFlightPoll: () => void = () => {};
+  let pollCount = 0;
+  const poller = createResilientPoller(
+    () => {
+      pollCount++;
+      if (pollCount === 1) {
+        return new Promise<void>((resolve) => {
+          releaseInFlightPoll = resolve;
+        });
+      }
+      return undefined;
+    },
+    { initialIntervalMs: 1, maxIntervalMs: 60000, backoffFactor: 60000 }
+  );
+
+  try {
+    poller.start();
+    await new Promise<void>((resolve) => originalSetTimeout(resolve, 20));
+    poller.reset();
+    releaseInFlightPoll();
+    await new Promise<void>((resolve) => originalSetTimeout(resolve, 20));
+
+    assertCondition(
+      pendingTimers.size === 1,
+      `Poller reset during an in-flight poll keeps exactly one timer chain (found ${pendingTimers.size})`
+    );
+  } finally {
+    poller.stop();
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+}
+
+/**
  * Main Test Runner
  */
 async function main(): Promise<void> {
@@ -1292,6 +1422,7 @@ async function main(): Promise<void> {
   await testVector7EventDeduplicationLogic();
   testVector8AbsoluteTallyIdempotency();
   await testVector9AppwriteMetadataAndMultiplexing();
+  await testVector10AuditRegressions();
 
   const durationMs = Date.now() - startTime;
   console.log(`\n======================================================`);

@@ -37,13 +37,26 @@ interface AuditFinding {
   warnings: string[];
 }
 
-const STAFF_CREDENTIALS: Record<StaffPresetLabel, StaffAccountCredential> = {
-  "Admin": { email: "admin@itech2027.edu", password: "AdminPass2027!" },
-  "Production": { email: "prod@itech2027.edu", password: "ProdPass2027!" },
-  "Registration": { email: "reg.desk1@itech2027.edu", password: "RegPass2027!" },
-  "Booth CS-01": { email: "booth.cs01@itech2027.edu", password: "BoothPass2027!" },
-  "Booth CS-02": { email: "booth.cs02@itech2027.edu", password: "BoothPass2027!" },
+const STAFF_ACCOUNTS: Record<StaffPresetLabel, { email: string; passwordVariable: string }> = {
+  "Admin": { email: "admin@itech2027.edu", passwordVariable: "STAFF_ADMIN_PASSWORD" },
+  "Production": { email: "prod@itech2027.edu", passwordVariable: "STAFF_PRODUCTION_PASSWORD" },
+  "Registration": { email: "reg.desk1@itech2027.edu", passwordVariable: "STAFF_REGISTRATION_PASSWORD" },
+  "Booth CS-01": { email: "booth.cs01@itech2027.edu", passwordVariable: "STAFF_EXHIBITOR_PASSWORD" },
+  "Booth CS-02": { email: "booth.cs02@itech2027.edu", passwordVariable: "STAFF_EXHIBITOR_PASSWORD" },
 };
+
+function readStaffCredential(presetLabel: StaffPresetLabel): StaffAccountCredential {
+
+  const account = STAFF_ACCOUNTS[presetLabel];
+  const password = process.env[account.passwordVariable]?.trim() ?? "";
+
+  // Credentials come from the environment (the same variables the seed script uses) so none are committed.
+  if (!password) {
+    throw new Error(`Missing ${account.passwordVariable}: set it to the seeded password before running the browser suite.`);
+  }
+
+  return { email: account.email, password };
+}
 
 const VIEWPORT_PROFILES: Record<
   ViewportKey,
@@ -153,7 +166,7 @@ async function loginWithStaffPreset(
 ): Promise<boolean> {
 
   // Phase 1: Ensure the browser starts on /login with clean preset credentials
-  const credential = STAFF_CREDENTIALS[presetLabel];
+  const credential = readStaffCredential(presetLabel);
   if (!page.url().includes("/login")) {
     await navigateSafely(page, `${BASE_URL}/login`);
   }
