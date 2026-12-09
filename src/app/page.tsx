@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_cache } from "next/cache";
 import { ArrowDown, ArrowRight, ArrowUpRight, Presentation } from "lucide-react";
 import { Query } from "node-appwrite";
 import { CORE_TABLES, listAllRows, type AwardRow, type BoothRow } from "@/lib/db/tablesdb";
@@ -19,28 +20,40 @@ interface ShowcaseSummary {
   awards: AwardStubItem[];
 }
 
-// The landing page must still explain the event if the database is unreachable,
-// so a failed read degrades to generic copy instead of an error page.
+// Every landing visit used to read the booth and award tables; caching the summary for a few
+// minutes keeps public traffic from draining the database read quota.
+const SUMMARY_TTL_SECONDS = 300;
+
+const readShowcaseSummary = unstable_cache(async (): Promise<ShowcaseSummary> => {
+
+  const [booths, awards] = await Promise.all([
+    listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.select(["$id"])]),
+    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.equal("isActive", true), Query.orderAsc("slotNumber")]),
+  ]);
+
+  return {
+    boothCount: booths.length,
+    awards: awards.map((award) => ({
+      id: award.$id,
+      slotNumber: award.slotNumber,
+      title: award.title,
+      description: award.description,
+    })),
+  };
+}, ["landing-showcase-summary"], { revalidate: SUMMARY_TTL_SECONDS });
+
+let lastGoodSummary: ShowcaseSummary | null = null;
+
+// The landing page must still explain the event if the database is unreachable, so a failed
+// read falls back to the last summary this server saw, then to generic copy.
 async function loadShowcaseSummary(): Promise<ShowcaseSummary> {
 
   try {
-    const [booths, awards] = await Promise.all([
-      listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.select(["$id"])]),
-      listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.equal("isActive", true), Query.orderAsc("slotNumber")]),
-    ]);
-
-    return {
-      boothCount: booths.length,
-      awards: awards.map((award) => ({
-        id: award.$id,
-        slotNumber: award.slotNumber,
-        title: award.title,
-        description: award.description,
-      })),
-    };
+    lastGoodSummary = await readShowcaseSummary();
+    return lastGoodSummary;
   } catch (error) {
-    console.error("[landing] Showcase summary unavailable; rendering without counts.", error);
-    return { boothCount: null, awards: [] };
+    console.error("[landing] Showcase summary unavailable; using fallback.", error);
+    return lastGoodSummary ?? { boothCount: null, awards: [] };
   }
 }
 
@@ -143,7 +156,7 @@ export default async function HomePage() {
         <div className={styles.awardsIntro}>
           <h2 id="awards-title">One stub per award</h2>
           <p>Match the slot number on your stub to the award you want to give.</p>
-          {awards.length > 1 && <p className={styles.swipeHint}>Swipe for all {awards.length} <ArrowRight size={16} aria-hidden="true" /></p>}
+          {awards.length !== 1 && <p className={styles.swipeHint}>Swipe for all {awards.length || 6} <ArrowRight size={16} aria-hidden="true" /></p>}
         </div>
         <AwardStubs awards={awards} />
       </section>

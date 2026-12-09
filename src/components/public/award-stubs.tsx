@@ -15,21 +15,24 @@ interface AwardStubsProps {
   awards: readonly AwardStubItem[];
 }
 
+const PENDING_AWARDS: readonly AwardStubItem[] = Array.from({ length: 6 }, (_, index) => ({
+  id: `pending-${index + 1}`,
+  slotNumber: index + 1,
+  title: "Award to be announced",
+  description: "The event team names this award before the exhibit opens.",
+}));
+
 const STUB_MARKS = Array.from({ length: 6 }, (_, index) => buildQrPath(44, `STUB-${index + 1}`));
 
 export function AwardStubs({ awards }: AwardStubsProps) {
 
-  if (!awards.length) {
-    return (
-      <p className={styles.empty}>
-        Award categories appear here once the event team confirms them. Your card has six stubs either way.
-      </p>
-    );
-  }
+  // Until the awards are confirmed (or when they cannot be loaded), still show the six stubs
+  // every card carries, so the section explains the slots instead of disappearing.
+  const items: readonly AwardStubItem[] = awards.length ? awards : PENDING_AWARDS;
 
   return (
     <ul className={styles.strip} aria-label="Award categories and their stub slots">
-      {awards.map((award, index) => (
+      {items.map((award, index) => (
         <motion.li
           key={award.id}
           className={styles.stub}
@@ -46,7 +49,7 @@ export function AwardStubs({ awards }: AwardStubsProps) {
           </div>
           <h3>{award.title}</h3>
           <p>{award.description || "Criteria will be announced by the event team."}</p>
-          <p className={styles.stubFoot}>Award stub {award.slotNumber} of {awards.length}</p>
+          <p className={styles.stubFoot}>Award stub {award.slotNumber} of {items.length}</p>
         </motion.li>
       ))}
     </ul>

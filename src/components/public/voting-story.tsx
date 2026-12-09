@@ -20,6 +20,10 @@ const CARD_LABELS = [
   "The bingo card with the slot 3 award stub torn off for a vote.",
 ];
 
+// A step becomes active when it crosses the band from 40% to 60% of the screen. That band sits
+// below the sticky card on phones, so scrolling back up no longer flips steps hidden under it.
+const STEP_FOCUS_BAND = "-40% 0px -40% 0px";
+
 const STEP_ICONS: readonly LucideIcon[] = [Ticket, Sticker, ScanLine];
 
 interface VotingStoryProps {
@@ -89,7 +93,7 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
                 className={styles.step}
                 data-active={index === activeStep}
                 onViewportEnter={() => setActiveStep(index)}
-                viewport={{ amount: 0.6 }}
+                viewport={{ margin: STEP_FOCUS_BAND, amount: "some" }}
               >
                 <span className={styles.ghostNumber} aria-hidden="true">{index + 1}</span>
                 <div className={styles.stepBody}>
