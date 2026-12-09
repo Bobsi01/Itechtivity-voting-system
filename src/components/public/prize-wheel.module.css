@@ -1,10 +1,12 @@
 .wrap { display: grid; justify-items: center; gap: 10px; }
 
+.stage { position: relative; display: grid; place-items: center; }
+
 .wheelButton {
   position: relative;
   display: grid;
   place-items: center;
-  width: min(50vw, 196px);
+  width: min(40vw, 156px);
   aspect-ratio: 1;
   border-radius: 50%;
   cursor: pointer;
@@ -30,15 +32,24 @@
   background: var(--card);
   box-shadow: 0 0 0 4px var(--ink);
   font-family: var(--font-display), sans-serif;
-  font-size: clamp(14px, 4.4vw, 20px);
+  font-size: clamp(12px, 3.6vw, 17px);
   font-weight: 900;
   font-stretch: 80%;
   color: var(--ink);
 }
 
-.caption { font-size: 14px; font-weight: 600; color: var(--muted); }
+.caption { min-height: 22px; font-size: 14px; font-weight: 600; text-align: center; color: var(--muted); }
+.caption[data-result="win"] { padding: 4px 12px; border-radius: 999px; background: var(--spot); color: var(--ink); font-weight: 700; }
+.caption[data-result="miss"] { color: var(--ink); }
+
+/* Confetti bursts from the hub; pieces are positioned by motion transforms. */
+.confetti { position: absolute; top: 50%; left: 50%; z-index: 3; width: 0; height: 0; pointer-events: none; }
+.dot,
+.strip { position: absolute; top: 0; left: 0; display: block; }
+.dot { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; }
+.strip { width: 6px; height: 12px; margin: -6px 0 0 -3px; border-radius: 1px; }
 
 @media (min-width: 1024px) {
-  .wheelButton { width: 260px; }
-  .hub { font-size: 22px; }
+  .wheelButton { width: 210px; }
+  .hub { font-size: 19px; }
 }
