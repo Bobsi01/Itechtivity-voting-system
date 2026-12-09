@@ -1,0 +1,69 @@
+.strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(74vw, 280px);
+  gap: 14px;
+  margin-inline: -20px;
+  padding: 18px 20px 26px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 20px;
+  list-style: none;
+  overscroll-behavior-x: contain;
+}
+
+/* Notched ends and a perforated left edge, like a stub torn from the card. */
+.stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 236px;
+  padding: 18px 18px 20px 22px;
+  scroll-snap-align: start;
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-left: 2px dashed var(--ink);
+  -webkit-mask:
+    radial-gradient(circle 10px at 50% 0, #0000 97%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle 10px at 50% 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
+  mask:
+    radial-gradient(circle 10px at 50% 0, #0000 97%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle 10px at 50% 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
+  touch-action: pan-x;
+  cursor: default;
+}
+
+.slot {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-display), sans-serif;
+  font-size: 64px;
+  font-weight: 900;
+  font-stretch: 62%;
+  line-height: 0.85;
+  color: var(--field);
+  font-variant-numeric: tabular-nums;
+}
+
+.slotLabel { font-family: var(--font-code), monospace; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+.stub h3 {
+  margin-top: 18px;
+  font-family: var(--font-display), sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  font-stretch: 92%;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.stub p { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+
+.empty { margin-top: 16px; max-width: 46ch; font-size: 16px; color: var(--muted); }
+
+@media (min-width: 1024px) {
+  .strip { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-columns: auto; gap: 22px; margin-inline: 0; padding: 26px 0 0; overflow: visible; }
+  .stub { min-height: 260px; padding: 24px 26px 26px 30px; }
+  .slot { font-size: 84px; }
+}

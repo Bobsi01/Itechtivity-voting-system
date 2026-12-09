@@ -1,0 +1,18 @@
+.stage {
+  position: relative;
+  perspective: 1200px;
+  display: flex;
+  justify-content: center;
+}
+
+.card {
+  width: min(82vw, 330px);
+  transform-style: preserve-3d;
+  filter: drop-shadow(0 18px 22px rgb(6 24 14 / 0.35));
+}
+
+.art { display: block; width: 100%; height: auto; }
+
+@media (min-width: 1024px) {
+  .card { width: min(36vw, 470px); }
+}

@@ -1,140 +1,148 @@
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight, Fingerprint, QrCode, RotateCcw, Shield, ShieldCheck } from "lucide-react";
-import { getBoothCode } from "@/lib/pdf/booth-grid";
+import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { Query } from "node-appwrite";
+import { CORE_TABLES, listAllRows, type AwardRow, type BoothRow } from "@/lib/db/tablesdb";
+import { EVENT_DETAILS } from "@/lib/event/details";
+import { AwardStubs, type AwardStubItem } from "@/components/public/award-stubs";
+import { HeroCard } from "@/components/public/hero-card";
+import { VotingStory } from "@/components/public/voting-story";
+import { Wordmark } from "@/components/public/wordmark";
+import theme from "@/components/public/public-theme.module.css";
+import { publicFontVariables } from "./public-fonts";
 import styles from "./page.module.css";
 
-const VOTING_STEPS = [
-  { title: "Pick up your card.", description: "Visit the registration counter to purchase and activate your physical bingo card." },
-  { title: "Complete your bingo card.", description: "Visit every booth, meet the makers, and collect a sticker at each stop." },
-  { title: "Give your vote.", description: "Hand the matching award stub to your chosen booth. The exhibitor scans it to record your vote." },
-];
+export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+interface ShowcaseSummary {
+  boothCount: number | null;
+  awards: AwardStubItem[];
+}
+
+// The landing page must still explain the event if the database is unreachable,
+// so a failed read degrades to generic copy instead of an error page.
+async function loadShowcaseSummary(): Promise<ShowcaseSummary> {
+
+  try {
+    const [booths, awards] = await Promise.all([
+      listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.select(["$id"])]),
+      listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.equal("isActive", true), Query.orderAsc("slotNumber")]),
+    ]);
+
+    return {
+      boothCount: booths.length,
+      awards: awards.map((award) => ({
+        id: award.$id,
+        slotNumber: award.slotNumber,
+        title: award.title,
+        description: award.description,
+      })),
+    };
+  } catch (error) {
+    console.error("[landing] Showcase summary unavailable; rendering without counts.", error);
+    return { boothCount: null, awards: [] };
+  }
+}
+
+export default async function HomePage() {
+
+  const { boothCount, awards } = await loadShowcaseSummary();
+  const boothLabel = boothCount ? `${boothCount} capstone booths` : "Capstone booths";
+  const awardLabel = awards.length ? `${awards.length} community awards` : "Community awards";
 
   return (
-    <main className={styles.landing} id="top">
-      <a className={styles.skipLink} href="#showcase">Skip to content</a>
+    <main className={`${publicFontVariables} ${theme.theme} ${styles.landing}`} id="top">
+      <a className={styles.skipLink} href="#about">Skip to content</a>
 
-      <header className={styles.header}>
-        <a href="#top" className={styles.wordmark} aria-label="Itechtivity 2027 home">
-          ITECHTIVITY<span>2027</span>
-        </a>
-        <nav className={styles.navigation} aria-label="Main navigation">
-          <a href="#how-to-vote" className={styles.desktopLink}>How to vote</a>
-          <Link href="/validate" className={styles.desktopLink}>Validate card</Link>
-        </nav>
-      </header>
+      <section className={styles.hero} aria-labelledby="hero-title">
+        <header className={styles.header}>
+          <a href="#top" aria-label="Itechtivity 2027, back to top"><Wordmark className={styles.headerMark} /></a>
+          <nav aria-label="Main navigation" className={styles.headerNav}>
+            <Link href="/projects">Projects</Link>
+            <Link href="/validate" className={styles.wideOnly}>Check card</Link>
+          </nav>
+        </header>
 
-      <section className={styles.hero} id="showcase" aria-labelledby="showcase-title">
-        <div className={styles.heroCopy}>
-          <h1 id="showcase-title">Big ideas.<br /><span className={styles.projectLine}>Real projects.</span><br /><span className={styles.voteLine}>Your vote.</span></h1>
-          <p className={styles.heroDescription}>Meet the minds behind the projects. Find your favorite, take a closer look, and help recognize the work that stands out.</p>
-          <div className={styles.heroActions}>
-            <Link href="/projects" className={styles.primaryLink}>Explore Capstone Projects <ArrowUpRight aria-hidden="true" size={22} /></Link>
-            <a href="#how-to-vote" className={styles.guideLink}>How voting works <ArrowDown aria-hidden="true" size={17} /></a>
+        <div className={styles.heroBody}>
+          <div className={styles.heroCopy}>
+            <h1 id="hero-title" className={styles.title} aria-label={`${EVENT_DETAILS.name} ${EVENT_DETAILS.year}`}>
+              <span aria-hidden="true" className={styles.titleLine}><span className={theme.dottedI}>I</span>TECH</span>
+              <span aria-hidden="true" className={styles.titleLine}>TIVITY</span>
+              <span aria-hidden="true" className={styles.titleYear}>{EVENT_DETAILS.year}</span>
+            </h1>
+            <p className={styles.edition}>
+              {EVENT_DETAILS.exhibitEdition} Annual IT Thesis Exhibit and {EVENT_DETAILS.conferenceEdition} IT Research Conference
+            </p>
+
+            <dl className={styles.ticket}>
+              <div><dt>When</dt><dd>{EVENT_DETAILS.dateLabel}</dd></div>
+              <div><dt>Where</dt><dd>{EVENT_DETAILS.venueLabel}, {EVENT_DETAILS.campusLabel}</dd></div>
+            </dl>
+            {!EVENT_DETAILS.isScheduleFinal && (
+              <p className={styles.scheduleNote}>Exact dates will be posted here and on the department page.</p>
+            )}
+
+            <div className={styles.heroActions}>
+              <Link href="/projects" className={theme.primaryAction}>Explore Capstone Projects <ArrowUpRight size={18} aria-hidden="true" /></Link>
+              <a href="#how-to-vote" className={`${theme.secondaryAction} ${styles.onField}`}>How to take part <ArrowDown size={18} aria-hidden="true" /></a>
+            </div>
           </div>
-          <p className={styles.visitorNote}>No visitor account needed. Voting happens at the booths.</p>
-        </div>
 
-        <figure className={styles.cardFigure}>
-          <div className={styles.cardOrbit} aria-hidden="true" />
-          <div className={styles.cardStack} aria-hidden="true">
-            {["back", "middle", "front"].map((layer) => (
-              <div className={styles.ticket} data-layer={layer} key={layer}>
-                <div className={styles.ticketHeading}>
-                  <strong>ITECHTIVITY 2027</strong>
-                  <span>UNIVERSITY OF CALOOCAN CITY · CSD CAPSTONE</span>
-                  <span className={styles.cardSerial}>CARD SERIAL: #SAMPLE</span>
-                </div>
-                <div className={styles.bingoGrid}>
-                  {Array.from({ length: 56 }, (_, index) => {
-
-                    const row = Math.floor(index / 8);
-                    const column = index % 8;
-                    const boothCode = getBoothCode(row, column);
-
-                    if (!boothCode) {
-                      return index === 19 ? (
-                        <div className={styles.masterCode} key="master">
-                          <strong>CSD</strong><QrCode aria-hidden="true" /><span>#SAMPLE</span>
-                        </div>
-                      ) : null;
-                    }
-
-                    return (
-                      <div className={styles.boothCell} key={boothCode}>
-                        <strong>{boothCode}</strong><span>STICKER</span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className={styles.cardDetails}><span>Name: ______________</span><span>Program/Yr/Sec: __________</span></div>
-                <div className={styles.stubs}>
-                  {Array.from({ length: 6 }, (_, index) => (
-                    <div className={styles.stub} key={index}>
-                      <QrCode aria-hidden="true" /><span>#SAMPLE</span><strong>SLOT {index + 1}</strong><span>AWARD STUB</span>
-                    </div>
-                  ))}
-                </div>
-                <p className={styles.sampleLabel}>Illustration only · QR symbols are nonfunctional</p>
-              </div>
-            ))}
-          </div>
-          <figcaption><span className={styles.captionLine} />Collect stickers. Cast your votes.</figcaption>
-        </figure>
-      </section>
-
-      <div className={styles.eventStrip}>
-        <p>University of Caloocan City<span>Computer Studies Department</span></p>
-        <p>Student-built.<br className={styles.mobileBreak} /> Community-chosen.</p>
-        <a href="#how-to-vote" aria-label="Read the voting guide"><ArrowDown size={22} aria-hidden="true" /></a>
-      </div>
-
-      <section className={styles.assurance} aria-labelledby="assurance-title">
-        <div className={styles.assuranceIntro}>
-          <ShieldCheck size={22} strokeWidth={1.5} aria-hidden="true" />
-          <h2 id="assurance-title">Your choice.<br />Carefully counted.</h2>
-          <p>Security and reliability, built into the way you vote.</p>
-        </div>
-        <div className={styles.assuranceItem}>
-          <Fingerprint size={22} strokeWidth={1.5} aria-hidden="true" />
-          <h3>Verified QR stubs</h3>
-          <p>Digital signatures are checked before a voting stub is accepted.</p>
-        </div>
-        <div className={styles.assuranceItem}>
-          <Shield size={22} strokeWidth={1.5} aria-hidden="true" />
-          <h3>One vote per stub</h3>
-          <p>Only activated stubs can be used. Already redeemed stubs are rejected.</p>
-        </div>
-        <div className={styles.assuranceItem}>
-          <RotateCcw size={22} strokeWidth={1.5} aria-hidden="true" />
-          <h3>Safe to retry</h3>
-          <p>If a scan request is retried, the system reuses its result without adding another vote.</p>
+          <HeroCard />
         </div>
       </section>
 
-      <section className={styles.votingSection} id="how-to-vote" aria-labelledby="voting-title">
-        <div className={styles.sectionIntro}>
-          <h2 id="voting-title">Walk the booths.<br />Back a big idea.</h2>
-          <p>One card for booth stickers and award votes. Complete every booth sticker for a chance to win exclusive Itechtivity merchandise.</p>
+      <section className={styles.about} id="about" aria-labelledby="about-title">
+        <span className={styles.editionSticker} aria-hidden="true">{EVENT_DETAILS.exhibitEdition}</span>
+        <h2 id="about-title">Capstones out of the lab and into one hall.</h2>
+        <p>
+          Itechtivity is the yearly exhibit of the {EVENT_DETAILS.department}, {EVENT_DETAILS.campusLabel}. Graduating teams set up booths, demo the
+          systems they built, and present their research. The visitors who walk the hall help pick the winners.
+        </p>
+      </section>
+
+      <section className={styles.program} aria-labelledby="program-title">
+        <h2 id="program-title">What you&apos;ll find there</h2>
+        <dl className={styles.programList}>
+          <div>
+            <dt>{boothLabel}</dt>
+            <dd>Working apps, devices and games. Try the demos and talk to the teams that built them.</dd>
+          </div>
+          <div>
+            <dt>The research conference</dt>
+            <dd>Student researchers present their papers alongside the exhibit.</dd>
+          </div>
+          <div>
+            <dt>{awardLabel}</dt>
+            <dd>Decided by visitors, one award stub at a time, scanned at the booths.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className={styles.voting} id="how-to-vote" aria-labelledby="voting-title">
+        <VotingStory headingId="voting-title" heading="How to take part" />
+      </section>
+
+      <section className={styles.awards} aria-labelledby="awards-title">
+        <div className={styles.awardsIntro}>
+          <h2 id="awards-title">One stub per award</h2>
+          <p>Match the slot number on your stub to the award you want to give.</p>
         </div>
-        <ol className={styles.steps}>
-          {VOTING_STEPS.map((step, index) => (
-            <li key={step.title}>
-              <span className={styles.stepNumber}>0{index + 1}</span>
-              <div><h3>{step.title}</h3><p>{step.description}</p></div>
-            </li>
-          ))}
-        </ol>
-        <div className={styles.votingNote}>
-          <span>One stub. One award. One choice.</span>
-          <p>Each award stub can be used once. You can support the same project in different award categories.</p>
-        </div>
+        <AwardStubs awards={awards} />
+      </section>
+
+      <section className={styles.closer} aria-labelledby="closer-title">
+        <h2 id="closer-title">{boothCount ? `${boothCount} booths. Go meet the teams.` : "Go meet the teams."}</h2>
+        <p>Look up every project, its team and its booth before you walk the court.</p>
+        <Link href="/projects" className={theme.primaryAction}>Explore Capstone Projects <ArrowUpRight size={18} aria-hidden="true" /></Link>
       </section>
 
       <footer className={styles.footer}>
-        <p>ITECHTIVITY 2027<span>Capstone Awards & Bingo Voting</span></p>
-        <div><Link href="/validate">Validate card</Link><Link href="/notifications">System updates</Link><a href="#top">Back to top <ArrowUpRight size={15} aria-hidden="true" /></a></div>
+        <p><Wordmark /><span>{EVENT_DETAILS.campusLabel}, {EVENT_DETAILS.department}</span></p>
+        <nav aria-label="Footer">
+          <Link href="/validate">Check your card</Link>
+          <Link href="/notifications">System updates</Link>
+          <a href="#top">Back to top</a>
+        </nav>
       </footer>
     </main>
   );
