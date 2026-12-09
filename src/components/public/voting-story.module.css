@@ -74,6 +74,9 @@
 }
 .status span { display: inline-block; }
 
+/* Each step is a snap point, so a flick lands on the next step instead of between two.
+   Proximity keeps the rest of the page free to scroll normally. */
+:global(html):has(.steps) { scroll-snap-type: y proximity; }
 .steps { list-style: none; }
 
 .step {
@@ -82,7 +85,9 @@
   align-items: center;
   min-height: 60dvh;
   padding-block: 32px;
-  scroll-margin-top: calc(var(--sticky-offset, 0px) + 250px);
+  scroll-margin-top: calc(var(--sticky-offset, 0px) + 270px);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
   transition: opacity 300ms;
 }
 
