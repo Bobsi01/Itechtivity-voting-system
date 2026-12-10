@@ -32,7 +32,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
 import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
-import { broadcastVoteEvent, broadcastAuditEvent } from '@/lib/appwrite/server';
+import { broadcastVoteEvent } from '@/lib/appwrite/server';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 import { buildAuditLogRow, createHumanReadableSummary } from '@/lib/audit/log';
 
@@ -402,13 +402,8 @@ export async function POST(request: Request) {
 
     const { responsePayload, boothCode, awardId, awardTitle, slotNumber: resolvedSlot, totalVotesForAward } = transactionResult;
 
-    void broadcastAuditEvent({
-      eventType: 'AUDIT_EVENT',
-      action: 'VOTE_CAST',
-      resource: 'VOTING',
-      timestamp: responsePayload.scannedAt,
-    });
-
+    // No separate audit broadcast: the audit trail already refreshes on the vote event below,
+    // and a second public row per vote doubled the Realtime fan-out at peak.
     // Step 4: Dispatch live WebSocket event to Appwrite Realtime
     // Broadcasts are best-effort and must not hold the scanner waiting after the commit.
     void broadcastVoteEvent({

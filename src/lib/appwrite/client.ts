@@ -1,4 +1,4 @@
-import { Channel, Client, ImageFormat, Realtime, Storage } from 'appwrite';
+import { Channel, Client, ImageFormat, Query, Realtime, Storage } from 'appwrite';
 import type { RealtimeResponseEvent, RealtimeSubscription } from 'appwrite';
 import {
   VoteBroadcastSchema,
@@ -142,10 +142,15 @@ export function stripAppwriteDocumentMetadata(raw: unknown): unknown {
   return sanitized;
 }
 
-function subscribeToChannel(channel: string, listener: RealtimeListener): () => void {
+/**
+ * Listeners with the same channel and queries share one server subscription. Queries narrow
+ * what the server sends, so a booth scanner is not sent every other booth's votes.
+ */
+function subscribeToChannel(channel: string, listener: RealtimeListener, queries: string[] = []): () => void {
 
   const client = getAppwriteBrowserClient();
-  let entry = channelSubscriptions.get(channel);
+  const subscriptionKey = queries.length > 0 ? `${channel}?${queries.join('&')}` : channel;
+  let entry = channelSubscriptions.get(subscriptionKey);
 
   // Re-establish if Client.prototype.subscribe was swapped (e.g. in tests)
   if (entry && entry.subscribeFn !== client.subscribe) {
@@ -158,7 +163,7 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
     } catch (error) {
       console.warn(`Realtime channel reset error on ${channel}:`, error);
     }
-    channelSubscriptions.delete(channel);
+    channelSubscriptions.delete(subscriptionKey);
     entry = undefined;
   }
 
@@ -170,7 +175,7 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
       subscribeFn: client.subscribe,
       closedBeforeReady: false,
     };
-    channelSubscriptions.set(channel, newEntry);
+    channelSubscriptions.set(subscriptionKey, newEntry);
 
     const dispatch = (response: RealtimeResponseEvent<unknown>) => {
       for (const activeListener of Array.from(newEntry.listeners)) {
@@ -180,14 +185,16 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
 
     if (client.subscribe !== ORIGINAL_CLIENT_SUBSCRIBE) {
       // Preserve synchronous mock subscription path for unit tests
-      newEntry.rawUnsubscribe = client.subscribe(channel, dispatch);
+      newEntry.rawUnsubscribe = queries.length > 0
+        ? client.subscribe(channel, dispatch, queries)
+        : client.subscribe(channel, dispatch);
     } else {
       newEntry.rawUnsubscribe = () => {
         newEntry.closedBeforeReady = true;
       };
 
       void getAppwriteRealtimeClient()
-        .subscribe<unknown>(channel, dispatch)
+        .subscribe<unknown>(channel, dispatch, queries.length > 0 ? queries : undefined)
         .then((sub: RealtimeSubscription) => {
           if (newEntry.closedBeforeReady) {
             void sub.close().catch((error: unknown) => {
@@ -223,7 +230,7 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
     }
     isUnsubscribed = true;
 
-    const currentEntry = channelSubscriptions.get(channel);
+    const currentEntry = channelSubscriptions.get(subscriptionKey);
     if (!currentEntry) {
       return;
     }
@@ -232,13 +239,13 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
 
     if (currentEntry.listeners.size === 0 && currentEntry.pendingCloseTimer === null) {
       const timer = setTimeout(() => {
-        const latestEntry = channelSubscriptions.get(channel);
+        const latestEntry = channelSubscriptions.get(subscriptionKey);
         if (!latestEntry || latestEntry !== currentEntry || latestEntry.listeners.size > 0) {
           return;
         }
 
         latestEntry.pendingCloseTimer = null;
-        channelSubscriptions.delete(channel);
+        channelSubscriptions.delete(subscriptionKey);
 
         try {
           latestEntry.rawUnsubscribe?.();
@@ -260,8 +267,14 @@ function subscribeToChannel(channel: string, listener: RealtimeListener): () => 
  * Subscribes to real-time vote updates via Appwrite Realtime WebSocket.
  * Channel: tablesdb.[id].tables.votes.rows
  */
+export interface VoteSubscriptionOptions {
+  /** Ask the server for this booth's votes only (the scanner). Omit for every booth. */
+  boothId?: string;
+}
+
 export function subscribeToVoteEvents(
-  onVoteUpdate: (data: VoteBroadcastPayload) => void
+  onVoteUpdate: (data: VoteBroadcastPayload) => void,
+  options: VoteSubscriptionOptions = {}
 ): () => void {
 
   try {
@@ -275,6 +288,7 @@ export function subscribeToVoteEvents(
       process.env.NEXT_PUBLIC_APPWRITE_VOTES_COLLECTION_ID ||
       'votes';
     const channel = Channel.tablesdb(databaseId).table(tableId).row().toString();
+    const queries = options.boothId ? [Query.equal('boothId', options.boothId)] : [];
 
     return subscribeToChannel(channel, (response: RealtimeResponseEvent<unknown>) => {
       if (
@@ -289,7 +303,7 @@ export function subscribeToVoteEvents(
           console.warn('Realtime vote payload schema mismatch:', parsed.error);
         }
       }
-    });
+    }, queries);
   } catch (error) {
     console.warn('Realtime vote subscription fallback active:', error);
     return () => {};

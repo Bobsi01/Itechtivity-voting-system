@@ -1098,13 +1098,16 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
   const channelSubscribers = new Map<string, Set<SubscriptionCallback>>();
   let rawSubscribeCalls = 0;
   let rawUnsubscribeCalls = 0;
+  let lastSubscribeQueries: unknown = undefined;
 
   const originalSubscribe = Client.prototype.subscribe;
   Client.prototype.subscribe = function <T>(
     channelOrChannels: string | string[],
-    callback: (payload: RealtimeResponseEvent<T>) => void
+    callback: (payload: RealtimeResponseEvent<T>) => void,
+    queries?: unknown
   ): () => void {
     rawSubscribeCalls++;
+    lastSubscribeQueries = queries;
     const channels = Array.isArray(channelOrChannels) ? channelOrChannels : [channelOrChannels];
     const callbackWrapper = callback as unknown as SubscriptionCallback;
 
@@ -1269,6 +1272,30 @@ async function testVector9AppwriteMetadataAndMultiplexing(): Promise<void> {
 
     unsubReg();
     unsubAudit();
+    await new Promise((resolve) => setTimeout(resolve, 180));
+
+    // 5. Booth-filtered vote subscriptions: same booth shares one subscription, another booth opens its own
+    const callsBeforeFiltered = rawSubscribeCalls;
+    const unsubBoothA1 = subscribeToVoteEvents(() => undefined, { boothId: 'booth-a' });
+    const unsubBoothA2 = subscribeToVoteEvents(() => undefined, { boothId: 'booth-a' });
+    assertCondition(
+      rawSubscribeCalls === callsBeforeFiltered + 1,
+      'Two scanners filtered to the same booth share one Realtime subscription'
+    );
+    assertCondition(
+      Array.isArray(lastSubscribeQueries) && String(lastSubscribeQueries[0]).includes('booth-a') && String(lastSubscribeQueries[0]).includes('boothId'),
+      'The booth filter is sent to the Realtime server as a boothId query'
+    );
+    const unsubBoothB = subscribeToVoteEvents(() => undefined, { boothId: 'booth-b' });
+    const unsubAllBooths = subscribeToVoteEvents(() => undefined);
+    assertCondition(
+      rawSubscribeCalls === callsBeforeFiltered + 3,
+      'A different booth filter and an unfiltered listener each open their own subscription'
+    );
+    unsubBoothA1();
+    unsubBoothA2();
+    unsubBoothB();
+    unsubAllBooths();
     await new Promise((resolve) => setTimeout(resolve, 180));
   } finally {
     console.warn = originalWarn;

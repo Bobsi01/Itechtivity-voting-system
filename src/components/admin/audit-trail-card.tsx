@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
-import { subscribeToAuditEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
+import { subscribeToAuditEvents, subscribeToVoteEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
 
 export interface AuditLogItem {
   id: string;
@@ -245,10 +245,17 @@ export function AuditTrailCard() {
       poller.reset();
     });
 
+    // Votes are audited in the same transaction but no longer broadcast a separate audit
+    // event, so a vote event is the signal that new VOTING rows exist.
+    const unsubscribeVotes = subscribeToVoteEvents(() => {
+      refresh.schedule();
+    });
+
     poller.start();
 
     return () => {
       unsubscribe();
+      unsubscribeVotes();
       poller.stop();
       refresh.cancel();
     };

@@ -114,12 +114,13 @@ export function MobileScanner() {
       backoffFactor: 1.5,
     });
 
+    // The server sends only this booth's votes; the booth check stays in case a server ignores the filter.
     const unsubscribeVotes = subscribeToVoteEvents((payload) => {
       if (payload.boothId === boothData.id) {
         reconcile.schedule();
         poller.reset();
       }
-    });
+    }, { boothId: boothData.id });
 
     poller.start();
 
