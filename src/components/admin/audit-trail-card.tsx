@@ -66,11 +66,11 @@ function getShortSummary(log: AuditLogItem): string {
 
     case "VOTE_CAST": {
       if (details.boothCode && details.awardTitle) {
-        return `${details.boothCode} • ${details.awardTitle}`;
+        return `${details.boothCode}, ${details.awardTitle}`;
       }
       const match = log.summary.match(/Exhibitor\s+([^\s(]+).*?for award\s+"([^"]+)"/i);
       if (match) {
-        return `${match[1]} • ${match[2]}`;
+        return `${match[1]}, ${match[2]}`;
       }
       return "Vote stub redeemed";
     }
@@ -78,12 +78,12 @@ function getShortSummary(log: AuditLogItem): string {
     case "REGISTRATION_BIND": {
       if (details.buyerName) {
         const count = details.cardCount || 1;
-        return `${count} Card(s) • ${details.buyerName}`;
+        return `${count} Card(s), ${details.buyerName}`;
       }
       const match = log.summary.match(/activated\s+(\d+\s+Bingo\s+Card\(s\)|\d+\s+Card[s]?)\s+(?:with.*?)?for\s+([^([.]+)/i);
       if (match) {
         const count = match[1].replace(/Bingo\s+/i, "");
-        return `${count} • ${match[2].trim()}`;
+        return `${count}, ${match[2].trim()}`;
       }
       return "Card(s) activated";
     }
@@ -483,8 +483,7 @@ export function AuditTrailCard() {
                       <div className="flex items-center gap-1.5 text-xs font-mono text-neutral-700 truncate">
                         <User className="w-3 h-3 text-neutral-700 flex-shrink-0" />
                         <span className="text-neutral-800 font-medium truncate">{log.actorName}</span>
-                        <span>•</span>
-                        <span className="truncate">{log.actorRole}</span>
+                        <span className="truncate">({log.actorRole})</span>
                       </div>
                     </button>
                   );

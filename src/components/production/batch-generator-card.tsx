@@ -90,7 +90,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
       <form onSubmit={handleGenerate} className="space-y-4">
         {/* Preset Selector */}
         <div className="space-y-1.5" role="group" aria-labelledby={presetsLabelId}>
-          <p id={presetsLabelId} className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+          <p id={presetsLabelId} className="text-sm font-semibold text-neutral-900">
             Quick Batch Presets
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -117,7 +117,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
         {/* Custom Input & Action Button */}
         <div className="flex flex-col items-stretch gap-3 pt-1">
           <div className="flex-1 space-y-1.5">
-            <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="batch-generator-card-field-1">
+            <label className="text-sm font-semibold text-neutral-900" htmlFor="batch-generator-card-field-1">
               Exact Card Quantity (4-{MAX_CARDS}, Multiples of 4)
             </label>
             <input id="batch-generator-card-field-1"
@@ -152,9 +152,9 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
             <button
               type="submit"
               disabled={isGenerating}
-              className="px-5 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 hover:border-neutral-900 rounded font-semibold text-sm uppercase tracking-wider transition-colors disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none active:bg-neutral-800 whitespace-nowrap"
+              className="px-5 py-2.5 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) rounded font-bold text-base transition-colors disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none whitespace-nowrap"
             >
-              {isGenerating ? "Rendering Vector PDF..." : "Generate Batch PDF"}
+              {isGenerating ? "Rendering PDF..." : "Generate Batch PDF"}
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

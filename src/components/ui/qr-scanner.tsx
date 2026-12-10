@@ -118,7 +118,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
 
   return (
     <section aria-label="QR scanner" className="space-y-3 border border-neutral-300 rounded-lg p-3.5 bg-white">
-      <div className={`relative w-full mx-auto overflow-hidden rounded ${status === "active" ? "aspect-square max-w-[280px] border border-neutral-900" : "min-h-14 py-3 border border-dashed border-neutral-300 bg-neutral-50"}`}>
+      <div className={`relative w-full mx-auto overflow-hidden rounded ${status === "active" ? "aspect-square max-w-[280px] border-[6px] border-neutral-900 bg-neutral-900" : "min-h-14 py-3 border border-dashed border-neutral-300 bg-neutral-50"}`}>
         <video ref={videoRef} muted playsInline aria-label="Camera preview" className={status === "active" ? "h-full w-full object-cover" : "hidden"} />
         {status !== 'active' && (
           <div className="flex items-center justify-center gap-2 px-3 text-center text-sm text-neutral-700">
@@ -167,9 +167,9 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
             stop();
           }
         }}
-        className={`w-full min-h-11 rounded px-3 py-2.5 font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] touch-manipulation select-none ${
+        className={`w-full min-h-[52px] rounded px-3 py-2.5 font-bold text-base flex items-center justify-center gap-2 transition-all active:scale-[0.98] touch-manipulation select-none ${
           status === 'inactive'
-            ? "border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800"
+            ? "border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover)"
             : "border border-neutral-900 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white"
         }`}
       >

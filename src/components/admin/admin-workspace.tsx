@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { Wordmark } from '@/components/public/wordmark';
+import shell from '@/components/staff/staff-shell.module.css';
 import { LiveLeaderboard } from './live-leaderboard';
 import { KeepWarmCard } from './keep-warm-card';
 import { CardsAdminControl } from './cards-admin-control';
@@ -160,21 +161,21 @@ export function AdminWorkspace() {
           isDesktopCollapsed ? 'md:pl-16' : 'md:pl-60 lg:pl-64'
         }`}
       >
-        {/* Top header: h-16, bottom rule included, to line up with the sidebar header. */}
-        <header className="min-h-16 sticky top-0 z-20 flex items-center justify-between border-b border-neutral-900 bg-(--paper) px-4 sm:px-6 pt-[env(safe-area-inset-top)] box-border">
+        {/* Top header: the same field band as the other portals, h-16 like the sidebar header. */}
+        <header className="min-h-16 sticky top-0 z-20 flex items-center justify-between bg-(--field) text-(--card) px-4 sm:px-6 pt-[env(safe-area-inset-top)] box-border">
           <div className="flex items-center gap-3 min-w-0">
             {/* On mobile: Menu button to slide in the side menu drawer */}
             <button
               type="button"
               onClick={() => setIsMobileDrawerOpen(true)}
               aria-label="Open side menu drawer"
-              className="md:hidden min-h-11 min-w-11 border-2 border-neutral-900 rounded flex items-center justify-center text-neutral-900 active:scale-95 touch-manipulation"
+              className={`${shell.fieldButton} ${shell.phoneOnly}`}
             >
-              <Menu className="w-5 h-5" />
+              <Menu aria-hidden="true" />
             </button>
 
             <div className="flex items-center gap-3 min-w-0">
-              <h1 className="font-(family-name:--font-display) text-xl sm:text-2xl font-extrabold text-neutral-900 truncate">
+              <h1 className="font-(family-name:--font-display) text-xl sm:text-2xl font-extrabold truncate">
                 {section}
               </h1>
 
@@ -182,15 +183,11 @@ export function AdminWorkspace() {
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
-            <NotificationBell />
+            <NotificationBell tone="field" />
             <form action="/api/auth/logout" method="POST">
-              <button
-                type="submit"
-                aria-label="Logout"
-                className="flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] min-w-[44px] touch-manipulation select-none"
-              >
-                <LogOut className="w-4 h-4 text-neutral-600" />
-                <span className="hidden sm:inline">Logout</span>
+              <button type="submit" aria-label="Log out" className={shell.fieldButton}>
+                <LogOut aria-hidden="true" />
+                <span className={shell.fieldButtonLabel}>Log out</span>
               </button>
             </form>
           </div>

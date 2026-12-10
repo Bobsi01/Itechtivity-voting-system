@@ -517,7 +517,7 @@ export function RegistrationCounter() {
 
         {/* Buyer Type Tabs */}
         <div className="space-y-1.5">
-          <p id="attendee-category-label" className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+          <p id="attendee-category-label" className="text-sm font-semibold text-neutral-900">
             Attendee Category
           </p>
           <div role="group" aria-labelledby="attendee-category-label" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -548,7 +548,7 @@ export function RegistrationCounter() {
         {/* Form Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
           <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="registration-counter-field-1">
+            <label className="text-sm font-semibold text-neutral-900" htmlFor="registration-counter-field-1">
               Full Name *
             </label>
             <input id="registration-counter-field-1"
@@ -569,7 +569,7 @@ export function RegistrationCounter() {
             <>
               {/* Customized Searchable Program Picker Dropdown */}
               <div className={`space-y-1 sm:col-span-2 ${!isRegistrationOpen || isSubmitting ? "pointer-events-none opacity-50" : ""}`}>
-                <p className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                <p className="text-sm font-semibold text-neutral-900">
                   Program / Degree (Searchable)
                 </p>
                 <SearchableProgramPicker
@@ -582,7 +582,7 @@ export function RegistrationCounter() {
 
               {/* Year Level Dropdown (1 to 5, without search bar) */}
               <div className={`space-y-1 ${!isRegistrationOpen || isSubmitting ? "pointer-events-none opacity-50" : ""}`}>
-                <p className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                <p className="text-sm font-semibold text-neutral-900">
                   Year Level
                 </p>
                 <SimpleSelect
@@ -596,7 +596,7 @@ export function RegistrationCounter() {
 
               {/* Section Dropdown (A to E, without search bar) */}
               <div className={`space-y-1 ${!isRegistrationOpen || isSubmitting ? "pointer-events-none opacity-50" : ""}`}>
-                <p className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                <p className="text-sm font-semibold text-neutral-900">
                   Section
                 </p>
                 <SimpleSelect
@@ -623,7 +623,7 @@ export function RegistrationCounter() {
             </summary>
             <div className="mt-3 space-y-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="registration-counter-field-2">
+                <label className="text-sm font-semibold text-neutral-900" htmlFor="registration-counter-field-2">
                   Contact / Mobile / Email (Optional)
                 </label>
                 <input id="registration-counter-field-2"
@@ -640,7 +640,7 @@ export function RegistrationCounter() {
 
               {(buyerType === "CSD_STUDENT" || buyerType === "NON_CSD_STUDENT") && (
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="registration-counter-field-3">
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="registration-counter-field-3">
                     Student Number (Optional)
                   </label>
                   <input id="registration-counter-field-3"
@@ -660,7 +660,7 @@ export function RegistrationCounter() {
 
           {buyerType === "VISITOR" && (
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="registration-counter-field-4">
+              <label className="text-sm font-semibold text-neutral-900" htmlFor="registration-counter-field-4">
                 Affiliation / Organization
               </label>
               <input id="registration-counter-field-4"
@@ -943,7 +943,7 @@ export function RegistrationCounter() {
             type="button"
             onClick={handleBindCards}
             disabled={!isRegistrationOpen || isSubmitting || queuedCards.length === 0}
-            className="w-full py-3 px-4 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 font-semibold text-sm rounded transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none"
+            className="w-full py-3 px-4 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) font-bold text-base rounded transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none"
           >
             {isRegistrationOpen
               ? (isSubmitting
@@ -1069,7 +1069,7 @@ export function RegistrationCounter() {
                     )}
                   </div>
                   <p className="text-xs font-mono tabular-nums text-neutral-700 mt-0.5 select-text">
-                    ID: {tx.studentNumber || "N/A"} • Ref: {tx.id.slice(0, 8)} • {new Date(tx.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    ID: {tx.studentNumber || "N/A"}, Ref: {tx.id.slice(0, 8)}, {new Date(tx.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                   </p>
                 </div>
 
@@ -1199,7 +1199,7 @@ export function RegistrationCounter() {
               type="button"
               onClick={handleBindCards}
               disabled={!isRegistrationOpen || isSubmitting || queuedCards.length === 0}
-              className="min-h-[44px] px-4 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-40 touch-manipulation select-none whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-4 py-2.5 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) font-bold rounded text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-40 touch-manipulation select-none whitespace-nowrap shrink-0"
             >
               <span>{isSubmitting ? "Activating..." : `Activate ${cardSerials.length}`}</span>
               <ArrowRight className="w-4 h-4" />

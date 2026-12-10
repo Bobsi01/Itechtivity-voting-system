@@ -147,7 +147,7 @@ export function BatchActivationCard({
             </h2>
           </div>
           <p className="text-xs font-mono text-neutral-600 mt-0.5">
-            { batches.length } Batches · { summary.totalActivated } / { summary.totalCards } Activated
+            { batches.length } Batches, { summary.totalActivated } / { summary.totalCards } Activated
           </p>
         </div>
 
@@ -274,7 +274,7 @@ export function BatchActivationCard({
                                   isSelected ? "text-neutral-200" : "text-neutral-600"
                                 }`}
                               >
-                                · {card.buyerName}
+                               , {card.buyerName}
                               </span>
                             )}
                           </div>

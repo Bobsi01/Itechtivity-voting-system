@@ -11,6 +11,7 @@ import {
 } from "@/lib/appwrite/client";
 import { SimpleSelect, type SimpleSelectOption } from "@/components/ui/simple-select";
 import { playAudioFeedback, triggerHaptic } from "@/lib/scanner/feedback";
+import { BoothSticker } from "@/components/staff/booth-sticker";
 
 interface ScopedBoothTally {
   id: string;
@@ -176,7 +177,7 @@ export function MobileScanner() {
           success: true,
           awardTitle: data.awardTitle,
           stubSerial: data.stubSerial,
-          message: "Vote Accepted & Registered!",
+          message: "Vote accepted.",
         });
         toast.success(`Vote Accepted: ${data.awardTitle}`);
         setManualInputText("");
@@ -233,8 +234,8 @@ export function MobileScanner() {
           aria-hidden="true"
           className={`fixed inset-0 pointer-events-none z-50 transition-opacity duration-300 ${
             scanFlash === 'success'
-              ? 'border-[12px] border-neutral-900 animate-pulse'
-              : 'border-[12px] border-dashed border-neutral-700 animate-pulse'
+              ? 'border-[12px] border-(--field) animate-pulse motion-reduce:animate-none'
+              : 'border-[12px] border-dashed border-neutral-900 animate-pulse motion-reduce:animate-none'
           }`}
         />
       )}
@@ -252,11 +253,11 @@ export function MobileScanner() {
             >
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-neutral-900 flex-shrink-0" />
-                <span className="font-bold text-sm uppercase tracking-wider">
-                  Emergency Voting Freeze Active
+                <span className="font-bold text-base">
+                  Voting is frozen
                 </span>
               </div>
-              <p className="text-xs font-mono text-neutral-700">
+              <p className="text-sm text-neutral-700">
                 Administrator has temporarily frozen all voting across the venue. Camera scanning and stub redemption are paused until voting is reopened.
               </p>
             </div>
@@ -265,9 +266,10 @@ export function MobileScanner() {
           {/* Booth Header & Scoped Identity */}
           <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
         <div className="flex items-center justify-between gap-3">
+          {boothData && <BoothSticker code={boothData.code} size="regular" />}
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-bold text-neutral-900 line-clamp-2 break-words">
-              {boothData ? `${boothData.code}: ${boothData.projectTitle}` : "Loading booth..."}
+            <h2 className="text-base font-semibold text-neutral-900 line-clamp-2 break-words">
+              {boothData ? boothData.projectTitle : "Loading booth..."}
             </h2>
             <p className="text-xs text-neutral-600 font-mono mt-0.5 select-text">
               Table: {boothData?.tableNumber || "Main Hall"}
@@ -286,8 +288,8 @@ export function MobileScanner() {
 
         {adminBoothOptions.length > 0 && (
           <div className="pt-2 border-t border-neutral-200 space-y-1">
-            <p className="text-xs font-mono uppercase tracking-wider text-neutral-600 block">
-              Admin Override: Active Target Booth
+            <p className="text-sm text-neutral-700 block">
+              Recording votes for (admin)
             </p>
             <SimpleSelect
               value={selectedAdminBoothId}
@@ -308,8 +310,8 @@ export function MobileScanner() {
       ) : (
         <div className="border border-neutral-300 rounded-lg p-8 text-center bg-white space-y-2 min-h-[220px] flex flex-col items-center justify-center">
           <AlertTriangle className="w-8 h-8 text-neutral-700" />
-          <p className="text-sm font-bold text-neutral-900 uppercase">Scanner Viewfinder Paused</p>
-          <p className="text-xs font-mono text-neutral-600">
+          <p className="text-base font-bold text-neutral-900">Scanner paused</p>
+          <p className="text-sm text-neutral-600">
             Viewfinder will automatically resume when voting is reopened.
           </p>
         </div>
@@ -320,19 +322,19 @@ export function MobileScanner() {
           role="status" aria-live="polite"
           className={`p-4 border-2 rounded-lg transition-all bg-white ${
             lastScanResult.success
-              ? "border-neutral-900"
-              : "border-neutral-700 border-dashed"
+              ? "border-(--field)"
+              : "border-neutral-900 border-dashed"
           }`}
         >
           <div className="flex items-start gap-3">
             {lastScanResult.success ? (
-              <CheckCircle2 className="w-5 h-5 text-neutral-900 flex-shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-(--field) flex-shrink-0 mt-0.5" />
             ) : (
               <AlertCircle className="w-5 h-5 text-neutral-800 flex-shrink-0 mt-0.5" />
             )}
             <div className="flex-1 min-w-0">
-              <span className="text-xs font-mono uppercase tracking-wider text-neutral-600">
-                {lastScanResult.success ? "Vote Recorded" : "Scan Rejected"}
+              <span className="text-sm font-semibold text-neutral-700">
+                {lastScanResult.success ? "Vote recorded" : "Scan rejected"}
               </span>
               <p className="text-sm font-bold text-neutral-900">{lastScanResult.message}</p>
               {lastScanResult.awardTitle && (
@@ -354,7 +356,7 @@ export function MobileScanner() {
         type="button"
         aria-expanded={showManualInput}
         onClick={() => setShowManualInput(!showManualInput)}
-        className="min-h-11 w-full border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors touch-manipulation select-none"
+        className="min-h-11 w-full border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-sm font-semibold transition-colors touch-manipulation select-none"
       >
         <Keyboard className="w-4 h-4" />
         <span>{showManualInput ? "Hide Manual Entry" : "Manual Stub Entry"}</span>
@@ -396,7 +398,7 @@ export function MobileScanner() {
             disabled={!isVotingOpen || isSubmitting || !manualInputText.trim()}
             className="w-full py-2.5 px-4 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded font-semibold text-sm transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center justify-center gap-1.5 touch-manipulation select-none"
           >
-            {!isVotingOpen ? "Voting Temporarily Frozen" : isSubmitting ? "Submitting Vote..." : "Record Manual Vote"}
+            {!isVotingOpen ? "Voting is frozen" : isSubmitting ? "Recording vote..." : "Record vote"}
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
@@ -411,9 +413,9 @@ export function MobileScanner() {
               <button
                 type="button"
                 onClick={() => setActiveTallyTab("tally")}
-                className={`text-xs uppercase tracking-wider px-2.5 sm:px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
+                className={`text-sm px-2.5 sm:px-3 py-2 rounded font-semibold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
                   activeTallyTab === "tally"
-                    ? "border border-neutral-900 text-neutral-900"
+                    ? "border-[1.5px] border-neutral-900 bg-(--paper) text-neutral-900"
                     : "border border-neutral-300 text-neutral-700 hover:border-neutral-700"
                 }`}
               >
@@ -423,9 +425,9 @@ export function MobileScanner() {
               <button
                 type="button"
                 onClick={() => setActiveTallyTab("history")}
-                className={`text-xs uppercase tracking-wider px-2.5 sm:px-3 py-2 rounded font-bold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
+                className={`text-sm px-2.5 sm:px-3 py-2 rounded font-semibold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
                   activeTallyTab === "history"
-                    ? "border border-neutral-900 text-neutral-900"
+                    ? "border-[1.5px] border-neutral-900 bg-(--paper) text-neutral-900"
                     : "border border-neutral-300 text-neutral-700 hover:border-neutral-700"
                 }`}
               >
@@ -451,10 +453,11 @@ export function MobileScanner() {
               ) : (
                 boothData.awardTallies.map((tally) => (
                   <div key={tally.slotNumber} className="pt-1.5 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-neutral-800 font-medium min-w-0 truncate">
-                      Slot {tally.slotNumber}: {tally.awardTitle}
+                    <span className="text-neutral-800 font-medium min-w-0 truncate text-sm">
+                      <span className="font-(family-name:--font-display) font-extrabold text-neutral-900 mr-2">{tally.slotNumber}</span>
+                      {tally.awardTitle}
                     </span>
-                    <span className="font-mono tabular-nums font-bold text-neutral-900 border border-neutral-300 px-2 py-0.5 rounded select-text shrink-0">
+                    <span className="font-mono tabular-nums text-base font-semibold text-neutral-900 select-text shrink-0">
                       {tally.count}
                     </span>
                   </div>

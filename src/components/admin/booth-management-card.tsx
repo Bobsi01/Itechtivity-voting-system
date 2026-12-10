@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Plus, RefreshCw, Edit2, Store, X, Search, ChevronLeft, ChevronRight, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
+import { BoothSticker } from "@/components/staff/booth-sticker";
 
 interface ExhibitorAccountSummary {
   id: string;
@@ -372,9 +373,7 @@ export function BoothManagementCard() {
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono font-bold text-xs text-neutral-900 border border-neutral-900 px-1.5 py-0.5 rounded select-text">
-                          {booth.code}
-                        </span>
+                        <BoothSticker code={booth.code} />
                         <span className="text-[11px] font-mono text-neutral-600 border border-neutral-200 px-1.5 py-0.5 rounded truncate select-text">
                           Table: {booth.tableNumber || "Unassigned"}
                         </span>

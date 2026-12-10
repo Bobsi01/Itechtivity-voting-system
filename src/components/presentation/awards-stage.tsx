@@ -4,6 +4,8 @@ import { useCallback, useState, useEffect } from "react";
 import Link from "next/link";
 import { Trophy, Maximize, Minimize, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { subscribeToVoteEvents, createResilientPoller } from "@/lib/appwrite/client";
+import { Wordmark } from "@/components/public/wordmark";
+import { BoothSticker } from "@/components/staff/booth-sticker";
 
 export interface StageAwardData {
   id: string;
@@ -230,11 +232,12 @@ export function AwardsStage({ awards }: AwardsStageProps) {
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-800 border border-neutral-300 px-3 py-2 rounded min-h-[44px] whitespace-nowrap shrink-0 touch-manipulation select-none"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Exit Stage</span>
+            <span>Exit stage</span>
           </Link>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-neutral-900 uppercase">
-              ITECHTIVITY 2027 AWARDS CEREMONY
+            <h1 className="text-xl sm:text-2xl text-neutral-900">
+              <Wordmark />
+              <span className="sr-only"> awards ceremony</span>
             </h1>
           </div>
         </div>
@@ -251,7 +254,7 @@ export function AwardsStage({ awards }: AwardsStageProps) {
             }`}
           >
             {isAllRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{isAllRevealed ? "Hide Standings" : "Reveal All"}</span>
+            <span>{isAllRevealed ? "Hide standings" : "Reveal all"}</span>
           </button>
           <button
             type="button"
@@ -281,21 +284,21 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                 : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-900"
             }`}
           >
-            <span>Slot {award.slotNumber}: {award.title}</span>
+            <span><span className="font-(family-name:--font-display) font-extrabold mr-1.5">{award.slotNumber}</span>{award.title}</span>
           </button>
         ))}
       </div>
 
       {/* Main Stage Presentation Centerpiece */}
-      <div className="border border-neutral-300 rounded-xl p-6 sm:p-8 bg-white space-y-8 flex-1 flex flex-col justify-between">
-        <div className="text-center space-y-2 border-b border-neutral-200 pb-6">
-          <div className="flex items-center justify-center gap-2">
-            <Trophy className="w-5 h-5 text-neutral-900 shrink-0" />
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-neutral-900 uppercase">
-              {currentAward.title}
-            </h2>
-          </div>
-          <p className="text-xs text-neutral-700 max-w-xl mx-auto font-mono">
+      <div className="space-y-8 flex-1 flex flex-col justify-between">
+        <div className="text-center space-y-3 border-b-2 border-dashed border-neutral-900 pb-6">
+          <p className="font-(family-name:--font-display) text-6xl sm:text-7xl font-black leading-none text-neutral-900" aria-hidden="true">
+            {currentAward.slotNumber}
+          </p>
+          <h2 className="font-(family-name:--font-display) text-3xl sm:text-5xl font-extrabold leading-tight text-neutral-900">
+            {currentAward.title}
+          </h2>
+          <p className="text-base text-neutral-700 max-w-xl mx-auto">
             {currentAward.description || "Official Capstone Award presented by the University of Caloocan City."}
           </p>
         </div>
@@ -303,9 +306,9 @@ export function AwardsStage({ awards }: AwardsStageProps) {
         {/* Podium Layout: Mobile 1st -> 2nd -> 3rd; Desktop 2nd | 1st | 3rd */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
           {/* 2nd Place / 1st Runner Up */}
-          <div className="border border-neutral-300 rounded-lg p-6 bg-white space-y-4 order-2 md:order-1 text-center">
+          <div className="border border-neutral-300 rounded-lg p-6 bg-(--card) space-y-4 order-2 md:order-1 text-center">
             <div className="border-b border-neutral-200 pb-2">
-              <p className="text-base font-bold text-neutral-900">2nd Place</p>
+              <p className="text-base font-bold text-neutral-900">2nd place</p>
             </div>
 
             {currentAward.winners[1] ? (
@@ -313,14 +316,12 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                 {revealedRanks[2] ? (
                   <>
                     <div className="space-y-1">
-                      <span className="font-mono text-sm font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900 inline-block">
-                        {currentAward.winners[1].boothCode}
-                      </span>
+                      <BoothSticker code={currentAward.winners[1].boothCode} size="regular" className="mx-auto mb-2" />
                       <h4 className="text-base font-bold text-neutral-900 leading-snug">
                         {currentAward.winners[1].projectTitle}
                       </h4>
                       <p className="text-xs text-neutral-600 font-mono">
-                        Table {currentAward.winners[1].tableNumber || "TBD"} • {currentAward.winners[1].category}
+                        Table {currentAward.winners[1].tableNumber || "TBD"}, {currentAward.winners[1].category}
                       </p>
                     </div>
                     <div className="pt-2 border-t border-neutral-200">
@@ -337,7 +338,7 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                       className="px-4 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-bold min-h-[44px] flex items-center justify-center gap-1.5 mx-auto transition-colors touch-manipulation select-none"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Reveal 2nd Place</span>
+                      <span>Reveal 2nd place</span>
                     </button>
                   </div>
                 )}
@@ -348,10 +349,10 @@ export function AwardsStage({ awards }: AwardsStageProps) {
           </div>
 
           {/* 1st Place / Champion (Elevated Center on Desktop, First on Mobile) */}
-          <div className="border-2 border-neutral-900 rounded-xl p-8 bg-white space-y-4 order-1 md:order-2 text-center md:-translate-y-4">
+          <div className="border-2 border-neutral-900 rounded-lg p-8 bg-(--card) space-y-4 order-1 md:order-2 text-center md:-translate-y-4">
             <div className="border-b border-neutral-200 pb-3 flex items-center justify-center gap-2">
               <Trophy className="w-5 h-5 text-neutral-900 shrink-0" />
-              <p className="text-xl font-extrabold text-neutral-900">1st Place Champion</p>
+              <p className="text-xl font-extrabold text-neutral-900">1st place</p>
             </div>
 
             {currentAward.winners[0] ? (
@@ -359,14 +360,12 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                 {revealedRanks[1] ? (
                   <>
                     <div className="space-y-2">
-                      <span className="font-mono text-base font-bold border-2 border-neutral-900 px-3 py-1 rounded text-neutral-900 inline-block">
-                        {currentAward.winners[0].boothCode}
-                      </span>
-                      <h3 className="text-xl font-extrabold text-neutral-900 leading-tight">
+                      <BoothSticker code={currentAward.winners[0].boothCode} size="regular" className="mx-auto mb-3 scale-125" />
+                      <h3 className="font-(family-name:--font-display) text-2xl font-extrabold text-neutral-900 leading-tight">
                         {currentAward.winners[0].projectTitle}
                       </h3>
                       <p className="text-xs text-neutral-600 font-mono">
-                        Table {currentAward.winners[0].tableNumber || "TBD"} • {currentAward.winners[0].category}
+                        Table {currentAward.winners[0].tableNumber || "TBD"}, {currentAward.winners[0].category}
                       </p>
                       {currentAward.winners[0].teamMembers && (
                         <p className="text-xs text-neutral-700 font-medium">
@@ -385,10 +384,10 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                     <button
                       type="button"
                       onClick={() => toggleRank(1)}
-                      className="px-6 py-3 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded text-sm font-bold min-h-[44px] flex items-center justify-center gap-2 mx-auto motion-safe:transition-all motion-safe:active:scale-[0.98] touch-manipulation select-none"
+                      className="px-6 py-3 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) rounded text-base font-bold min-h-[44px] flex items-center justify-center gap-2 mx-auto motion-safe:transition-all motion-safe:active:scale-[0.98] touch-manipulation select-none"
                     >
                       <Trophy className="w-4 h-4" />
-                      <span>Reveal Champion Winner</span>
+                      <span>Reveal the winner</span>
                     </button>
                   </div>
                 )}
@@ -399,9 +398,9 @@ export function AwardsStage({ awards }: AwardsStageProps) {
           </div>
 
           {/* 3rd Place / 2nd Runner Up */}
-          <div className="border border-neutral-300 rounded-lg p-6 bg-white space-y-4 order-3 text-center">
+          <div className="border border-neutral-300 rounded-lg p-6 bg-(--card) space-y-4 order-3 text-center">
             <div className="border-b border-neutral-200 pb-2">
-              <p className="text-base font-bold text-neutral-900">3rd Place</p>
+              <p className="text-base font-bold text-neutral-900">3rd place</p>
             </div>
 
             {currentAward.winners[2] ? (
@@ -409,14 +408,12 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                 {revealedRanks[3] ? (
                   <>
                     <div className="space-y-1">
-                      <span className="font-mono text-sm font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900 inline-block">
-                        {currentAward.winners[2].boothCode}
-                      </span>
+                      <BoothSticker code={currentAward.winners[2].boothCode} size="regular" className="mx-auto mb-2" />
                       <h4 className="text-base font-bold text-neutral-900 leading-snug">
                         {currentAward.winners[2].projectTitle}
                       </h4>
                       <p className="text-xs text-neutral-600 font-mono">
-                        Table {currentAward.winners[2].tableNumber || "TBD"} • {currentAward.winners[2].category}
+                        Table {currentAward.winners[2].tableNumber || "TBD"}, {currentAward.winners[2].category}
                       </p>
                     </div>
                     <div className="pt-2 border-t border-neutral-200">
@@ -433,7 +430,7 @@ export function AwardsStage({ awards }: AwardsStageProps) {
                       className="px-4 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-bold min-h-[44px] flex items-center justify-center gap-1.5 mx-auto transition-colors touch-manipulation select-none"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Reveal 3rd Place</span>
+                      <span>Reveal 3rd place</span>
                     </button>
                   </div>
                 )}
@@ -445,10 +442,9 @@ export function AwardsStage({ awards }: AwardsStageProps) {
         </div>
 
         {/* Footer Ceremony Metadata */}
-        <div className="pt-4 border-t border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-neutral-600">
-          <span>Computer Studies Department • University of Caloocan City</span>
-          <span className="hidden md:inline">Keys: Left/Right slots · F fullscreen</span>
-          <span>Verified Cryptographic Tally</span>
+        <div className="pt-4 border-t border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm text-neutral-600">
+          <span>Computer Studies Department, University of Caloocan City</span>
+          <span className="hidden md:inline">Left and right arrows change award. F toggles fullscreen.</span>
         </div>
       </div>
     </div>

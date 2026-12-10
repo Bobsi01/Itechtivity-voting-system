@@ -9,6 +9,7 @@ import {
   createResilientPoller,
 } from "@/lib/appwrite/client";
 import { toast } from "sonner";
+import { BoothSticker } from "@/components/staff/booth-sticker";
 import { formatBuyerType } from "@/lib/utils/format";
 
 interface AdminStatsData {
@@ -366,18 +367,18 @@ export function LiveLeaderboard() {
           <Shield className="w-5 h-5 text-neutral-900" strokeWidth={1.75} />
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-sm text-neutral-900 uppercase">
-                {stats.config.eventName} System Controls
+              <span className="font-semibold text-base text-neutral-900">
+                Event controls
               </span>
-              <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-700 select-text">
-                {stats.config.isVotingOpen ? "Voting ACTIVE" : "Voting FROZEN"}
+              <span className="text-xs font-semibold border-[1.5px] border-neutral-900 px-2 py-0.5 rounded-full text-neutral-900 select-text">
+                {stats.config.isVotingOpen ? "Voting open" : "Voting frozen"}
               </span>
-              <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-700 select-text">
-                {stats.config.isRegistrationOpen ? "Registration ACTIVE" : "Registration PAUSED"}
+              <span className="text-xs font-semibold border-[1.5px] border-neutral-900 px-2 py-0.5 rounded-full text-neutral-900 select-text">
+                {stats.config.isRegistrationOpen ? "Registration open" : "Registration paused"}
               </span>
             </div>
-            <p className="text-xs text-neutral-600 font-mono">
-              Awards Status: {stats.config.isAwardsLocked ? "Locked to Physical Print" : "Configurable / Generic"}
+            <p className="text-xs text-neutral-600 mt-1">
+              Awards: {stats.config.isAwardsLocked ? "locked to the printed cards" : "editable"}
             </p>
           </div>
         </div>
@@ -433,7 +434,7 @@ export function LiveLeaderboard() {
             className={`flex items-center gap-1.5 px-3 py-2 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none ${
               stats.config.isVotingOpen
                 ? "border border-neutral-900 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-800"
-                : "border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900"
+                : "border border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover)"
             }`}
           >
             {stats.config.isVotingOpen ? (
@@ -463,22 +464,21 @@ export function LiveLeaderboard() {
 
       {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-700">Cards Printed</span>
-          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">{stats.counts.totalCards}</p>
+        <div className="pt-3 pb-1 border-t-2 border-neutral-900">
+          <span className="text-sm text-neutral-700">Cards printed</span>
+          <p className="text-3xl font-semibold text-neutral-900 font-mono tabular-nums mt-1 select-text">{stats.counts.totalCards}</p>
         </div>
-        <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-700">Cards Bound (Sales)</span>
-          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">{stats.counts.activatedCards}</p>
+        <div className="pt-3 pb-1 border-t-2 border-neutral-900">
+          <span className="text-sm text-neutral-700">Cards sold and bound</span>
+          <p className="text-3xl font-semibold text-neutral-900 font-mono tabular-nums mt-1 select-text">{stats.counts.activatedCards}</p>
         </div>
-        <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-700">Total Scanned Votes</span>
-          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">{stats.counts.totalVotes}</p>
+        <div className="pt-3 pb-1 border-t-2 border-neutral-900">
+          <span className="text-sm text-neutral-700">Votes scanned</span>
+          <p className="text-3xl font-semibold text-neutral-900 font-mono tabular-nums mt-1 select-text">{stats.counts.totalVotes}</p>
         </div>
-        <div className="p-4 border border-neutral-300 rounded-lg bg-white">
-          <span className="text-xs font-mono uppercase text-neutral-700">Redemption Rate</span>
-          <p className="text-xs text-neutral-700">Used stubs / activated stubs</p>
-          <p className="text-2xl font-bold text-neutral-900 font-mono tabular-nums mt-0.5 select-text">
+        <div className="pt-3 pb-1 border-t-2 border-neutral-900">
+          <span className="text-sm text-neutral-700">Stubs used</span>
+          <p className="text-3xl font-semibold text-neutral-900 font-mono tabular-nums mt-1 select-text">
             {stats.counts.activatedCards > 0
               ? `${Math.round((stats.counts.totalVotes / (stats.counts.activatedCards * 6)) * 100)}%`
               : "0%"}
@@ -519,10 +519,10 @@ export function LiveLeaderboard() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
             {stats.awards.map((award) => (
-              <div key={award.id} className="border border-neutral-200 p-3 rounded flex flex-col justify-between gap-2">
+              <div key={award.id} className="border-[1.5px] border-dashed border-neutral-300 bg-(--card) p-3 rounded flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono uppercase text-neutral-600 block">
-                    Slot {award.slotNumber}
+                  <span className="font-(family-name:--font-display) text-lg font-extrabold leading-none text-neutral-900">
+                    {award.slotNumber}
                   </span>
                   <span className="font-mono text-xs font-bold text-neutral-900 border border-neutral-300 px-2 py-0.5 rounded flex-shrink-0 select-text">
                     {award.voteCount} {award.voteCount === 1 ? "vote" : "votes"}
@@ -545,7 +545,7 @@ export function LiveLeaderboard() {
                     className="w-full px-3 py-2 text-base font-medium border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 min-h-[44px]"
                   />
                 ) : (
-                  <p className="text-xs font-bold text-neutral-900 break-words select-text">
+                  <p className="text-sm font-semibold text-neutral-900 break-words select-text">
                     {award.title}
                   </p>
                 )}
@@ -636,7 +636,7 @@ export function LiveLeaderboard() {
                     </span>
                   </div>
                   <p className="text-xs font-mono text-neutral-600 mt-0.5 select-text">
-                    ID: {log.studentNumber || "N/A"} • Tx: {log.id.slice(0, 8)}
+                    ID: {log.studentNumber || "N/A"}, Tx: {log.id.slice(0, 8)}
                   </p>
                 </div>
 
@@ -693,13 +693,14 @@ export function LiveLeaderboard() {
               className="p-3 sm:p-4 flex items-center justify-between gap-3 transition-colors"
             >
               <div className="flex items-start gap-3 min-w-0 flex-1">
-                <span className="font-mono text-sm font-bold text-neutral-700 w-6 text-center select-text flex-shrink-0 pt-0.5">
-                  #{stats.leaderboard.findIndex((entry) => entry.boothId === booth.boothId) + 1}
+                <span className="font-mono tabular-nums text-sm font-semibold text-neutral-600 w-7 text-right select-text flex-shrink-0 pt-3">
+                  {stats.leaderboard.findIndex((entry) => entry.boothId === booth.boothId) + 1}
                 </span>
-                <div className="min-w-0 flex-1">
+                <BoothSticker code={booth.code} />
+                <div className="min-w-0 flex-1 pt-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-neutral-900 truncate select-text block">
-                      {booth.code}: {booth.projectTitle}
+                    <span className="font-semibold text-sm text-neutral-900 truncate select-text block">
+                      {booth.projectTitle}
                     </span>
                   </div>
                   <p className="text-xs text-neutral-600 font-mono truncate select-text">{booth.category}</p>

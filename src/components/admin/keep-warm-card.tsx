@@ -175,8 +175,8 @@ export function KeepWarmCard() {
             <Cpu className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-              Event Performance Mode (4 vCPU / 4 GB)
+            <h2 className="text-base font-semibold text-neutral-900">
+              Event performance mode (4 vCPU, 4 GB)
             </h2>
             <p className="text-xs font-mono text-neutral-700">
               Scales SSR compute between {state?.keepWarmActiveSpec || 's-4vcpu-4gb'} and{' '}
@@ -185,7 +185,7 @@ export function KeepWarmCard() {
           </div>
         </div>
 
-        <span className="self-start sm:self-center border border-neutral-900 rounded px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-neutral-900">
+        <span className="self-start sm:self-center border-[1.5px] border-neutral-900 rounded-full px-2.5 py-1 text-xs font-semibold text-neutral-900">
           {isLoading ? 'Checking' : isEnabled ? 'Active' : 'Idle'}
         </span>
       </div>
