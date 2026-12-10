@@ -9,7 +9,7 @@ import {
   isIdempotencyDuplicateCommitError,
   readIdempotencyReceipt,
   resolveIdempotencyConflict,
-  stageIdempotencyReceipt,
+  buildIdempotencyReceiptRow,
   validateIdempotencyKey,
 } from '@/lib/security/idempotency';
 import { RegistrationBindSchema } from '@/lib/registration/demographics';
@@ -23,18 +23,19 @@ import {
   isUniqueViolationError,
   listAllRows,
   runTablesDbTransaction,
+  stageOperations,
   StubStatus,
   type BingoCardRow,
-  type CardActivationRow,
   type DemographicStatRow,
-  type EventConfigRow,
   type RegistrationTransactionRow,
+  type StagedOperation,
+  type TablesDbTransactionContext,
   type TicketStubRow,
   readEventConfigRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
-import { createHumanReadableSummary, recordAuditLog } from '@/lib/audit/log';
+import { buildAuditLogRow, createHumanReadableSummary } from '@/lib/audit/log';
 import { broadcastRegistrationEvent, broadcastAuditEvent } from '@/lib/appwrite/server';
 
 const RegistrationResponseSchema = z.object({
@@ -59,6 +60,26 @@ function chunkArray<T>(items: T[], chunkSize: number): T[][] {
     chunks.push(items.slice(i, i + chunkSize));
   }
   return chunks;
+}
+
+// The counter row is created lazily on a buyer type's first sale, so a 404 means "create it".
+async function readDemographicStat(
+  tx: TablesDbTransactionContext,
+  buyerType: string
+): Promise<DemographicStatRow | null> {
+
+  try {
+    return await tx.tablesDB.getRow<DemographicStatRow>({
+      databaseId: tx.databaseId,
+      tableId: CORE_TABLES.DEMOGRAPHIC_STATS,
+      rowId: buyerType,
+    });
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export async function POST(request: Request) {
@@ -151,37 +172,32 @@ export async function POST(request: Request) {
       cardSerials: [...normalizedSerials].sort(),
     });
 
-    const cachedReceipt = await readIdempotencyReceipt(
-      scopedIdempotencyKey,
-      requestFingerprint,
-      RegistrationResponseSchema
-    );
-    if (cachedReceipt) {
-      return NextResponse.json(cachedReceipt.body, {
-        status: cachedReceipt.status || 200,
-      });
-    }
-
-    // Execute atomic transaction: bind purchaser record, activate all cards/stubs, update demographic stats, and persist idempotency log
+    // Execute atomic transaction: bind purchaser record, activate all cards/stubs, update demographic
+    // stats, and persist idempotency log. Independent reads run together and every write is staged
+    // in one request, so a sale waits on 6 round trips instead of about 17.
     const result = await runTablesDbTransaction<RegistrationTxOutcome>(async (tx) => {
 
-      const eventConfig = await readEventConfigRow(tx.tablesDB, tx.databaseId);
+      const serialChunks = chunkArray(normalizedSerials, 100);
+      const [cachedReceipt, eventConfig, demographicStat, cardChunks] = await Promise.all([
+        readIdempotencyReceipt(scopedIdempotencyKey, requestFingerprint, RegistrationResponseSchema),
+        readEventConfigRow(tx.tablesDB, tx.databaseId),
+        readDemographicStat(tx, buyerType),
+        Promise.all(serialChunks.map((serialChunk) =>
+          listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [Query.equal('cardSerial', serialChunk)], tx.databaseId)
+        )),
+      ]);
+
+      // A matching receipt answers a network retry exactly as the first attempt was answered.
+      if (cachedReceipt) {
+        return { kind: 'replay', payload: cachedReceipt.body, status: cachedReceipt.status || 200 };
+      }
+
       if (!eventConfig?.isRegistrationOpen) {
         return { kind: 'closed' };
       }
 
       // 1. Verify all cards exist and are currently unactivated
-      const serialChunks = chunkArray(normalizedSerials, 100);
-      const existingCards: BingoCardRow[] = [];
-      for (const serialChunk of serialChunks) {
-        const chunkCards = await listAllRows<BingoCardRow>(
-          CORE_TABLES.BINGO_CARDS,
-          [Query.equal('cardSerial', serialChunk)],
-          tx.databaseId
-        );
-        existingCards.push(...chunkCards);
-      }
-
+      const existingCards = cardChunks.flat();
       if (existingCards.length !== normalizedSerials.length) {
         const foundSerials = new Set(existingCards.map((card) => card.cardSerial));
         const missing = normalizedSerials.filter((serial) => !foundSerials.has(serial));
@@ -190,6 +206,7 @@ export async function POST(request: Request) {
 
       const alreadyActive = existingCards.filter((card) => card.status !== CardStatus.GENERATED);
       if (alreadyActive.length > 0) {
+        // The receipt read above may predate a concurrent identical request's commit; read it again.
         const replayReceipt = await readIdempotencyReceipt(
           scopedIdempotencyKey,
           requestFingerprint,
@@ -207,17 +224,11 @@ export async function POST(request: Request) {
         );
       }
 
-      const cardIds = existingCards.map((card) => card.$id);
-      const cardIdChunks = chunkArray(cardIds, 100);
-      const existingStubs: TicketStubRow[] = [];
-      for (const cardIdChunk of cardIdChunks) {
-        const chunkStubs = await listAllRows<TicketStubRow>(
-          CORE_TABLES.TICKET_STUBS,
-          [Query.equal('bingoCardId', cardIdChunk)],
-          tx.databaseId
-        );
-        existingStubs.push(...chunkStubs);
-      }
+      const cardIdChunks = chunkArray(existingCards.map((card) => card.$id), 100);
+      const stubChunks = await Promise.all(cardIdChunks.map((cardIdChunk) =>
+        listAllRows<TicketStubRow>(CORE_TABLES.TICKET_STUBS, [Query.equal('bingoCardId', cardIdChunk)], tx.databaseId)
+      ));
+      const existingStubs = stubChunks.flat();
 
       const nonInactiveStubs = existingStubs.filter((stub) => stub.status !== StubStatus.INACTIVE);
       if (nonInactiveStubs.length > 0) {
@@ -226,112 +237,6 @@ export async function POST(request: Request) {
 
       const transactionId = ID.unique();
       const activatedAtIso = new Date().toISOString();
-
-      // 2. Stage demographic registration record with denormalized card serials
-      await tx.tablesDB.createRow<RegistrationTransactionRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
-        rowId: transactionId,
-        data: {
-          processedByUserId: session.userId,
-          buyerType,
-          buyerName,
-          studentNumber: studentNumber || null,
-          program: program || null,
-          yearAndSection: yearAndSection || null,
-          affiliation: affiliation || null,
-          contactInfo: contactInfo || null,
-          quantityBought: normalizedSerials.length,
-          cardSerialsText: normalizedSerials.join(', '),
-        },
-        transactionId: tx.transactionId,
-      });
-
-      // 3. Stage atomic single-bind lock rows ($id = card.$id) and transition cards/stubs to ACTIVATED
-      for (const cardChunk of chunkArray(existingCards, 100)) {
-        await tx.tablesDB.createRows<CardActivationRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.CARD_ACTIVATIONS,
-          rows: cardChunk.map((card) => ({
-            $id: card.$id,
-            bingoCardId: card.$id,
-            transactionId,
-          })),
-          transactionId: tx.transactionId,
-        });
-      }
-
-      for (const cardIdChunk of cardIdChunks) {
-        await tx.tablesDB.updateRows<BingoCardRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BINGO_CARDS,
-          data: {
-            status: CardStatus.ACTIVATED,
-            transactionId,
-            activatedAt: activatedAtIso,
-          },
-          queries: [Query.equal('$id', cardIdChunk)],
-          transactionId: tx.transactionId,
-        });
-
-        await tx.tablesDB.updateRows<TicketStubRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.TICKET_STUBS,
-          data: {
-            status: StubStatus.ACTIVATED,
-          },
-          queries: [Query.equal('bingoCardId', cardIdChunk)],
-          transactionId: tx.transactionId,
-        });
-      }
-
-      // 4. Increment demographic_stats counters (create row lazily if missing)
-      let demographicStatExists = false;
-      try {
-        await tx.tablesDB.getRow<DemographicStatRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.DEMOGRAPHIC_STATS,
-          rowId: buyerType,
-        });
-        demographicStatExists = true;
-      } catch (error) {
-        if (!isNotFoundError(error)) {
-          throw error;
-        }
-      }
-
-      if (demographicStatExists) {
-        await tx.tablesDB.incrementRowColumn<DemographicStatRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.DEMOGRAPHIC_STATS,
-          rowId: buyerType,
-          column: 'transactionCount',
-          value: 1,
-          transactionId: tx.transactionId,
-        });
-
-        await tx.tablesDB.incrementRowColumn<DemographicStatRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.DEMOGRAPHIC_STATS,
-          rowId: buyerType,
-          column: 'cardsSold',
-          value: normalizedSerials.length,
-          transactionId: tx.transactionId,
-        });
-      } else {
-        await tx.tablesDB.createRow<DemographicStatRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.DEMOGRAPHIC_STATS,
-          rowId: buyerType,
-          data: {
-            buyerType,
-            transactionCount: 1,
-            cardsSold: normalizedSerials.length,
-          },
-          transactionId: tx.transactionId,
-        });
-      }
-
       const txPayload: RegistrationResponsePayload = {
         success: true,
         message: 'CARDS_BOUND_AND_ACTIVATED',
@@ -340,15 +245,13 @@ export async function POST(request: Request) {
         stubsActivatedCount: existingStubs.length,
       };
 
-      // 5. Persist idempotency log and audit log atomically inside the same transaction
-      await stageIdempotencyReceipt(tx, {
+      const receipt = buildIdempotencyReceiptRow({
         scopedKey: scopedIdempotencyKey,
         requestFingerprint,
         responseStatus: 200,
         body: txPayload,
       });
-
-      await recordAuditLog({
+      const auditRow = buildAuditLogRow({
         userId: session.userId,
         actorName: session.fullName,
         actorEmail: session.email,
@@ -367,7 +270,7 @@ export async function POST(request: Request) {
           amount: paymentMethod === 'COMPLIMENTARY' ? 0 : normalizedSerials.length * 50,
         }),
         details: {
-          transactionId: txPayload.transactionId,
+          transactionId,
           buyerType,
           buyerName,
           studentNumber,
@@ -379,11 +282,69 @@ export async function POST(request: Request) {
           serials: normalizedSerials,
           paymentMethod,
           amountPaid: paymentMethod === 'COMPLIMENTARY' ? 0 : normalizedSerials.length * 50,
-          stubsActivatedCount: txPayload.stubsActivatedCount,
+          stubsActivatedCount: existingStubs.length,
         },
         ipAddress: clientIp,
-        transactionId: tx.transactionId,
       });
+
+      const demographicOperations: StagedOperation[] = demographicStat
+        ? [
+            { action: 'increment', tableId: CORE_TABLES.DEMOGRAPHIC_STATS, rowId: buyerType, data: { column: 'transactionCount', value: 1 } },
+            { action: 'increment', tableId: CORE_TABLES.DEMOGRAPHIC_STATS, rowId: buyerType, data: { column: 'cardsSold', value: normalizedSerials.length } },
+          ]
+        : [
+            {
+              action: 'create',
+              tableId: CORE_TABLES.DEMOGRAPHIC_STATS,
+              rowId: buyerType,
+              data: { buyerType, transactionCount: 1, cardsSold: normalizedSerials.length },
+            },
+          ];
+
+      // Card activation rows reuse the card ID, so a concurrent bind of any of these cards fails
+      // this whole commit instead of activating a card twice.
+      await stageOperations(tx, [
+        {
+          action: 'create',
+          tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+          rowId: transactionId,
+          data: {
+            processedByUserId: session.userId,
+            buyerType,
+            buyerName,
+            studentNumber: studentNumber || null,
+            program: program || null,
+            yearAndSection: yearAndSection || null,
+            affiliation: affiliation || null,
+            contactInfo: contactInfo || null,
+            quantityBought: normalizedSerials.length,
+            cardSerialsText: normalizedSerials.join(', '),
+          },
+        },
+        ...chunkArray(existingCards, 100).map((cardChunk): StagedOperation => ({
+          action: 'bulkCreate',
+          tableId: CORE_TABLES.CARD_ACTIVATIONS,
+          data: cardChunk.map((card) => ({ $id: card.$id, bingoCardId: card.$id, transactionId })),
+        })),
+        ...cardIdChunks.flatMap((cardIdChunk): StagedOperation[] => [
+          {
+            action: 'bulkUpdate',
+            tableId: CORE_TABLES.BINGO_CARDS,
+            data: {
+              queries: [Query.equal('$id', cardIdChunk)],
+              data: { status: CardStatus.ACTIVATED, transactionId, activatedAt: activatedAtIso },
+            },
+          },
+          {
+            action: 'bulkUpdate',
+            tableId: CORE_TABLES.TICKET_STUBS,
+            data: { queries: [Query.equal('bingoCardId', cardIdChunk)], data: { status: StubStatus.ACTIVATED } },
+          },
+        ]),
+        ...demographicOperations,
+        { action: 'create', tableId: CORE_TABLES.IDEMPOTENCY_LOGS, rowId: receipt.rowId, data: receipt.data },
+        { action: 'create', tableId: CORE_TABLES.AUDIT_LOGS, rowId: auditRow.rowId, data: auditRow.data },
+      ]);
 
       return { kind: 'success', payload: txPayload };
     });
@@ -404,8 +365,9 @@ export async function POST(request: Request) {
       timestamp: new Date().toISOString(),
     });
 
-    // Broadcast sanitized registration event signal to sync concurrent cashier counters in real time
-    await broadcastRegistrationEvent({
+    // Broadcast sanitized registration event signal to sync concurrent cashier counters in real time.
+    // Best-effort, so the desk is not held waiting after the commit.
+    void broadcastRegistrationEvent({
       eventType: 'REGISTRATION_EVENT',
       transactionId: responsePayload.transactionId,
       quantity: responsePayload.cardsActivatedCount,
