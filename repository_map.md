@@ -60,7 +60,9 @@ c:\Workspace\Itech 2027\
   - `src/lib/crypto/stub-tokens.ts` - In-memory QR and manual PIN HMAC-SHA256 signing and timing-safe verification.
   - `src/lib/security/` - Bounded JSON parsing (`request-body.ts`), rate limiting (`rate-limiter.ts`), and TablesDB idempotency receipts (`idempotency.ts`).
   - `src/lib/pdf/` - 4-up A4 geometry (`a4-geometry.ts`), 52-booth grid (`booth-grid.ts`), vector QR renderer (`vector-qr.ts`), sheet renderer (`a4-sheet-renderer.ts`), and batch persistence (`local-generator.ts`, `MAX_BATCH_CARDS = 140`).
-  - `src/lib/scanner/feedback.ts` - Web Audio + haptic scan feedback utilities.
+  - `src/lib/scanner/feedback.ts` - Web Audio + haptic scan feedback utilities; `decode-image.ts` (image QR decode, lazy `loadJsQR`); `apply-vote-to-tally.ts` (optimistic scanner tally update).
+  - `src/lib/cache/reference-data.ts` - Cached public catalog (`readPublicCatalog`, tag `public-catalog`), 30 s awards memo (`getAwardsCached`), and `invalidateReferenceData` called by booth, award and program mutations.
+  - `src/lib/booths/` - Program codes (`programs.ts`, zod-free for public bundles) and their server schema (`program-schema.ts`).
   - `src/lib/audit/log.ts`, `src/lib/registration/demographics.ts`, `src/lib/version/releases.ts`, and `src/lib/test/` (`standards-checker.ts`, audit/WS/browser QA suites).
 * `functions/` - Appwrite Cloud Functions (`generate-bingo-pdf`, `cleanup-idempotency-sessions`, `compute-leaderboard-snapshot` (manual only, no event trigger), and `keep-warm-orchestrator`).
-* `scripts/` - TablesDB provisioning and seeding (`setup-tablesdb.ts`, `seed-tablesdb.ts`), deployment (`deploy-appwrite-functions.mjs`, `deploy-appwrite-site.mjs`), PDF viewer asset prep (`prepare-pdf-viewer.mjs`), and deployed smoke tests (`test-deployed-site.mjs`).
+* `scripts/` - TablesDB provisioning and seeding (`setup-tablesdb.ts`, `seed-tablesdb.ts`), deployment (`deploy-appwrite-functions.mjs`, `deploy-appwrite-site.mjs`), PDF viewer asset prep (`prepare-pdf-viewer.mjs`), deployed smoke tests (`test-deployed-site.mjs`), per-route client JS report (`measure-route-js.mjs`), and the TablesDB capability probe (`probe-perf-capabilities.ts`).

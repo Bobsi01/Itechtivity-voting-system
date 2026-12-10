@@ -73,6 +73,7 @@ The system is architected as a **unified full-stack Web Application** built with
   * Automatic back/environment camera selection (`facingMode: "environment"`).
   * Native torch/flashlight toggle support for dim venue lighting.
   * Fallback to file/image scanning and manual `<stubSerial>.<8-char-PIN>` entry.
+  * `jsqr` loads on first use (camera start or first image decode) rather than with the page.
 * **Sound Feedback (Web Audio API):** Synthesized auditory confirmation beep on accepted vote and distinct warning tone on duplicate or invalid stub.
 * **Vibration Feedback (`navigator.vibrate()`):** Haptic pulse on mobile devices to confirm scans without staring at the screen.
 
@@ -158,6 +159,7 @@ To guarantee that tickets are strictly **single-use** and resilient to flaky ven
   * `booth-logos`: Stores booth logo assets. UI views render optimized WebP assets via `storage.getFilePreview`, while PDFKit downloads raw PNG/JPEG buffers for vector sheet embedding.
 * **Realtime WebSockets (`Channel.tablesdb(...)`):**
   * Browser clients subscribe to sanitized `itech2027-db` tables (`votes`, `pdf_batches`, `system_events`, `leaderboard_cache`) using `appwrite@29.3.1` `Channel.tablesdb(...)`, paired with resilient polling and event deduplication.
+  * Booth scanners pass a `boothId` query so the server sends only their booth's votes. Staff screens coalesce Realtime-driven refetches with `createTrailingThrottle` (3-5 s windows).
   * Offloads persistent WebSocket fan-out from the SSR site to Appwrite's edge network.
 * **Appwrite Cloud Functions:**
   * `generate-bingo-pdf`: Asynchronous vector A4 PDF generation and Storage upload.
