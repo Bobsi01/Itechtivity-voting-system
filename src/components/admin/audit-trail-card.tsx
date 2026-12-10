@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
-import { subscribeToAuditEvents, createResilientPoller } from "@/lib/appwrite/client";
+import { subscribeToAuditEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
 
 export interface AuditLogItem {
   id: string;
@@ -229,7 +229,9 @@ export function AuditTrailCard() {
   }, [page, resourceFilter, roleFilter, search]);
 
   useEffect(() => {
-    fetchLogs();
+    // Busy desks emit several audit events a second; refresh the page at most every 5 s.
+    const refresh = createTrailingThrottle(fetchLogs, 5000);
+    refresh.schedule();
 
     const poller = createResilientPoller(() => fetchLogs(), {
       initialIntervalMs: 15000,
@@ -239,7 +241,7 @@ export function AuditTrailCard() {
 
     const unsubscribe = subscribeToAuditEvents((payload) => {
       toast.info(`Audit Log: ${payload.action} on ${payload.resource}`);
-      fetchLogs();
+      refresh.schedule();
       poller.reset();
     });
 
@@ -248,6 +250,7 @@ export function AuditTrailCard() {
     return () => {
       unsubscribe();
       poller.stop();
+      refresh.cancel();
     };
   }, [fetchLogs]);
 

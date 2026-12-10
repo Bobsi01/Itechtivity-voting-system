@@ -9,21 +9,13 @@ import {
   subscribeToVoteEvents,
   subscribeToSystemConfigEvents,
   createResilientPoller,
+  createTrailingThrottle,
+  type TrailingThrottle,
 } from "@/lib/appwrite/client";
+import { applyVoteToTally, type ScopedBoothTally } from "@/lib/scanner/apply-vote-to-tally";
 import { SimpleSelect, type SimpleSelectOption } from "@/components/ui/simple-select";
 import { playAudioFeedback, triggerHaptic } from "@/lib/scanner/feedback";
 import { BoothSticker } from "@/components/staff/booth-sticker";
-
-interface ScopedBoothTally {
-  id: string;
-  code: string;
-  projectTitle: string;
-  capstoneCategory: string;
-  tableNumber: string | null;
-  totalVotes: number;
-  awardTallies: Array<{ awardTitle: string; slotNumber: number; count: number }>;
-  recentScans: Array<{ awardTitle: string; slotNumber?: number; stubSerial?: string; scannedAt: string }>;
-}
 
 export function MobileScanner() {
 
@@ -53,6 +45,7 @@ export function MobileScanner() {
   const isProcessingScanRef = useRef<boolean>(false);
   const pendingScanRef = useRef<{ payload: string; boothId: string; key: string } | null>(null);
   const isFetchingTallyRef = useRef<boolean>(false);
+  const reconcileTallyRef = useRef<TrailingThrottle | null>(null);
 
   const fetchBoothTally = useCallback(async (overrideBoothId?: string) => {
 
@@ -109,15 +102,21 @@ export function MobileScanner() {
       };
     }
 
+    // Realtime and the scanner's own accepted votes keep the tally current, so the fallback
+    // poll only has to catch a dropped socket. Bursts of vote events for this booth collapse
+    // into one refetch every 5 s instead of one per vote.
+    const reconcile = createTrailingThrottle(() => fetchBoothTally(boothData.id), 5000);
+    reconcileTallyRef.current = reconcile;
+
     const poller = createResilientPoller(() => fetchBoothTally(boothData.id), {
-      initialIntervalMs: 10000,
-      maxIntervalMs: 30000,
+      initialIntervalMs: 60000,
+      maxIntervalMs: 120000,
       backoffFactor: 1.5,
     });
 
     const unsubscribeVotes = subscribeToVoteEvents((payload) => {
       if (payload.boothId === boothData.id) {
-        fetchBoothTally(boothData.id);
+        reconcile.schedule();
         poller.reset();
       }
     });
@@ -128,6 +127,8 @@ export function MobileScanner() {
       unsubscribeConfig();
       unsubscribeVotes();
       poller.stop();
+      reconcile.cancel();
+      if (reconcileTallyRef.current === reconcile) reconcileTallyRef.current = null;
     };
   }, [boothData?.id, fetchBoothTally]);
 
@@ -154,7 +155,8 @@ export function MobileScanner() {
     const idempotencyKey = previousScan?.payload === trimmedPayload && previousScan.boothId === boothData.id
       ? previousScan.key
       : `${boothData.id}:${stubSerialPart}:${nonce}`;
-    pendingScanRef.current = { payload: trimmedPayload, boothId: boothData.id, key: idempotencyKey };
+    const submittedBoothId = boothData.id;
+    pendingScanRef.current = { payload: trimmedPayload, boothId: submittedBoothId, key: idempotencyKey };
 
     try {
       const res = await fetch("/api/vote", {
@@ -187,7 +189,23 @@ export function MobileScanner() {
         });
         toast.success(`Vote Accepted: ${data.awardTitle}`);
         setManualInputText("");
-        fetchBoothTally();
+        // Show the accepted vote at once from the response, then confirm against the server.
+        if (typeof data.slotNumber === "number" && typeof data.totalVotesForAward === "number") {
+          setBoothData((current) => current && current.id === submittedBoothId
+            ? applyVoteToTally(current, {
+                awardTitle: data.awardTitle,
+                slotNumber: data.slotNumber,
+                stubSerial: data.stubSerial,
+                scannedAt: data.scannedAt,
+                totalVotesForAward: data.totalVotesForAward,
+              })
+            : current);
+        }
+        if (reconcileTallyRef.current) {
+          reconcileTallyRef.current.schedule();
+        } else {
+          void fetchBoothTally();
+        }
       } else {
         if (res.status < 500 && res.status !== 429) pendingScanRef.current = null;
         playAudioFeedback(false);
