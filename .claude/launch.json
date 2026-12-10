@@ -6,6 +6,13 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "itech-start-outage",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["next", "start", "-p", "3210"],
+      "port": 3210,
+      "env": { "APPWRITE_ENDPOINT": "http://127.0.0.1:9/v1" }
     }
   ]
 }

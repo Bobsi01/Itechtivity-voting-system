@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { unstable_cache } from "next/cache";
 import { ArrowDown, ArrowRight, ArrowUpRight, Presentation } from "lucide-react";
-import { Query } from "node-appwrite";
-import { CORE_TABLES, listAllRows, type AwardRow, type BoothRow } from "@/lib/db/tablesdb";
+import { readPublicCatalog } from "@/lib/cache/reference-data";
 import { EVENT_DETAILS } from "@/lib/event/details";
 import { AwardStubs, type AwardStubItem } from "@/components/public/award-stubs";
 import { HeroBackdrop } from "@/components/public/hero-backdrop";
@@ -13,34 +11,27 @@ import theme from "@/components/public/public-theme.module.css";
 import { publicFontVariables } from "./public-fonts";
 import styles from "./page.module.css";
 
-export const dynamic = "force-dynamic";
+// Rendered once and refreshed at most every 5 minutes, or sooner when an admin edits the catalog.
+export const revalidate = 300;
 
 interface ShowcaseSummary {
   boothCount: number | null;
   awards: AwardStubItem[];
 }
 
-// Every landing visit used to read the booth and award tables; caching the summary for a few
-// minutes keeps public traffic from draining the database read quota.
-const SUMMARY_TTL_SECONDS = 300;
+async function readShowcaseSummary(): Promise<ShowcaseSummary> {
 
-const readShowcaseSummary = unstable_cache(async (): Promise<ShowcaseSummary> => {
-
-  const [booths, awards] = await Promise.all([
-    listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.select(["$id"])]),
-    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.equal("isActive", true), Query.orderAsc("slotNumber")]),
-  ]);
-
+  const { booths, activeAwards } = await readPublicCatalog();
   return {
     boothCount: booths.length,
-    awards: awards.map((award) => ({
+    awards: activeAwards.map((award) => ({
       id: award.$id,
       slotNumber: award.slotNumber,
       title: award.title,
       description: award.description,
     })),
   };
-}, ["landing-showcase-summary"], { revalidate: SUMMARY_TTL_SECONDS });
+}
 
 let lastGoodSummary: ShowcaseSummary | null = null;
 

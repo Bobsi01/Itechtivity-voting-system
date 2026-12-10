@@ -12,8 +12,6 @@ export const metadata: Metadata = {
   description: "Check whether an Itechtivity 2027 bingo card is activated and which of its award stubs are still unused.",
 };
 
-export const dynamic = "force-dynamic";
-
 export default function ValidatePage() {
 
   return (
