@@ -2,6 +2,7 @@
 
 import { useState, useId } from "react";
 import Image from "next/image";
+import { toSafeWebUrl } from "@/lib/utils/format";
 import {
   ExternalLink,
   Users,
@@ -375,10 +376,10 @@ export function VenueFloorMap({
                 </div>
               )}
 
-              {inspectedBooth.websiteUrl && (
+              {toSafeWebUrl(inspectedBooth.websiteUrl) && (
                 <div className="pt-2">
                   <a
-                    href={inspectedBooth.websiteUrl}
+                    href={toSafeWebUrl(inspectedBooth.websiteUrl) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="min-h-[44px] px-4 py-2 border border-neutral-900 rounded text-xs font-bold uppercase tracking-wider text-neutral-900 hover:border-neutral-700 transition-colors inline-flex items-center gap-1.5 touch-manipulation"

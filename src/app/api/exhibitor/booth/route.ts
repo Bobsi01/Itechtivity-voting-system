@@ -28,7 +28,13 @@ const ExhibitorBoothUpdateSchema = z.object({
     .optional(),
   websiteUrl: z
     .union([
-      z.string().trim().url('Website must be a valid URL starting with http:// or https://.').max(500),
+      z
+        .string()
+        .trim()
+        .url('Website must be a valid URL starting with http:// or https://.')
+        .max(500)
+        // z.url() accepts any scheme, including javascript:, so pin it to web links.
+        .refine((value) => /^https?:\/\//i.test(value), 'Website must start with http:// or https://.'),
       z.literal(''),
     ])
     .nullable()

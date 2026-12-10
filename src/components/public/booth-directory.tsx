@@ -11,6 +11,7 @@ import { AwardStubs } from "@/components/public/award-stubs";
 import { VotingStory } from "@/components/public/voting-story";
 import { FilterSelect, type FilterOption } from "@/components/public/filter-select";
 import theme from "@/components/public/public-theme.module.css";
+import { toSafeWebUrl } from "@/lib/utils/format";
 
 export interface PublicBoothItem {
   id: string;
@@ -209,8 +210,8 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
                     )}
                   </dl>
 
-                  {booth.websiteUrl && (
-                    <a href={booth.websiteUrl} target="_blank" rel="noopener noreferrer" className={styles.websiteLink}>
+                  {toSafeWebUrl(booth.websiteUrl) && (
+                    <a href={toSafeWebUrl(booth.websiteUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className={styles.websiteLink}>
                       Open project website <ExternalLink size={15} strokeWidth={1.75} aria-hidden="true" />
                       <span className="sr-only">for {booth.projectTitle} (opens in a new tab)</span>
                     </a>

@@ -58,3 +58,10 @@ export function formatBuyerType(value: string): string {
   };
   return labels[value] || value.replaceAll('_', ' ');
 }
+
+/** Exhibitor-supplied links render only as http(s); anything else (javascript:, data:) is dropped. */
+export function toSafeWebUrl(value: string | null | undefined): string | null {
+
+  if (!value) return null;
+  return /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
+}
