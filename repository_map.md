@@ -62,5 +62,5 @@ c:\Workspace\Itech 2027\
   - `src/lib/pdf/` - 4-up A4 geometry (`a4-geometry.ts`), 52-booth grid (`booth-grid.ts`), vector QR renderer (`vector-qr.ts`), sheet renderer (`a4-sheet-renderer.ts`), and batch persistence (`local-generator.ts`, `MAX_BATCH_CARDS = 140`).
   - `src/lib/scanner/feedback.ts` - Web Audio + haptic scan feedback utilities.
   - `src/lib/audit/log.ts`, `src/lib/registration/demographics.ts`, `src/lib/version/releases.ts`, and `src/lib/test/` (`standards-checker.ts`, audit/WS/browser QA suites).
-* `functions/` - Appwrite Cloud Functions (`generate-bingo-pdf`, `cleanup-idempotency-sessions`, `compute-leaderboard-snapshot` triggered on `tablesdb.itech2027-core.tables.votes.rows.*.create`, and `keep-warm-orchestrator`).
+* `functions/` - Appwrite Cloud Functions (`generate-bingo-pdf`, `cleanup-idempotency-sessions`, `compute-leaderboard-snapshot` (manual only, no event trigger), and `keep-warm-orchestrator`).
 * `scripts/` - TablesDB provisioning and seeding (`setup-tablesdb.ts`, `seed-tablesdb.ts`), deployment (`deploy-appwrite-functions.mjs`, `deploy-appwrite-site.mjs`), PDF viewer asset prep (`prepare-pdf-viewer.mjs`), and deployed smoke tests (`test-deployed-site.mjs`).

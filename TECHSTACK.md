@@ -27,7 +27,7 @@ The system is architected as a **unified full-stack Web Application** built with
 |                                                                                   |
 |  Appwrite Cloud Functions (Background Jobs & Event-Driven Automation)             |
 |  |-- `generate-bingo-pdf` (Vector A4 PDF ticket generator -> Storage)             |
-|  |-- `compute-leaderboard-snapshot` (on `tablesdb.itech2027-core.tables.votes.*`) |
+|  |-- `compute-leaderboard-snapshot` (manual only; no event trigger)               |
 |  |-- `cleanup-idempotency-sessions` (Scheduled maintenance)                       |
 |  +-- `keep-warm-orchestrator` (Phase 6 Event Mode scaling & warm pings)           |
 +-----------------------------------------------------------------------------------+
@@ -161,7 +161,7 @@ To guarantee that tickets are strictly **single-use** and resilient to flaky ven
   * Offloads persistent WebSocket fan-out from the SSR site to Appwrite's edge network.
 * **Appwrite Cloud Functions:**
   * `generate-bingo-pdf`: Asynchronous vector A4 PDF generation and Storage upload.
-  * `compute-leaderboard-snapshot`: Event-driven function triggered on `tablesdb.itech2027-core.tables.votes.rows.*.create`, computing and caching leaderboard snapshots into `itech2027-db.leaderboard_cache`.
+  * `compute-leaderboard-snapshot`: Computes leaderboard snapshots into `itech2027-db.leaderboard_cache` when executed manually. It has no event trigger: no client reads the cache, and running it on every vote cost two executions per vote. Deleting it is pending owner decision D3 in the performance plan.
   * `cleanup-idempotency-sessions`: Scheduled cleanup of expired idempotency receipts.
   * `keep-warm-orchestrator` *(Phase 6)*: Supports toggleable Admin Event Mode scaling `itechtivity-2027-site` between `s-4vcpu-4gb` (active, with automatic shutoff via `keepWarmExpiresAt`, e.g., 10h) and `s-0.5vcpu-512mb` (idle), periodically pinging `GET /api/health/warm` with a timing-safe `X-Keep-Warm-Secret` header.
 
