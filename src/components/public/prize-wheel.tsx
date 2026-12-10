@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import styles from "./prize-wheel.module.css";
 
 const WEDGE_COUNT = 8;
@@ -65,7 +65,7 @@ function Confetti() {
   return (
     <span className={styles.confetti} aria-hidden="true">
       {pieces.map((piece, index) => (
-        <motion.span
+        <m.span
           key={index}
           className={piece.isRound ? styles.dot : styles.strip}
           style={{ background: piece.color }}
@@ -125,7 +125,7 @@ export function PrizeWheel() {
           <svg viewBox="0 0 200 200" className={styles.pointer} aria-hidden="true">
             <path d="M88 0h24l-12 22z" />
           </svg>
-          <motion.svg
+          <m.svg
             viewBox="0 0 200 200"
             className={styles.wheel}
             animate={{ rotate: rotation }}
@@ -148,14 +148,14 @@ export function PrizeWheel() {
               const angle = index * ((Math.PI * 2) / WEDGE_COUNT) - Math.PI / 2;
               return <circle key={index} cx={CENTER + (RADIUS + 1) * Math.cos(angle)} cy={CENTER + (RADIUS + 1) * Math.sin(angle)} r={3} className={styles.peg} />;
             })}
-          </motion.svg>
+          </m.svg>
           <span className={styles.hub} aria-hidden="true">Spin</span>
         </button>
         {!isStill && burst > 0 && result === "win" && <Confetti key={burst} />}
       </div>
 
       <AnimatePresence mode="wait" initial={false}>
-        <motion.p
+        <m.p
           key={caption}
           className={styles.caption}
           data-result={isSpinning ? undefined : result ?? undefined}
@@ -166,7 +166,7 @@ export function PrizeWheel() {
           transition={isStill ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 26 }}
         >
           {caption}
-        </motion.p>
+        </m.p>
       </AnimatePresence>
     </div>
   );

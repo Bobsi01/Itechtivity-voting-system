@@ -4,15 +4,36 @@
     {
       "name": "itech-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "itech-start-outage",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["next", "start", "-p", "3210"],
+      "runtimeArgs": [
+        "next",
+        "start",
+        "-p",
+        "3210"
+      ],
       "port": 3210,
-      "env": { "APPWRITE_ENDPOINT": "http://127.0.0.1:9/v1" }
+      "env": {
+        "APPWRITE_ENDPOINT": "http://127.0.0.1:9/v1"
+      }
+    },
+    {
+      "name": "itech-start-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "start",
+        "-p",
+        "3211"
+      ],
+      "port": 3211
     }
   ]
 }

@@ -19,7 +19,7 @@ import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { broadcastAuditEvent } from '@/lib/appwrite/server';
 import { getClientIp } from '@/lib/security/rate-limiter';
-import { BoothProgramCodeSchema } from '@/lib/booths/programs';
+import { BoothProgramCodeSchema } from '@/lib/booths/program-schema';
 
 const UpsertBoothSchema = z.object({
   code: z

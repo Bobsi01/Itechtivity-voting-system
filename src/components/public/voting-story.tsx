@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Gift, ScanLine, Sticker, Ticket, type LucideIcon } from "lucide-react";
 import { BingoCardArt } from "./bingo-card-art";
 import { PrizeWheel } from "./prize-wheel";
@@ -172,7 +172,7 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
             </nav>
             <p className={styles.status} aria-hidden="true">
               <AnimatePresence mode="wait" initial={false}>
-                <motion.span
+                <m.span
                   key={activeStep}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -180,7 +180,7 @@ export function VotingStory({ headingId, heading, idPrefix, showDetail = false }
                   transition={{ duration: 0.2 }}
                 >
                   {VOTING_STEPS[activeStep].cardStatus}
-                </motion.span>
+                </m.span>
               </AnimatePresence>
             </p>
           </div>

@@ -9,7 +9,8 @@ import {
   getTablesDB,
   runTablesDbTransaction,
 } from "@/lib/db/tablesdb";
-import { BOOTH_PROGRAM_CODES, BoothProgramCodeSchema } from "@/lib/booths/programs";
+import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
+import { BoothProgramCodeSchema } from "@/lib/booths/program-schema";
 
 async function verifyBoothPrograms() {
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
 import styles from "./filter-select.module.css";
 
@@ -107,7 +107,7 @@ export function FilterSelect({ label, value, options, onChange }: FilterSelectPr
       <AnimatePresence>
         {isOpen && (
           <>
-            <motion.div
+            <m.div
               className={styles.backdrop}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -116,7 +116,7 @@ export function FilterSelect({ label, value, options, onChange }: FilterSelectPr
               onClick={close}
               aria-hidden="true"
             />
-            <motion.div
+            <m.div
               className={styles.panel}
               onMouseDown={(event) => event.preventDefault()}
               initial={{ opacity: 0, y: 16 }}
@@ -157,7 +157,7 @@ export function FilterSelect({ label, value, options, onChange }: FilterSelectPr
                   </li>
                 ))}
               </ul>
-            </motion.div>
+            </m.div>
           </>
         )}
       </AnimatePresence>

@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, FlipHorizontal, ImageUp, AlertCircle, Loader2 } from 'lucide-react';
-import jsQR from 'jsqr';
-import { decodeQrImage } from '@/lib/scanner/decode-image';
+import { decodeQrImage, loadJsQR } from '@/lib/scanner/decode-image';
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/action-menu';
 
 interface QrScannerProps {
@@ -61,6 +60,9 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
       setError('Camera did not start. Check camera permission, then retry or use an image or manual entry.');
     }, 15000);
 
+    // Fetch the decoder while the permission prompt is open, so the first frame does not wait.
+    loadJsQR().catch(() => undefined);
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -109,6 +111,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
         canvas.height = Math.round(video.videoHeight * scale);
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+        const jsQR = await loadJsQR();
         const code = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' });
         if (code) await decodeRef.current(code.data);
       } catch (cause) {

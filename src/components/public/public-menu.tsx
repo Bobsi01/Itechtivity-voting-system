@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { EllipsisVertical, House, LayoutGrid, ScanLine, type LucideIcon } from "lucide-react";
 import styles from "./public-menu.module.css";
 
@@ -60,7 +60,7 @@ export function PublicMenu({ currentHref }: PublicMenuProps) {
       <AnimatePresence>
         {isOpen && (
           <>
-            <motion.div
+            <m.div
               className={styles.backdrop}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -69,7 +69,7 @@ export function PublicMenu({ currentHref }: PublicMenuProps) {
               onClick={() => setIsOpen(false)}
               aria-hidden="true"
             />
-            <motion.div
+            <m.div
               ref={menuRef}
               id={menuId}
               className={styles.menu}
@@ -93,7 +93,7 @@ export function PublicMenu({ currentHref }: PublicMenuProps) {
                   ))}
                 </ul>
               </nav>
-            </motion.div>
+            </m.div>
           </>
         )}
       </AnimatePresence>

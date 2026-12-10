@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { buildQrPath } from "./bingo-card-art";
 import styles from "./award-stubs.module.css";
 
@@ -33,7 +33,7 @@ export function AwardStubs({ awards }: AwardStubsProps) {
   return (
     <ul className={styles.strip} aria-label="Award categories and their stub slots">
       {items.map((award, index) => (
-        <motion.li
+        <m.li
           key={award.id}
           className={styles.stub}
           style={{ rotate: index % 2 === 0 ? -1.4 : 1.1 }}
@@ -50,7 +50,7 @@ export function AwardStubs({ awards }: AwardStubsProps) {
           <h3>{award.title}</h3>
           <p>{award.description || "Criteria will be announced by the event team."}</p>
           <p className={styles.stubFoot}>Award stub {award.slotNumber} of {items.length}</p>
-        </motion.li>
+        </m.li>
       ))}
     </ul>
   );
