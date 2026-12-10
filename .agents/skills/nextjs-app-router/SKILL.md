@@ -1,27 +1,28 @@
 ---
 name: nextjs-app-router
 description: >-
-  Provides best practices, patterns, and boundaries for Next.js 16 App Router.
-  Use when creating or modifying routes, Edge Middleware, Server Components, Client Components,
-  or API Route Handlers in the Next.js App Router. Do not use for visual styling,
-  cryptographic token hashing, or PDF rendering layout.
+  Procedures and templates for Next.js App Router work in this repository: Server and Client
+  Component boundaries, async params, the request perimeter, and authenticated Route Handlers.
+  Use when creating or modifying pages, layouts, Route Handlers, or src/middleware.ts.
+  Do not use for visual styling, QR signing, or PDF layout.
 ---
 
-# Next.js 16 App Router Engineering Skill
+# Next.js App Router Skill
 
-> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)  
+> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)
 > **Assisted by:** OpenAI Codex and Google Gemini
 
----
+Policy lives in [architecture 1](../../rules/architecture.md#1-app-router-boundaries) and the [security rules](../../rules/security.md); this skill is the procedure. Read the installed Next.js version from `package.json` before relying on version-specific behavior.
 
-## 1. Component Boundary Hierarchy
-1. **Server Components by Default:** Fetch initial data or verify user sessions directly on the server (`src/app/exhibitor/page.tsx`, `src/app/admin/page.tsx`, `src/app/production/page.tsx`, `src/app/registration/page.tsx`).
-2. **Push `'use client'` to Leaf/Workspace Components:** Only mark components requiring browser state or hardware APIs as `'use client'` (`src/components/exhibitor/mobile-scanner.tsx`, `src/components/ui/qr-scanner.tsx`, `src/components/notifications/version-update-modal.tsx`).
-3. **Never Pass Server-Only Secrets Across Boundaries:** Never serialize TablesDB `users.passwordHash`, `ticket_stubs.signatureHash`, or environment secrets to Client Components. Return explicit DTOs.
+## 1. Choosing a component boundary
 
-## 2. Async Request APIs (`params` & `searchParams`)
+1. Start as a Server Component. Load initial data and check the session on the server (for example `src/app/exhibitor/page.tsx`).
+2. Move only the interactive part into a `'use client'` leaf (for example `src/components/exhibitor/mobile-scanner.tsx`, `src/components/ui/qr-scanner.tsx`).
+3. Pass the client leaf an explicit DTO containing only the fields it renders. Never pass whole rows from `users` or `ticket_stubs`.
 
-In Next.js 16 (resolve the exact installed version from `package.json`), both page `searchParams`/`params` and dynamic Route Handler `context.params` are Promises and must be awaited:
+## 2. Async request APIs
+
+`params`, `searchParams`, and Route Handler `context.params` are Promises; await them.
 
 ```tsx
 // src/app/exhibitor/page.tsx
@@ -39,7 +40,7 @@ export default async function ExhibitorPage({ searchParams }: ExhibitorPageProps
 ```
 
 ```typescript
-// src/app/api/production/files/[filename]/route.ts
+// src/app/api/production/files/[filename]/route.ts (condensed)
 import { NextResponse } from 'next/server';
 
 interface RouteContext {
@@ -49,129 +50,80 @@ interface RouteContext {
 export async function GET(request: Request, context: RouteContext) {
 
   const { filename } = await context.params;
-  const download = new URL(request.url).searchParams.get('download') === '1';
+  const isDownload = new URL(request.url).searchParams.get('download') === '1';
 
-  return NextResponse.json({ filename, download });
+  // Validate filename against a strict pattern before any lookup
+  return NextResponse.json({ filename, isDownload });
 }
 ```
 
-## 3. Edge Middleware Perimeter & Dual-Stage Session Verification
+## 3. Request perimeter and session verification
 
-* **Edge Perimeter (`src/middleware.ts`):** Verifies the `itech2027_session` cookie HMAC-SHA256 signature via Web Crypto (`crypto.subtle`), checks `Date.now() > session.expiresAt`, and enforces coarse route-role boundaries across `/admin`, `/production`, `/registration`, `/exhibitor`, `/presentation`, and `/api/*`. Public API exemptions: `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/presets` (dev-only), `/api/cards/validate`, and `/api/health/warm`.
-* **Handler / Page Verification (`src/lib/auth/session.ts`):**
-  - `getVerifiedSessionClaims()`: Fast in-memory HMAC and `expiresAt` check on the session cookie before running pre-DB QR verification.
-  - `getCurrentUser()`: Re-validates live `accountVersion` (`user.$updatedAt`), `role`, and `boothId` against `itech2027-core.users` via `src/lib/db/tablesdb.ts` so password resets or booth reassignments revoke stale sessions immediately.
-* **Defense-in-Depth Rule:** Always verify session and role inside every Route Handler even when `src/middleware.ts` protects the path.
+- `src/middleware.ts` verifies the `itech2027_session` HMAC with Web Crypto (`crypto.subtle`), rejects expired sessions, and applies the coarse role matrix from [security 4.1](../../rules/security.md#41-route-matrix) (all rows except `/api/exhibitor/*`, see OI-9 in the [open issues](../../README.md#open-issues)). When you add a route, update the matrix in the rule, the middleware, and the handler's own role check in the same change.
+- Inside handlers and pages, use `src/lib/auth/session.ts`:
+  - `getVerifiedSessionClaims()`: in-memory signature and expiry check. Call first, before any database work.
+  - `getCurrentUser()`: re-reads the user row and confirms `accountVersion`, `role`, and `boothId` are still current. Call before the first database mutation.
+- Always re-check the role in the handler even when middleware covers the path.
 
-## 4. Route Organization (`src/app/`)
+## 4. Authenticated mutation handler template
 
-Production deploys onto Appwrite Sites SSR (`itechtivity-2027-site`, `node-26`, `buildSpecification: 's-4vcpu-4gb'`) using flat role-based routes (no `(auth)` or `(dashboard)` route groups) and REST-style Route Handlers (mutations do **not** use `'use server'` Server Actions):
-
-```text
-src/app/
-├── admin/
-├── exhibitor/
-├── login/
-├── notifications/
-├── presentation/
-├── production/
-├── projects/
-├── registration/
-├── validate/
-└── api/
-    ├── admin/
-    ├── auth/
-    ├── booths/
-    ├── cards/
-    ├── exhibitor/
-    ├── health/warm/route.ts
-    ├── history/
-    ├── production/
-    ├── programs/
-    ├── registration/
-    └── vote/route.ts
-```
-
-`GET /api/health/warm` (used by `keep-warm-orchestrator`) authenticates requests with a timing-safe `X-Keep-Warm-Secret` header match against `KEEP_WARM_SECRET`.
-
-## 5. Authenticated, Bounded Route Handler Pattern (`src/app/api/vote/route.ts`)
-
-Follow the exact pre-DB ordering so invalid or tampered requests never hit Appwrite TablesDB:
-1. Verify signed session claims (`getVerifiedSessionClaims`) and role (`EXHIBITOR` or `ADMIN`).
-2. Enforce per-session input rate limit (`vote-input:${session.userId}:${session.accountVersion}`, 90/min) and validate `Idempotency-Key` via `validateIdempotencyKey` (`@/lib/security/idempotency`).
-3. Parse bounded JSON with `readBoundedJson` (`@/lib/security/request-body`), validate with Zod (using Appwrite ID regex `^[a-zA-Z0-9_.-]+$` for `boothId`, never `.uuid()`), and enforce `EXHIBITOR` booth binding (`session.boothId === boothId`).
-4. Verify QR HMAC signature in memory (`verifyStubPayload`).
-5. Revalidate live user status (`getCurrentUser`), enforce secondary booth rate limit (`vote:${session.boothId || clientIp}`, 45/min), check idempotency receipt, and execute `runTablesDbTransaction`.
+Order matters: cheap, in-memory rejections run before anything touches TablesDB. For vote redemption and card binding, follow the exact pipeline in [qr-crypto-idempotency](../qr-crypto-idempotency/SKILL.md) instead of this template.
 
 ```typescript
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
-import { validateIdempotencyKey } from '@/lib/security/idempotency';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
-import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
-import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
+import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
+import { rateLimiter } from '@/lib/security/rate-limiter';
 
-const VoteRequestSchema = z.object({
-  qrPayload: z.string().min(5).max(512),
-  boothId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_.-]+$/),
-});
+const UpdateBoothRequestSchema = z.object({
+  boothId: z.string().trim().regex(/^[a-zA-Z0-9_.-]{1,64}$/),
+  projectTitle: z.string().trim().min(1).max(200),
+}).strict();
 
 export async function POST(request: Request) {
 
+  // Phase 1: in-memory session, role, and rate checks
   const session = await getVerifiedSessionClaims();
   if (!session) {
     return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });
   }
-  if (session.role !== 'EXHIBITOR' && session.role !== 'ADMIN') {
+  if (session.role !== 'ADMIN') {
     return NextResponse.json({ success: false, error: 'FORBIDDEN_ROLE' }, { status: 403 });
   }
-
-  const clientIp = getClientIp(request);
-  const inputLimit = rateLimiter.check(`vote-input:${session.userId}:${session.accountVersion}`, 90, 60 * 1000);
-  if (!inputLimit.allowed) {
+  const rateCheck = rateLimiter.check(`booth-update:${session.userId}`, 30, 60 * 1000);
+  if (!rateCheck.allowed) {
     return NextResponse.json({ success: false, error: 'RATE_LIMIT_EXCEEDED' }, { status: 429 });
   }
 
-  const rawIdempotencyKey = validateIdempotencyKey(request.headers.get('idempotency-key'));
-  if (!rawIdempotencyKey) {
-    return NextResponse.json({ success: false, error: 'MISSING_IDEMPOTENCY_KEY' }, { status: 400 });
-  }
-
   try {
-    const body = await readBoundedJson(request);
-    const parsed = VoteRequestSchema.safeParse(body);
+    // Phase 2: bounded parse and schema validation
+    const parsed = UpdateBoothRequestSchema.safeParse(await readBoundedJson(request));
     if (!parsed.success) {
       return NextResponse.json({ success: false, error: 'INVALID_PAYLOAD_FORMAT' }, { status: 400 });
     }
 
-    const { qrPayload, boothId } = parsed.data;
-    if (session.role === 'EXHIBITOR' && session.boothId !== boothId) {
-      return NextResponse.json({ success: false, error: 'FORBIDDEN_BOOTH_MISMATCH' }, { status: 403 });
-    }
-
-    // Verify QR HMAC signature in memory before touching Appwrite TablesDB
-    const cryptoCheck = verifyStubPayload(qrPayload.trim(), getVerifiedHmacSecret());
-    if (!cryptoCheck.isValid || !cryptoCheck.data) {
-      return NextResponse.json({ success: false, error: 'TAMPERED_OR_INVALID_QR_CODE' }, { status: 400 });
-    }
-
+    // Phase 3: live account check, then the transaction
     if (!await getCurrentUser()) {
       return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });
     }
+    // runTablesDbTransaction(...) with explicitly mapped fields, plus recordAuditLog
 
-    const boothLimit = rateLimiter.check(`vote:${session.boothId || clientIp}`, 45, 60 * 1000);
-    if (!boothLimit.allowed) {
-      return NextResponse.json({ success: false, error: 'RATE_LIMIT_EXCEEDED' }, { status: 429 });
-    }
-
-    // Proceed to idempotency lookup and runTablesDbTransaction (see qr-crypto-idempotency skill)
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof RequestBodyError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
-    return NextResponse.json({ success: false, error: 'VOTE_PROCESSING_ERROR' }, { status: 500 });
+    console.error('Booth update failed:', error);
+    return NextResponse.json({ success: false, error: 'BOOTH_UPDATE_FAILED' }, { status: 500 });
   }
 }
 ```
+
+## 5. Route layout
+
+Routes are flat and role-based under `src/app/` (no route groups); APIs live under `src/app/api/`. See [repository_map.md](../../../repository_map.md) for the current list.
+
+## 6. Verification
+
+`npx tsc --noEmit`, `npm run lint -- --max-warnings=0`, and `npm run build`; add the lifecycle suites from [AGENTS.md](../../../AGENTS.md#verification-and-delivery) when the handler touches votes, cards, or stubs.

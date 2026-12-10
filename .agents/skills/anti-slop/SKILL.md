@@ -1,81 +1,57 @@
 ---
 name: anti-slop
 description: >-
-  Enforces clean, high-signal, anti-slop craftsmanship in code, UI design, microcopy, and
-  documentation. Use when writing, refactoring, or reviewing code and UI to eliminate generic AI
-  boilerplate, placeholder comments, unneeded abstractions, loose typing, card-in-card clutter,
-  hype copy, and incomplete UI states. Do not use for implementing domain-specific business logic,
-  database migrations, or cryptographic verification.
+  Review procedure for removing low-signal AI patterns from code, UI, microcopy, and docs, plus
+  the mandatory 4-pass UI hardening gate (audit, distill, clarify, harden). Use before marking
+  any UI change done, and when reviewing code or copy for boilerplate comments, needless
+  abstractions, loose typing, swallowed errors, clutter, or hype language. Do not use for
+  domain business logic, database migrations, or cryptographic verification.
 ---
 
-# Anti-Slop Engineering & Clean Craftsmanship Skill
+# Anti-Slop Review Skill
 
-> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)  
+> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)
 > **Assisted by:** OpenAI Codex and Google Gemini
 
----
+This skill is a procedure. The requirements it checks are owned by [code-craftsmanship](../../rules/code-craftsmanship.md), [code-quality](../../rules/code-quality.md), and [ui-ux](../../rules/ui-ux.md); cite the rule number when reporting a finding.
 
-## 1. Principles
-This skill provides concrete checks to eliminate low-signal AI patterns ("slop") while preserving [.agents/rules/code-craftsmanship.md](../../rules/code-craftsmanship.md), [.agents/rules/code-quality.md](../../rules/code-quality.md), and [.agents/rules/ui-ux.md](../../rules/ui-ux.md).
+## 1. Code review pass
 
----
+Reject on sight, citing the owning rule:
 
-## 2. Code Slop Checklist (Reject on Sight)
+| Pattern | Rule | Fix |
+|---|---|---|
+| Comment narrates syntax (`// set error`, `// loop items`) | code-quality 3 | Delete it, or replace it with the reason the code exists |
+| `any`, `as any`, `@ts-ignore`, `@ts-nocheck`, `Record<string, any>` | craftsmanship Gate 1 | Zod schema plus `z.infer`, or a type guard |
+| Factory, provider, or wrapper around one direct call | craftsmanship Gate 2 | Inline the call; reuse the shared `src/lib` module |
+| Empty or log-only `catch` on a state or security path | craftsmanship Gate 3 | Return a typed error or structured HTTP response |
+| Raw request object passed to `createRow` or `updateRow` | security 5 | Map validated fields explicitly |
+| New helper duplicating one in `src/lib/` or `src/components/ui/` | craftsmanship Gate 2 | Use the existing one |
 
-### 2.1 The "Obvious Comment" Anti-Pattern
-Never narrate syntax (`// Set error state`, `// Loop through items`). Write concise 1–2 sentence comments only for non-obvious invariants, security guards, or failure modes.
+## 2. Microcopy pass
 
-### 2.2 The "Any" & Type Coercion Escape Hatch
-Never use `any`, `unknown as any`, `Record<string, any>`, `@ts-ignore`, or `@ts-nocheck`. Validate external inputs with strict Zod schemas matching the actual Appwrite ID and token formats:
+- **Banned hype words** in UI labels, empty states, toasts, and release notes: Elevate, Seamless, Empower, Unlock, Next-Gen, Revolutionary, Delightful, Supercharge, Effortless.
+- **Banned placeholder identities** in production defaults or examples: John Doe, Jane Smith, Acme Corp.
+- **Required tone:** direct and operational. Example: "Scan a ticket stub or enter the 8-character PIN." Raw error enums (`TICKET_NOT_ACTIVATED`) are translated into one sentence that says what happened and what to do next.
 
-```typescript
-// GOOD: Explicit Zod schemas aligned with src/app/api/vote/route.ts & src/lib/crypto/stub-tokens.ts
-import { z } from 'zod';
+## 3. Visual tells pass (public pages)
 
-export const VoteRequestSchema = z.object({
-  qrPayload: z.string().min(5).max(512),
-  boothId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_.-]+$/),
-});
+The project owner rejected early mockups as obviously AI-made. Before shipping a public page, remove these defaults unless the content truly calls for them:
 
-export const StubSignatureSchema = z.object({
-  stubSerial: z.string().regex(/^[A-Z0-9]+-[A-Z0-9]+-[0-9]{4}-S[1-6]$/),
-  signature: z.string().length(24),
-});
+- Small uppercase tracked eyebrows above headings (Rule 4), meta strings joined by middle dots, and an arrow appended to every link.
+- Identical rounded cards with the same soft shadow, gradient washes, and numbered `01 / 02 / 03` markers on content that is not a sequence.
+- A big number with a small label and an accent gradient as the hero.
+- Decoration with no source in the event: every motif must come from the printed card, the poster, or the hall (web-design section 5).
+- Fade-and-slide entrances on every section: keep one orchestrated moment per page and let other motion answer the user.
+- Hand-written static HTML mockups standing in for the product: prototype in the real Next.js app with the project's libraries (`motion`, `lucide-react`, `next/font`) so the result can be judged as shipped.
 
-export type VoteRequestPayload = z.infer<typeof VoteRequestSchema>;
-```
+## 4. 4-pass UI hardening gate
 
-### 2.3 The "Over-Engineered Micro-Abstraction" Trap
-* Do not create multi-layered factory wrapper classes or dependency-injection containers for direct TablesDB transactions.
-* Place cohesive domain logic in dedicated modules (`src/lib/db/tablesdb.ts`, `src/lib/crypto/stub-tokens.ts`, `src/lib/security/idempotency.ts`, `src/lib/audit/log.ts`) and keep security checks visible directly inside Next.js Route Handlers (`src/app/api/**/route.ts`).
+Run before marking any UI change done. Rank findings `P0` (functional, accessibility, or security break), `P1` (rule violation or mobile ergonomics), `P2` (clutter or missing state polish), `P3` (minor refinement). Fix all `P0` and `P1` before completion.
 
-### 2.4 The "Swallowed Catch" Vulnerability
-Never write empty `catch {}` blocks or `catch (e) { console.log(e); }`. Always log structured context and return a typed error result or HTTP status (e.g., `NextResponse.json({ success: false, error: 'VOTE_PROCESSING_ERROR' }, { status: 500 })`).
+1. **audit:** Check ui-ux Rules 1-14 on every changed view, and confirm all Rule 14 states exist (`default`, `loading`, `empty`, `offline/retry`, `error`, `disabled`, `focus-visible`, `success`). Run `npm run test:e2e:browser` when the environment allows; it executes the **[checked]** rules.
+2. **distill:** Remove redundant wrappers, card-in-card nesting, duplicate titles or eyebrows (Rules 4-5), decorative icons, and widgets nobody asked for.
+3. **clarify:** Rewrite vague labels, raw error codes, and hype copy per section 2.
+4. **harden:** At 360px, then 1280x720, 1440x790 and 1920x1080 or wider, test 80+ character project titles, long student names, `0` versus `9,999` tallies (`font-mono tabular-nums`), copyable serials (`select-text`), keyboard navigation, `aria-live` announcements, `prefers-reduced-motion`, and `409`, `429`, and network-drop responses. Also load public pages with the database unavailable (for example, a quota error): each section must degrade to placeholder content, not disappear or return a 500.
 
----
-
-## 3. UI & Microcopy Anti-Slop Rules
-
-Enforce [.agents/rules/ui-ux.md](../../rules/ui-ux.md) (Rules 1–14, especially Rules 2–5: zero chromatic backgrounds behind text/icons, no decorative gradients, no redundant eyebrows, no repeated headings/subtitles) plus these anti-slop structural and copy guardrails:
-
-* **No Card-in-Card Nesting or Heavy Drop Shadows:** Do not nest bordered/rounded cards inside cards or stack `shadow-md`/`shadow-lg` on neutral utility surfaces. Use 1px hairline dividers (`divide-y divide-neutral-200`, `border-b`) and spacing rhythm instead.
-* **No Generic AI Marketing Copy:** Ban hype buzzwords and filler phrases across UI labels, empty states, toasts, and release notes:
-  - Forbidden words: *"Elevate"*, *"Seamless"*, *"Empower"*, *"Unlock"*, *"Next-Gen"*, *"Revolutionary"*, *"Delightful"*, *"Supercharge"*, *"Effortless"*.
-  - Forbidden placeholders: generic fake names (*"John Doe"*, *"Jane Smith"*, *"Acme Corp"*) in production defaults or examples.
-  - Required tone: direct, concrete, volunteer-ready operational wording (e.g., *"Scan a ticket stub or enter the 8-character PIN."* instead of *"Seamlessly unlock effortless voting."*).
-
----
-
-## 4. UI State Completeness & 4-Pass Hardening Gate
-
-Before marking any UI change done, run this structured 4-pass check (prioritizing fixes `P0` = functional/a11y/security break, `P1` = mobile ergonomics/rule violation, `P2` = visual clutter/state polish, `P3` = minor refinement):
-
-1. **`audit` (Policy & State Completeness):**
-   * Verify `.agents/rules/ui-ux.md` Rules 1–14 (plus `src/lib/test/standards-checker.ts` checks: zero emojis, zero chromatic `bg-*` fills including `-50`/`-950`/opacity classes, `>= 44x44px` touch targets, `>= 16px` mobile inputs, zero horizontal overflow).
-   * Verify every interactive view covers all required states: `default`, `loading`, `empty`, `offline/retry`, `error`, `disabled`, `focus-visible`, and `success`.
-2. **`distill` (Subtract Clutter):**
-   * Remove redundant wrappers, card-in-card nesting, duplicate titles/eyebrows, unused decorative icons, and unrequested dashboard widgets.
-3. **`clarify` (Sharpen Microcopy):**
-   * Replace vague labels, raw internal error enums, or AI hype copy with concise, actionable text telling students and event staff exactly what happened and what to do next.
-4. **`harden` (Stress-Test Edge Cases):**
-   * Test `360px` handheld width with long capstone project titles (80+ chars), long student names, `0` tallies vs. `9,999` tallies (`font-mono tabular-nums`), copyable serials (`select-text`), keyboard navigation, `aria-live` scan announcements, `prefers-reduced-motion`, and `409`/`429`/network-drop responses.
+Report what each pass found and fixed, and which checks were not run.

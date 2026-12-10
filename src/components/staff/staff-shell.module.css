@@ -1,0 +1,135 @@
+/*
+ * Staff portal masthead: the field band from the public pages, with view tabs
+ * cut like stubs into the paper below. Colors come from public-theme.module.css.
+ */
+.masthead {
+  --gutter: 16px;
+  background: var(--field);
+  color: var(--card);
+}
+
+/* Same side padding as the page column (px-4, sm:px-6, lg:px-8) so edges line up. */
+.inner { padding: 0 var(--gutter); }
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.titles { min-width: 0; padding-top: 4px; }
+
+.wordmark { font-size: 13px; color: var(--on-field); }
+
+.title {
+  overflow: hidden;
+  margin-top: 4px;
+  font-family: var(--font-display), sans-serif;
+  font-size: 22px;
+  font-weight: 850;
+  font-stretch: 72%;
+  line-height: 1.05;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Outlined controls that sit on the field band. */
+.fieldButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1.5px solid color-mix(in srgb, var(--on-field) 45%, transparent);
+  border-radius: 4px;
+  color: var(--card);
+  font-size: 14px;
+  font-weight: 600;
+  touch-action: manipulation;
+  transition: border-color 160ms, background-color 160ms;
+}
+.fieldButton:hover { border-color: var(--card); background: var(--field-deep); }
+.fieldButton:active { transform: translateY(1px); }
+.fieldButton svg { width: 18px; height: 18px; flex-shrink: 0; }
+
+.fieldButtonLabel { display: none; }
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-inline: calc(var(--gutter) * -1);
+  padding: 4px var(--gutter) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+
+.tabs a {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1.5px solid color-mix(in srgb, var(--on-field) 40%, transparent);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  color: var(--on-field);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.tabs a:hover { border-color: var(--card); color: var(--card); }
+.tabs a[aria-current="page"] {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+.tabs a svg { width: 16px; height: 16px; }
+
+.noTabs { padding-bottom: 0; }
+
+@media (min-width: 400px) {
+  .wordmark { font-size: 14px; }
+}
+
+@media (min-width: 640px) {
+  .masthead { --gutter: 24px; }
+  .fieldButtonLabel { display: inline; }
+  .title { font-size: 26px; font-stretch: 88%; }
+}
+
+@media (min-width: 1024px) {
+  .masthead { --gutter: 32px; }
+  .topRow { min-height: 76px; }
+  .title { font-size: 30px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fieldButton { transition: none; }
+}
+
+/* Module classes load after Tailwind, so hide phone-only controls here rather than with md:hidden. */
+@media (min-width: 768px) {
+  .phoneOnly { display: none; }
+}

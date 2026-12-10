@@ -84,9 +84,9 @@ export function ProductionWorkspace() {
     <div className="space-y-6">
       {!isLoading && !loadError && (
         <div role="status" className="text-sm font-mono tabular-nums text-neutral-700">
-          <p>{completedFiles.length} {completedFiles.length === 1 ? "completed batch" : "completed batches"} · {totalCardsGenerated} {totalCardsGenerated === 1 ? "card" : "cards"} · {totalSheetsGenerated} A4 {totalSheetsGenerated === 1 ? "sheet" : "sheets"}
+          <p>{completedFiles.length} {completedFiles.length === 1 ? "completed batch" : "completed batches"}, {totalCardsGenerated} {totalCardsGenerated === 1 ? "card" : "cards"}, {totalSheetsGenerated} A4 {totalSheetsGenerated === 1 ? "sheet" : "sheets"}
             {files.some((file) => file.status !== "COMPLETED") && (
-              <span> · {files.filter((file) => file.status === "FAILED").length} failed · {files.filter((file) => file.status !== "COMPLETED" && file.status !== "FAILED").length} in progress</span>
+              <span>, {files.filter((file) => file.status === "FAILED").length} failed, {files.filter((file) => file.status !== "COMPLETED" && file.status !== "FAILED").length} in progress</span>
             )}
           </p>
         </div>

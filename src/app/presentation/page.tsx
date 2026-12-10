@@ -9,6 +9,8 @@ import {
 } from "@/lib/db/tablesdb";
 import { getCurrentUser } from "@/lib/auth/session";
 import { AwardsStage, type StageAwardData } from "@/components/presentation/awards-stage";
+import theme from "@/components/public/public-theme.module.css";
+import { publicFontVariables } from "../public-fonts";
 
 export const dynamic = "force-dynamic";
 
@@ -67,8 +69,10 @@ export default async function PresentationPage() {
   });
 
   return (
-    <main className="flex-1 max-w-7xl mx-auto w-full px-4 py-8">
-      <AwardsStage awards={stageAwards} />
-    </main>
+    <div className={`${publicFontVariables} ${theme.theme} flex flex-col`}>
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+        <AwardsStage awards={stageAwards} />
+      </main>
+    </div>
   );
 }

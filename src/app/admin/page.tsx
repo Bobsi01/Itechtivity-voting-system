@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminWorkspace } from "@/components/admin/admin-workspace";
+import theme from "@/components/public/public-theme.module.css";
+import { publicFontVariables } from "../public-fonts";
 import { getCurrentUser } from "@/lib/auth/session";
 
 export default async function AdminPage() {
@@ -10,7 +12,7 @@ export default async function AdminPage() {
   }
 
   return (
-    <div className="flex-1 flex min-h-dvh w-full bg-neutral-50/30">
+    <div className={`${publicFontVariables} ${theme.theme} flex min-h-dvh`}>
       <AdminWorkspace />
     </div>
   );

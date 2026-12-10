@@ -8,7 +8,22 @@ import { VersionUpdateModal } from "./version-update-modal";
 
 const SEEN_VERSION_STORAGE_KEY = "itechtivity_seen_version";
 
-export function NotificationBell() {
+interface NotificationBellProps {
+  /** "field" draws the button for the green staff masthead. */
+  tone?: "paper" | "field";
+}
+
+const BELL_BUTTON_TONES: Record<NonNullable<NotificationBellProps["tone"]>, string> = {
+  paper: "border-neutral-300 hover:border-neutral-900 text-neutral-800 hover:text-neutral-900",
+  field: "border-(--on-field)/45 hover:border-(--card) hover:bg-(--field-deep) text-(--card)",
+};
+
+const UNSEEN_DOT_TONES: Record<NonNullable<NotificationBellProps["tone"]>, string> = {
+  paper: "border-neutral-900 bg-white",
+  field: "border-(--field) bg-(--spot)",
+};
+
+export function NotificationBell({ tone = "paper" }: NotificationBellProps) {
 
   const latestRelease: VersionRelease = getLatestRelease();
   const [isOpen, setIsOpen] = useState<boolean>(false);
@@ -98,13 +113,13 @@ export function NotificationBell() {
         aria-expanded={isOpen}
         aria-haspopup="true"
         aria-controls="notification-dropdown-menu"
-        className="relative min-h-[44px] min-w-[44px] p-2 border border-neutral-300 hover:border-neutral-900 rounded transition-colors flex items-center justify-center text-neutral-800 hover:text-neutral-900 touch-manipulation"
+        className={`relative min-h-[44px] min-w-[44px] p-2 border-[1.5px] rounded transition-colors flex items-center justify-center touch-manipulation ${BELL_BUTTON_TONES[tone]}`}
       >
         <Bell className="w-5 h-5" />
         {/* Unread indicator border-dot (NO background color fill per rule) */}
         {hasUnseenUpdate && (
           <span
-            className="absolute top-2 right-2 w-2 h-2 rounded-full border-2 border-neutral-900 bg-white"
+            className={`absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full border-2 ${UNSEEN_DOT_TONES[tone]}`}
             aria-label="New version update available"
           />
         )}
@@ -147,7 +162,7 @@ export function NotificationBell() {
               type="button"
               role="menuitem"
               onClick={handleOpenModal}
-              className="w-full min-h-[44px] px-3 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 touch-manipulation select-none"
+              className="w-full min-h-[44px] px-3 py-2 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) rounded text-sm font-bold transition-colors flex items-center justify-center gap-1.5 touch-manipulation select-none"
             >
               <Eye className="w-4 h-4" />
               <span>View Update Details</span>

@@ -1,76 +1,48 @@
-# Code Quality & Readability Governance Rules
+# Code Quality and Readability Rules
 
-## 1. Code Friendliness & Standard Naming Conventions
+Code must be approachable for university students and peer reviewers without compromising security. This file owns naming, formatting, comments, and file structure. Typing and error handling belong to [code-craftsmanship](code-craftsmanship.md); a worked example and pre-commit checklist are in the [code-quality skill](../skills/code-quality/SKILL.md).
 
-Code in this project must be clean, approachable, and educational for university students and peer reviewers, while remaining uncompromising on cryptographic and concurrency security.
+## 1. Naming
 
-### 1.1 Strict Naming Standards
-* **Functions & Methods:** Standard `camelCase`. Names must start with an active verb describing the behavior:
-  - Good: `verifyStubSignature`, `activateBingoCard`, `calculateBoothRankings`
-  - Bad: `stubCheck`, `dataProcess`, `doStuff`
-* **Variables & Properties:** Descriptive `camelCase`. Avoid single-letter variables except for standard loop indices (`i`, `j`):
-  - Good: `ticketStubSerial`, `buyerCategory`, `boothIdentifier`
-  - Bad: `s`, `cat`, `bId`, `temp`
-* **Types, Interfaces & Components:** Strict `PascalCase`:
-  - Good: `TicketStubPayload`, `RegistrationReceipt`, `ScannerViewfinder`
-  - Bad: `ticket_payload`, `IScannerProps`, `scanner_component`
-* **Constants & Environment Variables:** Strict `UPPER_SNAKE_CASE`:
-  - Good: `MAX_ALLOWED_AWARDS`, `HMAC_SIGNATURE_LENGTH`, `EVENT_HMAC_SECRET`
-  - Bad: `maxAwards`, `SignatureLength`
+| Element | Format | Requirement | Good | Bad |
+|---|---|---|---|---|
+| Functions and methods | `camelCase` | Starts with an active verb | `verifyStubSignature`, `calculateBoothRankings` | `stubCheck`, `doStuff` |
+| Variables and properties | `camelCase` | Full words; single letters only for loop indices | `ticketStubSerial`, `boothIdentifier` | `s`, `bId`, `temp` |
+| Types, interfaces, components | `PascalCase` | Descriptive noun phrase, no `I` prefix | `TicketStubPayload`, `ScannerViewfinder` | `ticket_payload`, `IScannerProps` |
+| Constants and environment variables | `UPPER_SNAKE_CASE` | Module-level fixed values | `MAX_BATCH_CARDS`, `EVENT_HMAC_SECRET` | `maxAwards` |
+| API error codes | `UPPER_SNAKE_CASE` string | Stable and specific | `TICKET_ALREADY_REDEEMED` | `error1` |
 
----
+## 2. Formatting and Vertical Spacing
 
-## 2. Formatting Mannerisms & Vertical Spacing
+### 2.1 Function Opening Line
 
-Readable code requires intentional breathing room. Dense, compressed walls of code increase cognitive load and obscure security flaws.
+Leave one empty line after a function's opening brace, then separate execution phases with single blank lines. This is a project convention that no linter enforces yet (see [OI-10](../README.md#open-issues)); reviewers check it, and it applies to new and substantially rewritten functions.
 
-### 2.1 The Function Breathing Mannerism
-Leave an intentional single empty line after function opening braces, and separate distinct execution phases with single blank lines.
+### 2.2 Phase Order
 
-For procedural examples, use the [code-quality runbook](../skills/code-quality/SKILL.md). Examples illustrate formatting only: all production mutations must also satisfy the [security rules](security.md), including signature verification, server-derived identity, and a shared transaction for redemption and vote creation.
+Separate code into visual paragraphs in this order where the phases exist:
 
-### 2.2 Logical Phase Separation Rules
-Always separate code into distinct visual paragraphs using single blank lines:
 1. Input extraction and sanity checks.
 2. Cryptographic or mathematical validation.
 3. Database query or mutation.
 4. Telemetry, event emission, or cache update.
 5. Response construction.
 
----
-
 ## 3. Commenting Quality Standards
 
-Comments must be purposeful, balanced, and informative.
+- Write one or two sentences that explain why: a business constraint, security invariant, or failure mode.
+- Never narrate syntax (`// check`, `// insert`, `// loop through items`).
+- Never write history or narrative essays in comments; that belongs in commit messages.
 
-### 3.1 Neither Too Short Nor Too Long
-* **Forbidden (Too Short / Trivial):**
-  ```typescript
-  // check
-  if (!res) return;
-  // insert
-  await db.insert();
-  ```
-* **Forbidden (Too Long / Narrative Essay):**
-  ```typescript
-  // In 2026 we noticed that when visitors came in they might try to scan twice
-  // so we discussed this in a committee meeting and decided we should probably
-  // make sure the status is not already redeemed before we do anything else.
-  ```
-* **Required (Balanced & High Signal):**
-  A 1-to-2 sentence explanation clarifying the business constraint, cryptographic invariant, or failure mode:
-  ```typescript
-  // Verify buffer lengths match before comparing to prevent Node.js timingSafeEqual runtime exceptions
-  if (expectedBuffer.byteLength !== signatureBuffer.byteLength) {
-    return false;
-  }
-  ```
+```typescript
+// Verify buffer lengths match first: timingSafeEqual throws on mismatched lengths
+if (expectedBuffer.byteLength !== signatureBuffer.byteLength) {
+  return false;
+}
+```
 
----
+## 4. Structure
 
-## 4. Student-Friendly Architecture Without Compromising Security
-
-* **Clear Mental Models:** Structure files predictably so any computer science student can follow the lifecycle:
-  `Input -> Validation -> State Machine Check -> Persistence -> Event Broadcast`.
-* **Zero Hidden Magic:** Do not use obscure language tricks, monkey-patching, or dynamic property injection.
-* **Security as First-Class Citizen:** Keep security checks explicit and visible directly in the code path rather than buried under obscure abstractions.
+- Files follow a traceable lifecycle: `Input -> Validation -> State check -> Persistence -> Event broadcast -> Response`.
+- No monkey-patching, dynamic property injection, or clever language tricks.
+- Security checks stay explicit and visible in the code path.

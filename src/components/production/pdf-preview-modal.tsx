@@ -50,7 +50,7 @@ export function PdfPreviewModal({ file, isOpen, onClose }: PdfPreviewModalProps)
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 id={titleId} className="break-all text-sm font-bold">{file.fileName}</h2>
-              <p className="text-xs text-neutral-600 mt-0.5">Batch #{file.batchNumber} · {file.totalSheets} A4 {file.totalSheets === 1 ? 'sheet' : 'sheets'} · {file.totalCards} cards · {formatFileSize(file.fileSizeBytes)}</p>
+              <p className="text-xs text-neutral-600 mt-0.5">Batch #{file.batchNumber}, {file.totalSheets} A4 {file.totalSheets === 1 ? 'sheet' : 'sheets'}, {file.totalCards} cards, {formatFileSize(file.fileSizeBytes)}</p>
             </div>
             <button ref={closeRef} type="button" onClick={onClose} aria-label="Close preview modal" className="min-h-11 min-w-11 shrink-0 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 flex items-center justify-center gap-1 text-xs font-bold transition-colors touch-manipulation select-none">
               <X className="w-4 h-4" />

@@ -15,6 +15,8 @@ import {
   Check,
 } from 'lucide-react';
 import { NotificationBell } from '@/components/notifications/notification-bell';
+import { Wordmark } from '@/components/public/wordmark';
+import shell from '@/components/staff/staff-shell.module.css';
 import { LiveLeaderboard } from './live-leaderboard';
 import { KeepWarmCard } from './keep-warm-card';
 import { CardsAdminControl } from './cards-admin-control';
@@ -96,24 +98,18 @@ export function AdminWorkspace() {
          ======================================================== */}
       <aside
         aria-label="Desktop Navigation Sidebar"
-        className={`hidden md:flex flex-col flex-shrink-0 fixed inset-y-0 left-0 h-dvh border-r border-neutral-300 bg-white transition-[width] duration-200 ease-in-out z-30 ${
+        className={`hidden md:flex flex-col flex-shrink-0 fixed inset-y-0 left-0 h-dvh bg-(--field-deep) text-(--on-field) transition-[width] duration-200 ease-in-out z-30 ${
           isDesktopCollapsed ? 'w-16' : 'w-60 lg:w-64'
         }`}
       >
-        {/* Sidebar Header: Brand & Minimize/Maximize Toggle
-            Height locked to exactly h-16 (64px) with border-b border-neutral-300
-            so it lines up perfectly with the main top header line! */}
-        <div className={`h-16 flex items-center border-b border-neutral-300 box-border ${
+        {/* Sidebar header is h-16 (64px) so its rule lines up with the main header's bottom rule. */}
+        <div className={`h-16 flex items-center border-b border-(--field) box-border ${
           isDesktopCollapsed ? 'justify-center px-2' : 'justify-between px-3'
         }`}>
           {!isDesktopCollapsed && (
-            <div className="flex flex-col min-w-0 pr-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-neutral-900 truncate">
-                Itechtivity 2027
-              </span>
-              <span className="text-xs font-mono text-neutral-700 uppercase tracking-tight">
-                Admin Workspace
-              </span>
+            <div className="flex flex-col min-w-0 pr-2 pt-1">
+              <Wordmark className="text-sm text-(--card)" />
+              <span className="mt-1 text-xs text-(--on-field)">Admin</span>
             </div>
           )}
           <button
@@ -121,7 +117,7 @@ export function AdminWorkspace() {
             onClick={toggleDesktopCollapse}
             aria-label={isDesktopCollapsed ? 'Maximize sidebar' : 'Minimize sidebar'}
             title={isDesktopCollapsed ? 'Maximize sidebar' : 'Minimize sidebar'}
-            className={`min-h-11 min-w-11 rounded-md flex items-center justify-center text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 transition-colors touch-manipulation select-none active:scale-95 ${
+            className={`min-h-11 min-w-11 rounded-md flex items-center justify-center text-(--on-field) hover:text-(--card) hover:bg-(--field) transition-colors touch-manipulation select-none active:scale-95 ${
               isDesktopCollapsed ? 'w-full' : 'w-11'
             }`}
           >
@@ -133,7 +129,7 @@ export function AdminWorkspace() {
           </button>
         </div>
 
-        {/* Sidebar Navigation Items: No outlines; active item is highlighted black across full width */}
+        {/* The active section is a paper tab with a spot marker, like the stub tabs on public pages. */}
         <nav aria-label="Administration sections" className="flex-1 overflow-y-auto p-2 space-y-1">
           {SECTIONS.map(({ label, icon: Icon }) => (
             <button
@@ -142,14 +138,12 @@ export function AdminWorkspace() {
               aria-pressed={section === label}
               onClick={() => setSection(label)}
               title={label}
-              className={`min-h-11 rounded-md text-xs font-semibold transition-colors flex items-center touch-manipulation select-none active:scale-[0.98] w-full ${
+              className={`relative min-h-11 rounded-md text-sm transition-colors flex items-center touch-manipulation select-none active:scale-[0.98] w-full ${
                 isDesktopCollapsed
                   ? 'justify-center p-2.5'
                   : 'justify-start gap-3 px-3 py-2.5'
               } ${
-                section === label
-                  ? 'bg-neutral-900 text-white font-bold'
-                  : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100/80 font-medium'
+                section === label ? 'bg-(--paper) text-(--ink) font-bold before:absolute before:left-0 before:inset-y-2 before:w-1 before:rounded-full before:bg-(--spot)' : 'text-(--on-field) hover:text-(--card) hover:bg-(--field) font-medium'
               }`}
             >
               <Icon className="w-4 h-4 flex-shrink-0" />
@@ -167,21 +161,21 @@ export function AdminWorkspace() {
           isDesktopCollapsed ? 'md:pl-16' : 'md:pl-60 lg:pl-64'
         }`}
       >
-        {/* Top Header: Height locked to exactly h-16 (64px) with border-b border-neutral-300 */}
-        <header className="min-h-16 sticky top-0 z-20 flex items-center justify-between border-b border-neutral-300 bg-white px-4 sm:px-6 pt-[env(safe-area-inset-top)] box-border">
+        {/* Top header: the same field band as the other portals, h-16 like the sidebar header. */}
+        <header className="min-h-16 sticky top-0 z-20 flex items-center justify-between bg-(--field) text-(--card) px-4 sm:px-6 pt-[env(safe-area-inset-top)] box-border">
           <div className="flex items-center gap-3 min-w-0">
             {/* On mobile: Menu button to slide in the side menu drawer */}
             <button
               type="button"
               onClick={() => setIsMobileDrawerOpen(true)}
               aria-label="Open side menu drawer"
-              className="md:hidden min-h-11 min-w-11 border-2 border-neutral-900 rounded flex items-center justify-center text-neutral-900 active:scale-95 touch-manipulation"
+              className={`${shell.fieldButton} ${shell.phoneOnly}`}
             >
-              <Menu className="w-5 h-5" />
+              <Menu aria-hidden="true" />
             </button>
 
             <div className="flex items-center gap-3 min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold uppercase tracking-tight text-neutral-900 truncate">
+              <h1 className="font-(family-name:--font-display) text-xl sm:text-2xl font-extrabold truncate">
                 {section}
               </h1>
 
@@ -189,15 +183,11 @@ export function AdminWorkspace() {
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
-            <NotificationBell />
+            <NotificationBell tone="field" />
             <form action="/api/auth/logout" method="POST">
-              <button
-                type="submit"
-                aria-label="Logout"
-                className="flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] min-w-[44px] touch-manipulation select-none"
-              >
-                <LogOut className="w-4 h-4 text-neutral-600" />
-                <span className="hidden sm:inline">Logout</span>
+              <button type="submit" aria-label="Log out" className={shell.fieldButton}>
+                <LogOut aria-hidden="true" />
+                <span className={shell.fieldButtonLabel}>Log out</span>
               </button>
             </form>
           </div>
@@ -261,30 +251,26 @@ export function AdminWorkspace() {
             role="dialog"
             aria-modal="true"
             aria-label="Mobile Navigation Drawer"
-            className="relative z-50 w-72 max-w-[85vw] bg-white border-r border-neutral-300 shadow-2xl flex flex-col h-dvh pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-in slide-in-from-left duration-200"
+            className="relative z-50 w-72 max-w-[85vw] bg-(--field-deep) text-(--on-field) flex flex-col h-dvh pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-in slide-in-from-left duration-200"
           >
             {/* Drawer Header: h-16 aligned */}
-            <div className="h-16 flex items-center justify-between px-4 border-b border-neutral-200 box-border">
-              <div>
-                <h2 className="text-sm font-bold uppercase tracking-tight text-neutral-900">
-                  Workspace Menu
-                </h2>
-                <p className="text-xs font-mono text-neutral-700">
-                  {SECTIONS.length} modules available
-                </p>
-              </div>
+            <div className="h-16 flex items-center justify-between px-4 border-b border-(--field) box-border">
+              <h2 className="pt-1">
+                <Wordmark className="text-sm text-(--card)" />
+                <span className="sr-only"> admin menu</span>
+              </h2>
 
               <button
                 type="button"
                 onClick={() => setIsMobileDrawerOpen(false)}
                 aria-label="Minimize and close side menu"
-                className="min-h-11 min-w-11 rounded-md flex items-center justify-center text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100 transition-colors touch-manipulation select-none active:scale-95"
+                className="min-h-11 min-w-11 rounded-md flex items-center justify-center text-(--on-field) hover:text-(--card) hover:bg-(--field) transition-colors touch-manipulation select-none active:scale-95"
               >
                 <PanelLeftClose className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Drawer Navigation List: No outline, active item highlighted black across full width */}
+            {/* Same paper-tab active state as the desktop sidebar. */}
             <nav aria-label="Administration sections" className="flex-1 overflow-y-auto p-3 space-y-1.5">
               {SECTIONS.map(({ label, icon: Icon }) => (
                 <button
@@ -295,17 +281,15 @@ export function AdminWorkspace() {
                     setSection(label);
                     setIsMobileDrawerOpen(false);
                   }}
-                  className={`min-h-12 w-full px-4 py-3 rounded-md text-sm font-semibold flex items-center justify-between transition-colors touch-manipulation select-none active:scale-[0.98] ${
-                    section === label
-                      ? 'bg-neutral-900 text-white font-bold'
-                      : 'text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100 font-medium'
+                  className={`relative min-h-12 w-full px-4 py-3 rounded-md text-base flex items-center justify-between transition-colors touch-manipulation select-none active:scale-[0.98] ${
+                    section === label ? 'bg-(--paper) text-(--ink) font-bold before:absolute before:left-0 before:inset-y-2 before:w-1 before:rounded-full before:bg-(--spot)' : 'text-(--on-field) hover:text-(--card) hover:bg-(--field) font-medium'
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Icon className="w-5 h-5 flex-shrink-0" />
                     <span>{label}</span>
                   </div>
-                  {section === label && <Check className="w-4 h-4 text-white flex-shrink-0" />}
+                  {section === label && <Check className="w-4 h-4 flex-shrink-0" aria-hidden="true" />}
                 </button>
               ))}
             </nav>
