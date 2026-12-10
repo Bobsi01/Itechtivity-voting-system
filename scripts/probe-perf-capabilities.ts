@@ -1,7 +1,7 @@
 // Non-destructive probe for the performance plan: works only inside a temporary database it
 // creates and deletes. Run against an isolated project, never production:
 //   npx tsx scripts/probe-perf-capabilities.ts
-import { AppwriteException, Client, ID, Query, TablesDB } from 'node-appwrite';
+import { AppwriteException, Client, Query, TablesDB } from 'node-appwrite';
 
 interface ProbeResult {
   name: string;
@@ -198,7 +198,6 @@ async function main(): Promise<void> {
   for (const result of results) {
     console.log(`${result.outcome.padEnd(13)} ${result.name}${result.detail ? `  (${result.detail})` : ''}`);
   }
-  void ID;
 }
 
 main().catch((error: unknown) => {

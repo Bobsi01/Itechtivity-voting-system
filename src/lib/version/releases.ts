@@ -25,10 +25,72 @@ export interface VersionRelease {
 
 export const SYSTEM_RELEASES: VersionRelease[] = [
   {
+    version: "V1.0.81",
+    releaseDate: "December 11, 2026",
+    title: "Event-Day Speed & Capacity",
+    isLatest: true,
+    majorHighlights: [
+      "Votes and card sales now finish in about a third of the database round trips, so scanners and registration desks respond faster at peak.",
+      "Booth scanners update their tally the moment a vote is accepted and only receive their own booth's live votes.",
+      "The public home, project directory and card check pages load less JavaScript and no longer read the database on every visit.",
+      "The project directory stays usable during a database outage instead of showing an error.",
+      "Staff dashboards refresh in coalesced bursts instead of once per vote across the venue.",
+    ],
+    minorChanges: [
+      {
+        description: "Vote redemption runs its precondition reads in parallel and stages every write in one batched transaction call; the live broadcast no longer delays the scanner",
+        points: 4,
+        type: "perf",
+      },
+      {
+        description: "Registration bind reads cards, stubs and counters in parallel and stages the whole sale in one batched transaction call",
+        points: 4,
+        type: "perf",
+      },
+      {
+        description: "Stopped re-running the unread leaderboard snapshot function on every vote",
+        points: 3,
+        type: "perf",
+      },
+      {
+        description: "Cached the public booth, award and program catalog with admin-triggered invalidation, prerendered static public pages, and added a degraded /projects state",
+        points: 4,
+        type: "perf",
+      },
+      {
+        description: "Lighter exhibitor tally, admin stats and cashier history reads with column selection, bounded lists, and two new indexes",
+        points: 3,
+        type: "perf",
+      },
+      {
+        description: "Throttled Realtime-driven refetches on staff screens and applied accepted votes to the scanner tally from the vote response",
+        points: 4,
+        type: "perf",
+      },
+      {
+        description: "Filtered scanner vote subscriptions to the scanner's booth on the server and removed the per-vote audit broadcast",
+        points: 4,
+        type: "perf",
+      },
+      {
+        description: "Removed zod from the public bundle, loaded the QR decoder on first use, and switched public animations to LazyMotion",
+        points: 3,
+        type: "perf",
+      },
+    ],
+    contributors: [
+      {
+        name: "Daniel",
+        githubUsername: "ItsMeYourNightmare",
+        role: "Repository Owner & Lead Systems Architect",
+      },
+    ],
+  },
+  {
     version: "V1.0.52",
     releaseDate: "November 17, 2026",
     title: "Mobile Usability Polish, Security Updates & Appwrite Cloud Upgrades",
-    isLatest: true,
+    isLatest: false,
     majorHighlights: [
       "Upgraded core web framework and security dependencies with zero known vulnerabilities.",
       "Migrated event data, live vote updates, and PDF storage onto Appwrite Cloud Pro.",

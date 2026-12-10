@@ -1,6 +1,6 @@
 {
   "name": "itech-2027-voting",
-  "version": "1.0.52",
+  "version": "1.0.81",
   "private": true,
   "engines": {
     "node": ">=26.0.0"
