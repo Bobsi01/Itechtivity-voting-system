@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Layers,
@@ -17,6 +17,7 @@ import {
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { Wordmark } from '@/components/public/wordmark';
 import shell from '@/components/staff/staff-shell.module.css';
+import { useModalFocus } from '@/lib/ui/use-modal-focus';
 import { LiveLeaderboard } from './live-leaderboard';
 import { KeepWarmCard } from './keep-warm-card';
 import { CardsAdminControl } from './cards-admin-control';
@@ -54,23 +55,18 @@ export function AdminWorkspace() {
     }
   }, []);
 
-  // Sync scroll lock and Escape key listener when mobile drawer is open
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const activeDrawerItemRef = useRef<HTMLButtonElement>(null);
+  useModalFocus(isMobileDrawerOpen, drawerRef, () => setIsMobileDrawerOpen(false), activeDrawerItemRef);
+
+  // Lock page scroll behind the open drawer.
   useEffect(() => {
     if (!isMobileDrawerOpen) return;
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsMobileDrawerOpen(false);
-      }
-    };
-
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', handleKeyDown);
-
     return () => {
       document.body.style.overflow = originalOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMobileDrawerOpen]);
 
@@ -220,8 +216,8 @@ export function AdminWorkspace() {
           <section aria-label={section}>
             {section === 'Overview' && (
               <div className="space-y-6">
-                <KeepWarmCard />
                 <LiveLeaderboard />
+                <KeepWarmCard />
               </div>
             )}
             {section === 'Cards' && <CardsAdminControl />}
@@ -248,9 +244,10 @@ export function AdminWorkspace() {
 
           {/* Side Menu Drawer Container */}
           <div
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Mobile Navigation Drawer"
+            aria-label="Admin sections"
             className="relative z-50 w-72 max-w-[85vw] bg-(--field-deep) text-(--on-field) flex flex-col h-dvh pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-in slide-in-from-left duration-200"
           >
             {/* Drawer Header: h-16 aligned */}
@@ -275,6 +272,7 @@ export function AdminWorkspace() {
               {SECTIONS.map(({ label, icon: Icon }) => (
                 <button
                   key={label}
+                  ref={section === label ? activeDrawerItemRef : undefined}
                   type="button"
                   aria-pressed={section === label}
                   onClick={() => {

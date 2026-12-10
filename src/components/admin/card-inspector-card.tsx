@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   Search,
   ShieldAlert,
@@ -15,6 +15,8 @@ import {
   Maximize2,
   X,
 } from "lucide-react";
+import { useModalFocus } from "@/lib/ui/use-modal-focus";
+import { ConfirmDialog, staffButton } from "@/components/staff/staff-ui";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 import {
@@ -614,6 +616,7 @@ export function CardInspectorCard({
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isMutating, setIsMutating] = useState<boolean>(false);
   const [showVoidConfirm, setShowVoidConfirm] = useState<boolean>(false);
+  const [showRestoreConfirm, setShowRestoreConfirm] = useState<boolean>(false);
   const [isPreviewExpandedModalOpen, setIsPreviewExpandedModalOpen] = useState<boolean>(false);
 
   const fetchCardBySerial = useCallback(async (targetSerial: string) => {
@@ -669,19 +672,8 @@ export function CardInspectorCard({
     }
   }, [selectedSerial, onClearSelectedSerial, fetchCardBySerial]);
 
-  useEffect(() => {
-
-    if (!isPreviewExpandedModalOpen) return;
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsPreviewExpandedModalOpen(false);
-      }
-    };
-
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [isPreviewExpandedModalOpen]);
+  const previewDialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(isPreviewExpandedModalOpen, previewDialogRef, () => setIsPreviewExpandedModalOpen(false));
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -740,23 +732,25 @@ export function CardInspectorCard({
         <div>
           <div className="flex items-center gap-2">
             <FileCheck2 className="w-5 h-5 text-neutral-900" />
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-              Individual Card Inspection
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+              Inspect a card
             </h2>
           </div>
-          <p className="text-xs text-neutral-600 mt-0.5">
-            Verify purchaser details, registration clerk, and 6-slot vote redemption status.
+          <p className="text-sm text-neutral-600 mt-0.5">
+            Buyer, desk clerk, and which of the six stubs have voted.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsPreviewExpandedModalOpen(true)}
-          className="flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none flex-shrink-0"
-        >
-          <Maximize2 className="w-4 h-4" />
-          <span>Expand Card Preview</span>
-        </button>
+        {inspectedCard && (
+          <button
+            type="button"
+            onClick={() => setIsPreviewExpandedModalOpen(true)}
+            className={`${staffButton.secondary} self-start sm:self-auto`}
+          >
+            <Maximize2 aria-hidden="true" />
+            <span>Full-size preview</span>
+          </button>
+        )}
       </div>
 
       {/* Card Search Form */}
@@ -771,17 +765,17 @@ export function CardInspectorCard({
           value={serialQuery}
           onChange={(e) => setSerialQuery(e.target.value.toUpperCase())}
           autoCapitalize="characters"
-          placeholder="Serial (e.g. B27-B01-0001)"
+          placeholder="B27-B01-0001"
           aria-label="Inspect Card Serial"
           className="flex-1 px-3 py-2 text-base font-mono uppercase border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
         />
         <button
           type="submit"
           disabled={isSearching}
-          className="flex items-center justify-center gap-1.5 px-4 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors disabled:opacity-50 min-h-[44px] touch-manipulation select-none"
+          className={staffButton.primary}
         >
-          <Search className="w-4 h-4" />
-          <span>{isSearching ? "Inspecting..." : "Inspect Card"}</span>
+          <Search aria-hidden="true" />
+          <span>{isSearching ? "Inspecting..." : "Inspect"}</span>
         </button>
       </form>
 
@@ -803,8 +797,8 @@ export function CardInspectorCard({
               <span className="font-mono text-base font-bold text-neutral-900 select-text">
                 {inspectedCard.cardSerial}
               </span>
-              <span className="font-mono text-xs font-bold uppercase border border-neutral-900 px-2 py-0.5 rounded text-neutral-900">
-                Status: {inspectedCard.status}
+              <span className="text-xs font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900">
+                {inspectedCard.status.charAt(0) + inspectedCard.status.slice(1).toLowerCase()}
               </span>
               {inspectedCard.pdfBatch && (
                 <span className="font-mono text-xs text-neutral-700 border border-neutral-300 px-2 py-0.5 rounded">
@@ -826,20 +820,20 @@ export function CardInspectorCard({
                 type="button"
                 onClick={() => setShowVoidConfirm(true)}
                 disabled={isMutating}
-                className="flex items-center gap-1.5 px-3 py-2 border border-neutral-900 text-neutral-900 bg-white hover:bg-neutral-900 hover:text-white rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
+                className={staffButton.secondary}
               >
-                <ShieldAlert className="w-4 h-4" />
-                <span>Void Card</span>
+                <ShieldAlert aria-hidden="true" />
+                <span>Void card</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => handleToggleCardVoidStatus("RESTORE")}
+                onClick={() => setShowRestoreConfirm(true)}
                 disabled={isMutating}
-                className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
+                className={staffButton.secondary}
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>Restore Card</span>
+                <RotateCcw aria-hidden="true" />
+                <span>Restore card</span>
               </button>
             )}
           </div>
@@ -847,13 +841,21 @@ export function CardInspectorCard({
       )}
 
       {/* Exact 1:1 PDF-Geometry Bingo Card Preview (Scaled down to fit cleanly) */}
-      <div className="py-1">
-        <SingleBingoCardTemplatePreview
-          card={inspectedCard}
-          defaultAwards={defaultAwards}
-          maxWidthClass="max-w-[330px]"
-        />
-      </div>
+      {inspectedCard ? (
+        <div className="py-1">
+          <SingleBingoCardTemplatePreview
+            card={inspectedCard}
+            defaultAwards={defaultAwards}
+            maxWidthClass="max-w-[330px]"
+          />
+        </div>
+      ) : (
+        !lookupError && (
+          <p className="border-t border-dashed border-neutral-300 pt-4 text-sm text-neutral-700">
+            Type a card serial, or pick a card from a print batch, to see its stubs and buyer.
+          </p>
+        )
+      )}
 
       {/* Inspected Card Detailed Telemetry Sections */}
       {inspectedCard && (
@@ -1086,9 +1088,10 @@ export function CardInspectorCard({
       {/* Expanded Card Preview Modal */}
       {isPreviewExpandedModalOpen && (
         <div
+          ref={previewDialogRef}
           role="dialog"
           aria-modal="true"
-          aria-label="Expanded Bingo Card Print Preview"
+          aria-label="Full-size card preview"
           className="fixed inset-0 h-dvh z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
@@ -1099,7 +1102,7 @@ export function CardInspectorCard({
           <div className="bg-white border-2 border-neutral-900 rounded-lg max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="p-3 sm:p-4 border-b border-neutral-300 flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
+                <h3 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
                   Bingo Card Print Preview
                 </h3>
                 <p className="text-xs font-mono text-neutral-600">
@@ -1132,49 +1135,40 @@ export function CardInspectorCard({
         </div>
       )}
 
-      {/* Void Card Confirmation Modal */}
-      {showVoidConfirm && inspectedCard && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="void-card-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
-        >
-          <div className="bg-white border border-neutral-300 rounded-lg max-w-md w-full p-6 space-y-4 shadow-lg">
-            <h3
-              id="void-card-dialog-title"
-              className="text-base font-bold text-neutral-900 uppercase"
-            >
-              Void Bingo Card?
-            </h3>
-            <p className="text-xs text-neutral-600 leading-relaxed font-mono">
-              Are you sure you want to void card{" "}
-              <strong className="text-neutral-900 font-bold">{inspectedCard.cardSerial}</strong>? All
-              unredeemed stubs will be deactivated immediately.
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowVoidConfirm(false)}
-                className="px-4 py-2 border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowVoidConfirm(false);
-                  handleToggleCardVoidStatus("VOID");
-                }}
-                disabled={isMutating}
-                className="px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 active:bg-black rounded text-xs font-bold uppercase tracking-wider transition-colors min-h-[44px] touch-manipulation select-none disabled:opacity-50"
-              >
-                Confirm Void Card
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={showRestoreConfirm && inspectedCard !== null}
+        title="Restore this card?"
+        body={
+          <>
+            Card <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong> goes back to
+            its status before it was voided, and its unused stubs can vote again.
+          </>
+        }
+        confirmLabel="Restore card"
+        isBusy={isMutating}
+        onCancel={() => setShowRestoreConfirm(false)}
+        onConfirm={() => {
+          setShowRestoreConfirm(false);
+          void handleToggleCardVoidStatus("RESTORE");
+        }}
+      />
+      <ConfirmDialog
+        isOpen={showVoidConfirm && inspectedCard !== null}
+        title="Void this card?"
+        body={
+          <>
+            Card <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong> and
+            its unused stubs stop working right away. You can restore it later.
+          </>
+        }
+        confirmLabel="Void card"
+        isBusy={isMutating}
+        onCancel={() => setShowVoidConfirm(false)}
+        onConfirm={() => {
+          setShowVoidConfirm(false);
+          void handleToggleCardVoidStatus("VOID");
+        }}
+      />
     </div>
   );
 }

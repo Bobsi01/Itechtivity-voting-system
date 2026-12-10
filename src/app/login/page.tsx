@@ -166,34 +166,20 @@ function LoginForm() {
       {(error || accessError) && (
         <div role="alert" className="flex items-center gap-2 border-2 border-neutral-900 p-3 rounded text-sm font-medium text-neutral-900 bg-white">
           <AlertCircle className="w-4 h-4 text-neutral-900 flex-shrink-0" />
-          <span>{error || accessError}</span>
+          <span className="flex-1">{error || accessError}</span>
         </div>
+      )}
+      {accessError && (
+        <form action="/api/auth/logout" method="POST">
+          <button type="submit" className="min-h-11 rounded border-[1.5px] border-neutral-300 bg-(--card) px-4 text-sm font-semibold text-neutral-900 hover:border-neutral-900 touch-manipulation select-none">
+            Sign out and use another account
+          </button>
+        </form>
       )}
 
       <div className="space-y-6">
         {/* Column 1: Credentials Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-
-          {presets.length > 0 && (
-            <fieldset className="space-y-2 border-b border-neutral-300 pb-4" disabled={isLoading}>
-              <legend className="text-sm font-semibold text-neutral-900">Temporary local presets</legend>
-              <p className="text-xs leading-relaxed text-neutral-600">Fill a test account, then select Sign in to continue.</p>
-              <div className="flex flex-wrap gap-2">
-                {presets.map((preset) => (
-                  <button
-                    key={preset.email}
-                    type="button"
-                    onClick={() => handlePresetSelect(preset)}
-                    className={`min-h-11 min-w-11 rounded border-[1.5px] bg-white px-3 py-2 text-sm font-medium text-neutral-900 transition-colors hover:border-neutral-900 disabled:opacity-50 touch-manipulation select-none ${
-                      email === preset.email ? "border-neutral-900 font-bold" : "border-neutral-300"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          )}
 
           <div className="space-y-1.5">
             <label htmlFor="login-email" className="text-sm font-semibold text-neutral-900">Email address</label>
@@ -248,6 +234,33 @@ function LoginForm() {
               </>
             )}
           </button>
+
+          {presets.length > 0 && (
+            <details className="group border-t border-neutral-200 pt-2">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-neutral-900 [&::-webkit-details-marker]:hidden">
+                <span>Test accounts (local only)</span>
+                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-neutral-700 transition-transform group-open:rotate-180" />
+              </summary>
+              <fieldset className="space-y-2 pt-2" disabled={isLoading}>
+                <legend className="sr-only">Test accounts</legend>
+                <p className="text-sm text-neutral-600">Fills the email. Enter the password from .env.local, then select Sign in.</p>
+                <div className="flex flex-wrap gap-2">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.email}
+                      type="button"
+                      onClick={() => handlePresetSelect(preset)}
+                      className={`min-h-11 min-w-11 rounded border-[1.5px] bg-(--card) px-3 py-2 text-sm font-medium text-neutral-900 transition-colors hover:border-neutral-900 disabled:opacity-50 touch-manipulation select-none ${
+                        email === preset.email ? "border-neutral-900 font-bold" : "border-neutral-300"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            </details>
+          )}
         </form>
 
         {/* Column 2: Assigned Access Roles & Descriptions */}

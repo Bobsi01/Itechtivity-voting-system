@@ -2,11 +2,14 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { UserCheck, QrCode, Plus, Trash2, CheckCircle2, ArrowRight, History, RefreshCw, Camera, ImageUp, X, Eye, FileText, Layers, Search, AlertTriangle, ChevronDown } from "lucide-react";
+import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import { QrScanner } from "@/components/ui/qr-scanner";
 import { decodeQrImage } from "@/lib/scanner/decode-image";
 import { toast } from "sonner";
 import { SearchableProgramPicker, type ProgramOption } from "@/components/ui/searchable-program-picker";
 import { SimpleSelect, type SimpleSelectOption } from "@/components/ui/simple-select";
+import { ActionMenu } from "@/components/ui/action-menu";
+import { staffButton } from "@/components/staff/staff-ui";
 import { formatBuyerType, formatProgramYearSection } from "@/lib/utils/format";
 import {
   subscribeToRegistrationEvents,
@@ -82,6 +85,15 @@ export function RegistrationCounter() {
 
   // Sequential Batch Range Queueing State
   const [showRangeQueue, setShowRangeQueue] = useState<boolean>(false);
+
+  const receiptDialogRef = useRef<HTMLDivElement>(null);
+  const closeReceipt = useCallback(() => setSelectedTxDetails(null), []);
+  useModalFocus(selectedTxDetails !== null, receiptDialogRef, closeReceipt);
+
+  // Opening the range panel from the menu moves focus to its first field.
+  useEffect(() => {
+    if (showRangeQueue) document.getElementById("range-start-serial")?.focus();
+  }, [showRangeQueue]);
   const [rangeStart, setRangeStart] = useState<string>("");
   const [rangeEnd, setRangeEnd] = useState<string>("");
 
@@ -455,8 +467,17 @@ export function RegistrationCounter() {
 
   const queuedCards = cardSerials;
 
+  // One reason both Activate buttons share, so the sticky phone bar never looks ready when it is not.
+  const activateBlocker = !isRegistrationOpen
+    ? "Registration is paused."
+    : queuedCards.length === 0
+      ? "Add at least one card to activate."
+      : buyerName.trim().length < 2
+        ? "Enter the buyer's name first."
+        : null;
+
   return (
-    <div className={`space-y-6 ${cardSerials.length > 0 ? "pb-24 lg:pb-0" : ""}`}>
+    <div className={`space-y-6 ${cardSerials.length > 0 ? "pb-28 lg:pb-0" : ""}`}>
       {/* Registration Paused Alert Banner */}
       {!isRegistrationOpen && (
         <div
@@ -466,36 +487,30 @@ export function RegistrationCounter() {
         >
           <div className="flex items-center justify-center gap-2">
             <AlertTriangle className="w-5 h-5 text-neutral-900 flex-shrink-0" />
-            <h2 className="font-bold text-sm uppercase tracking-wider text-neutral-900">
-              Registration Paused
+            <h2 className="font-bold text-base text-neutral-900">
+              Registration is paused
             </h2>
           </div>
-          <p className="text-xs font-mono text-neutral-700">
-            Point-of-sale card binding is currently paused by event administration. Cashier checkout is disabled.
+          <p className="text-sm text-neutral-700">
+            An admin paused card sales. Checkout works again once they reopen it.
           </p>
         </div>
       )}
 
-      {/* Always-visible Compact Shift & Price Summary Bar */}
-      <div className="border border-neutral-300 px-4 py-3 rounded-lg bg-white flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <span className="font-mono font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900">
-            {isRegistrationOpen ? "Desk Active" : "Desk Paused"}
-          </span>
-          <span className="text-neutral-700">
-            Card Price: <strong className="font-mono text-neutral-900">₱{CARD_PRICE}</strong>
-          </span>
-          <span className="text-neutral-700">
-            Shift Sold: <strong className="font-mono text-neutral-900 select-text">{shiftCardsSold}</strong>
-          </span>
-          <span className="text-neutral-700">
-            Shift Cash: <strong className="font-mono text-neutral-900 select-text">₱{shiftCashCollected.toLocaleString()}</strong>
-          </span>
-          <span className="text-neutral-700">
-            Venue Total: <strong className="font-mono text-neutral-900 select-text">{venueCardsBound}</strong>
-          </span>
-        </div>
-      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-neutral-300 bg-(--card) px-4 py-3 sm:grid-cols-5">
+        {[
+          { label: "Desk", value: isRegistrationOpen ? "Open" : "Paused", mono: false },
+          { label: "Card price", value: `₱${CARD_PRICE}`, mono: true },
+          { label: "Sold this shift", value: String(shiftCardsSold), mono: true },
+          { label: "Cash this shift", value: `₱${shiftCashCollected.toLocaleString()}`, mono: true },
+          { label: "Cards sold, all desks", value: String(venueCardsBound), mono: true },
+        ].map((stat) => (
+          <div key={stat.label} className="min-w-0">
+            <dt className="truncate text-xs text-neutral-600">{stat.label}</dt>
+            <dd className={`select-text text-base font-bold text-neutral-900 ${stat.mono ? "font-mono tabular-nums" : ""}`}>{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
 
       {/* 2-Column Responsive Layout for Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -506,11 +521,11 @@ export function RegistrationCounter() {
           <div className="flex items-center gap-2.5 border-b border-neutral-200 pb-3">
           <UserCheck className="w-5 h-5 text-neutral-800 flex-shrink-0" strokeWidth={1.75} />
           <div>
-            <h2 className="text-base font-semibold tracking-tight text-neutral-900">
-              1. Attendee Details
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+              1. Buyer
             </h2>
-            <p className="text-xs text-neutral-600">
-              Select attendee type and enter their name before activating cards.
+            <p className="text-sm text-neutral-600">
+              Who is buying the cards.
             </p>
           </div>
         </div>
@@ -533,9 +548,9 @@ export function RegistrationCounter() {
                 disabled={!isRegistrationOpen || isSubmitting}
                 aria-pressed={buyerType === tab.type}
                 onClick={() => { setBuyerType(tab.type as typeof buyerType); setAffiliation(""); setStudentNumber(""); setFormError(null); setLastReceipt(null); }}
-                className={`p-2.5 border rounded text-xs transition-colors min-h-[44px] flex items-center justify-center font-medium disabled:opacity-50 ${
+                className={`p-2.5 border rounded text-sm transition-colors min-h-[44px] flex items-center justify-center font-medium disabled:opacity-50 ${
                   buyerType === tab.type
-                    ? "border-neutral-900 font-bold"
+                    ? "border-neutral-900 bg-neutral-900 text-(--card) font-bold"
                     : "border-neutral-300 hover:border-neutral-600 text-neutral-700"
                 }`}
               >
@@ -684,20 +699,20 @@ export function RegistrationCounter() {
           <div className="flex items-center gap-2.5">
             <QrCode className="w-5 h-5 text-neutral-800 flex-shrink-0" strokeWidth={1.75} />
             <div>
-              <h2 className="text-base font-semibold tracking-tight text-neutral-900">
-                2. Bingo Cards to Activate
+              <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+                2. Cards
               </h2>
-              <p className="text-xs text-neutral-600">
-                Scan the Master QR code or type card serials below.
+              <p className="text-sm text-neutral-600">
+                Scan each card&apos;s master QR, or type its serial.
               </p>
             </div>
           </div>
           <span className="font-mono text-xs font-bold border border-neutral-300 px-2.5 py-1 rounded text-neutral-900 whitespace-nowrap">
-            {cardSerials.length} {cardSerials.length === 1 ? "Card" : "Cards"} Queued
+            {cardSerials.length} {cardSerials.length === 1 ? "card" : "cards"} queued
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="flex gap-2">
           <button
             type="button"
             disabled={!isRegistrationOpen || isSubmitting}
@@ -708,34 +723,34 @@ export function RegistrationCounter() {
                 startRegistrationCamera();
               }
             }}
-            className={`px-4 py-2.5 rounded font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] min-h-[44px] disabled:opacity-50 touch-manipulation select-none ${
-              isCameraOpen
-                ? "border border-neutral-900 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white"
-                : "border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800"
-            }`}
+            className={`${isCameraOpen ? staffButton.secondary : staffButton.ink} flex-1`}
           >
-            {isCameraOpen ? (
-              <>
-                <X className="w-4 h-4" />
-                <span>Close Camera</span>
-              </>
-            ) : (
-              <>
-                <Camera className="w-4 h-4" />
-                <span>Scan Master QR</span>
-              </>
-            )}
+            {isCameraOpen ? <X aria-hidden="true" /> : <Camera aria-hidden="true" />}
+            <span>{isCameraOpen ? "Close camera" : "Scan card QR"}</span>
           </button>
-
-          <button
-            type="button"
-            disabled={!isRegistrationOpen || isSubmitting}
-            onClick={() => regFileInputRef.current?.click()}
-            className="px-4 py-2.5 border border-neutral-300 bg-white hover:border-neutral-900 rounded font-semibold text-sm text-neutral-900 flex items-center justify-center gap-2 transition-colors min-h-[44px] disabled:opacity-50 touch-manipulation select-none"
-          >
-            <ImageUp className="w-4 h-4" />
-            <span>Scan QR Image</span>
-          </button>
+          <ActionMenu
+            label="More ways to add"
+            iconOnly
+            groups={[
+              {
+                items: [
+                  {
+                    label: "Scan a photo of the QR",
+                    icon: ImageUp,
+                    disabled: !isRegistrationOpen || isSubmitting,
+                    onSelect: () => regFileInputRef.current?.click(),
+                  },
+                  {
+                    label: showRangeQueue ? "Hide card range" : "Add a range of cards",
+                    hint: "Queue every serial from a first to a last card.",
+                    icon: Layers,
+                    disabled: !isRegistrationOpen || isSubmitting,
+                    onSelect: () => setShowRangeQueue(!showRangeQueue),
+                  },
+                ],
+              },
+            ]}
+          />
         </div>
 
         <input
@@ -760,7 +775,7 @@ export function RegistrationCounter() {
         )}
 
         {/* Serial Input Field */}
-        <div className="flex flex-wrap sm:flex-nowrap gap-2">
+        <div className="flex gap-2">
           <label htmlFor="registration-card-serial-input" className="sr-only">
             Card serial
           </label>
@@ -779,32 +794,23 @@ export function RegistrationCounter() {
               }
             }}
             placeholder="e.g. B27-B01-0001"
-            className="min-w-0 basis-full sm:basis-auto flex-1 px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
+            className="min-w-0 flex-1 px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
           />
           <button
             type="button"
             disabled={!isRegistrationOpen || isSubmitting || !serialInput.trim()}
             onClick={() => handleAddSerial()}
-            className="px-4 py-2 border border-neutral-300 hover:border-neutral-900 rounded font-semibold text-xs flex items-center gap-1.5 transition-colors min-h-[44px] disabled:opacity-50 touch-manipulation select-none"
+            className={staffButton.secondary}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Card</span>
-          </button>
-          <button
-            type="button"
-            disabled={!isRegistrationOpen || isSubmitting}
-            onClick={() => setShowRangeQueue(!showRangeQueue)}
-            className="px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded font-semibold text-xs flex items-center gap-1.5 transition-colors min-h-[44px] disabled:opacity-50 touch-manipulation select-none"
-          >
-            <Layers className="w-4 h-4 text-neutral-700" />
-            <span>{showRangeQueue ? "Cancel Range" : "Batch Range"}</span>
+            <Plus aria-hidden="true" />
+            <span>Add</span>
           </button>
         </div>
 
         {/* Range Queueing Box */}
         {showRangeQueue && (
           <div className="border border-neutral-300 p-3 rounded-lg bg-white space-y-2 text-xs">
-            <span className="font-bold text-neutral-900 font-mono uppercase">Queue Sequential Card Range</span>
+            <span className="text-sm font-semibold text-neutral-900">Card range</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label htmlFor="range-start-serial" className="block text-neutral-600 font-mono mb-1">Start Serial</label>
@@ -840,7 +846,17 @@ export function RegistrationCounter() {
               className="w-full py-2 border border-neutral-900 hover:border-neutral-700 rounded text-xs font-bold text-neutral-900 transition-colors min-h-[44px] flex items-center justify-center gap-1.5 disabled:opacity-50 touch-manipulation select-none"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Queue Cards in Range</span>
+              <span>Queue these cards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowRangeQueue(false);
+                document.getElementById("registration-card-serial-input")?.focus();
+              }}
+              className={`${staffButton.quiet} w-full`}
+            >
+              Cancel
             </button>
           </div>
         )}
@@ -871,8 +887,8 @@ export function RegistrationCounter() {
         {cardSerials.length > 0 && (
           <div className="border border-neutral-300 p-4 rounded-lg bg-white space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                Payment & Fee Settlement
+              <span className="text-sm font-semibold text-neutral-900">
+                Payment
               </span>
               <span className="font-mono text-xs text-neutral-700">
                 {cardSerials.length} card(s) × ₱{CARD_PRICE}
@@ -937,19 +953,22 @@ export function RegistrationCounter() {
         )}
 
         {formError && <p role="alert" className="text-sm font-medium text-neutral-900 break-words">{formError}</p>}
+        {isRegistrationOpen && activateBlocker && (
+          <p className="text-sm text-neutral-700">{activateBlocker}</p>
+        )}
         {/* Primary Action Button */}
         <div>
           <button
             type="button"
             onClick={handleBindCards}
-            disabled={!isRegistrationOpen || isSubmitting || queuedCards.length === 0}
-            className="w-full py-3 px-4 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) font-bold text-base rounded transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none"
+            disabled={isSubmitting || activateBlocker !== null}
+            className={`${staffButton.primary} min-h-13 w-full text-base ${cardSerials.length > 0 ? "max-lg:hidden" : ""} disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-800 disabled:opacity-100`}
           >
             {isRegistrationOpen
               ? (isSubmitting
-                ? "Activating Cards..."
-                : `Activate ${cardSerials.length} ${cardSerials.length === 1 ? "Card" : "Cards"}`)
-              : "Registration Paused by Admin"}
+                ? "Activating..."
+                : `Activate ${cardSerials.length} ${cardSerials.length === 1 ? "card" : "cards"}`)
+              : "Registration is paused"}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -1011,7 +1030,7 @@ export function RegistrationCounter() {
                   fetchRecentHistory(historySearchQuery);
                 }
               }}
-              placeholder="Search name, ID, or serial..."
+              placeholder="Name, ID, or serial"
               className="min-w-0 flex-1 px-3 py-2 text-base font-mono placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
             />
             <button
@@ -1091,6 +1110,7 @@ export function RegistrationCounter() {
     {/* Transaction Details & Receipt Modal */}
     {selectedTxDetails && (
       <div
+        ref={receiptDialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="receipt-dialog-title"
@@ -1100,8 +1120,8 @@ export function RegistrationCounter() {
           <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-neutral-800" />
-              <h3 id="receipt-dialog-title" className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-                Registration Receipt & Serial Lookup
+              <h3 id="receipt-dialog-title" className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+                Receipt
               </h3>
             </div>
             <button
@@ -1177,7 +1197,7 @@ export function RegistrationCounter() {
               onClick={() => setSelectedTxDetails(null)}
               className="px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 active:bg-black rounded text-xs font-bold uppercase tracking-wider transition-colors min-h-[44px] touch-manipulation select-none"
             >
-              Close Receipt
+              Close receipt
             </button>
           </div>
         </div>
@@ -1185,21 +1205,24 @@ export function RegistrationCounter() {
     )}
       {/* Mobile Sticky Bottom Activation Bar when Cards are Queued */}
       {cardSerials.length > 0 && (
-        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t-2 border-neutral-900 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg">
+        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t-2 border-neutral-900 bg-(--card) px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="max-w-md mx-auto flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-mono font-bold text-neutral-900">
-                {cardSerials.length} {cardSerials.length === 1 ? "Card" : "Cards"} Queued
+                {cardSerials.length} {cardSerials.length === 1 ? "card" : "cards"} queued
               </p>
               <p className="text-xs font-mono text-neutral-700">
                 Due: {paymentMethod === "COMPLIMENTARY" ? "Free" : `₱${(cardSerials.length * CARD_PRICE).toLocaleString()}`}
               </p>
+              {(activateBlocker || formError) && (
+                <p role="status" className="text-xs text-neutral-800 break-words">{activateBlocker ?? formError}</p>
+              )}
             </div>
             <button
               type="button"
               onClick={handleBindCards}
-              disabled={!isRegistrationOpen || isSubmitting || queuedCards.length === 0}
-              className="min-h-[44px] px-4 py-2.5 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) font-bold rounded text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-40 touch-manipulation select-none whitespace-nowrap shrink-0"
+              disabled={isSubmitting || activateBlocker !== null}
+              className={`${staffButton.primary} shrink-0 disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-800 disabled:opacity-100`}
             >
               <span>{isSubmitting ? "Activating..." : `Activate ${cardSerials.length}`}</span>
               <ArrowRight className="w-4 h-4" />

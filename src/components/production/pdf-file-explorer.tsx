@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Eye, Download, RefreshCw, FileText, Calendar, Layers, Search, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { staffButton } from "@/components/staff/staff-ui";
 import { type PdfFileItem, formatFileSize } from "@/lib/utils/format";
 
 export type { PdfFileItem };
@@ -63,15 +64,15 @@ export function PdfFileExplorer({
   };
 
   return (
-    <div className="border border-neutral-300 rounded-lg overflow-hidden space-y-0 bg-white">
+    <div className="border border-neutral-300 rounded-md overflow-hidden space-y-0 bg-(--card)">
       {/* Explorer Header */}
-      <div className="p-4 border-b border-neutral-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="p-4 border-b border-neutral-300 flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
+          <h3 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
             Batch history
           </h3>
-          <p className="text-xs text-neutral-600">
-            Preview completed batches or inspect generation status.
+          <p className="text-sm text-neutral-600">
+            Preview, download, or check a batch.
           </p>
         </div>
 
@@ -79,10 +80,11 @@ export function PdfFileExplorer({
           type="button"
           onClick={onRefresh}
           disabled={isLoading}
-          className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-800 transition-colors min-h-[44px] touch-manipulation select-none"
+          aria-label="Refresh batch history"
+          title="Refresh batch history"
+          className={staffButton.icon}
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
+          <RefreshCw aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : ""} />
         </button>
       </div>
 
@@ -100,7 +102,7 @@ export function PdfFileExplorer({
               type="text"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search batch #, file, or serial..."
+              placeholder="Batch, file, or serial"
               className="w-full pl-9 pr-3 py-2 text-base font-mono placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
             />
           </div>

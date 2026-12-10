@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { BatchActivationCard } from "./batch-activation-card";
 import { CardInspectorCard, type AwardSlotMeta } from "./card-inspector-card";
 
@@ -10,10 +10,18 @@ export function CardsAdminControl() {
   const [activeInspectedSerial, setActiveInspectedSerial] = useState<string | null>(null);
   const [awards, setAwards] = useState<AwardSlotMeta[] | undefined>(undefined);
 
+  const inspectorRef = useRef<HTMLElement>(null);
+
+  // On one-column screens the inspector sits above the batch list, so bring it into view.
   const handleCardSelect = useCallback((serial: string) => {
 
     setSelectedSerial(serial);
     setActiveInspectedSerial(serial);
+    const inspector = inspectorRef.current;
+    if (inspector && inspector.getBoundingClientRect().top < 0) {
+      inspector.scrollIntoView({ block: "start" });
+      inspector.focus({ preventScroll: true });
+    }
   }, []);
 
   const handleClearSelectedSerial = useCallback(() => {
@@ -36,7 +44,7 @@ export function CardsAdminControl() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start w-full">
       {/* Right Column: Individual Card Inspection & 1-Card Print Preview */}
-      <section aria-label="Individual Card Inspection Control" className="w-full lg:col-span-7">
+      <section ref={inspectorRef} tabIndex={-1} aria-label="Card inspector" className="w-full scroll-mt-20 focus:outline-none lg:col-span-7">
         <CardInspectorCard
           selectedSerial={selectedSerial}
           onClearSelectedSerial={handleClearSelectedSerial}

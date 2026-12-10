@@ -74,11 +74,11 @@ export function SimpleSelect({
         aria-controls={optionsId}
         onClick={() => setIsOpen(!isOpen)}
         aria-label={ariaLabel}
-        className={`w-full px-3 py-2 text-left border rounded min-h-[44px] flex items-center justify-between transition-colors bg-white touch-manipulation select-none ${
+        className={`w-full px-3 py-2 text-left border rounded min-h-[44px] flex items-center justify-between transition-colors bg-(--card) touch-manipulation select-none ${
           isOpen ? "border-neutral-900 ring-1 ring-neutral-900" : "border-neutral-300 hover:border-neutral-700"
         }`}
       >
-        <span className={`text-sm truncate ${value ? "text-neutral-900 font-medium font-mono" : "text-neutral-700"}`}>
+        <span className={`text-base truncate ${value ? "text-neutral-900 font-medium" : "text-neutral-500"}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
@@ -90,7 +90,7 @@ export function SimpleSelect({
 
       {/* Popover Menu Panel without search bar */}
       {isOpen && (
-        <div id={optionsId} role="listbox" aria-label={ariaLabel || placeholder} className="absolute z-50 left-0 right-0 mt-1.5 border border-neutral-900 rounded-lg shadow-xl bg-white overflow-hidden flex flex-col max-h-56 overflow-y-auto divide-y divide-neutral-100">
+        <div id={optionsId} role="listbox" aria-label={ariaLabel || placeholder} className="absolute z-50 left-0 right-0 mt-1.5 border border-neutral-900 rounded-lg shadow-xl bg-(--card) overflow-hidden flex flex-col max-h-56 overflow-y-auto divide-y divide-neutral-100">
           {options.map((opt) => {
             const isSelected = opt.value === value;
             return (
@@ -100,7 +100,7 @@ export function SimpleSelect({
                 key={opt.value}
                 type="button"
                 onClick={() => handleSelect(opt.value)}
-                className="w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between hover:bg-neutral-50 transition-colors min-h-[44px] font-mono font-medium touch-manipulation select-none"
+                className="w-full px-3.5 py-2.5 text-left text-base sm:text-sm flex items-center justify-between hover:bg-neutral-100 transition-colors min-h-[44px] font-medium touch-manipulation select-none"
               >
                 <span className={isSelected ? "font-bold text-neutral-900" : "text-neutral-700"}>
                   {opt.label}

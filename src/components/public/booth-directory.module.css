@@ -81,12 +81,12 @@
 .viewIntro h2 { font-family: var(--font-display), sans-serif; font-size: 34px; font-weight: 850; font-stretch: 80%; line-height: 0.98; }
 .viewIntro p { margin-top: 10px; max-width: 56ch; font-size: 16px; color: var(--muted); }
 
-.mapFrame { min-width: 0; padding: 12px; background: var(--card); border: 1.5px solid var(--hair); border-radius: 6px; }
+.mapFrame { min-width: 0; max-width: 100%; overflow-x: auto; padding: 12px; background: var(--card); border: 1.5px solid var(--hair); border-radius: 6px; }
 
-.pendingMap { display: grid; justify-items: start; gap: 14px; }
+.pendingMap { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 14px; }
 .pendingMap h2 { max-width: 16ch; font-family: var(--font-display), sans-serif; font-size: 34px; font-weight: 850; font-stretch: 80%; line-height: 0.98; }
 .pendingMap > p { max-width: 50ch; font-size: 16px; color: var(--muted); }
-.preview { width: 100%; margin-top: 18px; border-top: 2px solid var(--ink); }
+.preview { width: 100%; min-width: 0; max-width: 100%; margin-top: 18px; border-top: 2px solid var(--ink); }
 .preview summary { display: flex; align-items: center; min-height: 52px; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
 .preview[open] summary { margin-bottom: 12px; }
 

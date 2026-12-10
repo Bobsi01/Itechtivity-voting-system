@@ -6,6 +6,7 @@ import { StaffMasthead } from "@/components/staff/staff-masthead";
 import theme from "@/components/public/public-theme.module.css";
 import { publicFontVariables } from "../public-fonts";
 import { getAllReleases, type VersionRelease } from "@/lib/version/releases";
+import { SimpleSelect } from "@/components/ui/simple-select";
 
 export default function NotificationsPage() {
 
@@ -23,8 +24,19 @@ export default function NotificationsPage() {
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 items-start">
+        <div className="md:hidden">
+          <SimpleSelect
+            value={currentRelease?.version ?? ""}
+            onChange={setSelectedVersion}
+            ariaLabel="Release version"
+            options={releases.map((release) => ({
+              value: release.version,
+              label: `${release.version}, ${release.releaseDate}${release.isLatest ? " (latest)" : ""}`,
+            }))}
+          />
+        </div>
         <aside
-          className="md:col-span-4 space-y-3 md:sticky md:top-6 self-start"
+          className="hidden md:block md:col-span-4 space-y-3 md:sticky md:top-6 self-start"
           aria-label="Release versions list"
         >
           <div className="border-b-2 border-neutral-900 pb-2 flex items-baseline justify-between">
@@ -89,7 +101,7 @@ export default function NotificationsPage() {
 
               {/* Highlighted Major Updates */}
               <div className="space-y-2.5">
-                <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
+                <h3 className="font-(family-name:--font-display) text-lg font-extrabold text-neutral-900">
                   Highlights
                 </h3>
                 <ul className="divide-y divide-neutral-200 border-y border-neutral-200">
@@ -107,7 +119,7 @@ export default function NotificationsPage() {
 
               {/* Detailed Changes & Point Allocations */}
               <div className="space-y-2.5">
-                <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
+                <h3 className="font-(family-name:--font-display) text-lg font-extrabold text-neutral-900">
                   Changes and points
                 </h3>
                 <div className="divide-y divide-neutral-200 border-y border-neutral-200">
@@ -127,7 +139,7 @@ export default function NotificationsPage() {
 
               {/* Contributors Section */}
               <div className="space-y-2.5">
-                <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
+                <h3 className="font-(family-name:--font-display) text-lg font-extrabold text-neutral-900">
                   Contributors
                 </h3>
                 <div className="flex flex-wrap gap-2.5">
@@ -141,7 +153,7 @@ export default function NotificationsPage() {
                           {contrib.name}
                         </span>
                         {contrib.role && (
-                          <span className="text-xs text-neutral-700 font-mono">
+                          <span className="text-xs text-neutral-700">
                             {contrib.role}
                           </span>
                         )}

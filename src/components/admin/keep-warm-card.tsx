@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, Clock, Cpu, Power } from 'lucide-react';
+import { ActionMenu } from '@/components/ui/action-menu';
+import { ConfirmDialog } from '@/components/staff/staff-ui';
 
 interface KeepWarmState {
   keepWarmEnabled: boolean;
@@ -63,6 +65,7 @@ export function KeepWarmCard() {
   const [state, setState] = useState<KeepWarmState | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [pendingAction, setPendingAction] = useState<KeepWarmAction | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<'enable' | 'disable' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -167,115 +170,101 @@ export function KeepWarmCard() {
     state?.liveRuntimeSpecification ||
     (isEnabled ? state?.keepWarmActiveSpec || 's-4vcpu-4gb' : state?.keepWarmIdleSpec || 's-0.5vcpu-512mb');
 
+  const statusLabel = isLoading
+    ? 'Checking'
+    : isEnabled
+      ? `Event mode on, shuts off in ${formatCountdown(state?.keepWarmExpiresAt ?? null, nowMs)}`
+      : 'Idle';
+  const pingLabel =
+    state?.keepWarmLastLatencyMs !== null && state?.keepWarmLastLatencyMs !== undefined
+      ? `Last ping ${state.keepWarmLastLatencyMs} ms, ${formatLastPingTime(state.keepWarmLastPingAt)}`
+      : 'No ping recorded yet';
+  const isBusy = isLoading || pendingAction !== null;
+
   return (
-    <div className="border border-neutral-300 rounded-lg bg-white p-4 sm:p-6 space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="border border-neutral-300 rounded p-2.5 text-neutral-900 flex-shrink-0">
-            <Cpu className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold text-neutral-900">
-              Event performance mode (4 vCPU, 4 GB)
+    <section aria-labelledby="keep-warm-heading" className="rounded-md border border-neutral-300 bg-(--card)">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Cpu aria-hidden="true" className="size-5 shrink-0 text-neutral-700" />
+          <div className="min-w-0">
+            <h2 id="keep-warm-heading" className="text-sm font-semibold text-neutral-900">
+              Site performance
             </h2>
-            <p className="text-xs font-mono text-neutral-700">
-              Scales SSR compute between {state?.keepWarmActiveSpec || 's-4vcpu-4gb'} and{' '}
-              {state?.keepWarmIdleSpec || 's-0.5vcpu-512mb'} with 2-minute keep-warm pings.
+            <p className="text-sm text-neutral-700" aria-live="polite">
+              <span className="font-semibold text-neutral-900">{statusLabel}</span>
+              <span className="font-mono tabular-nums">{isLoading ? '' : ` (${displayedSpec})`}</span>
             </p>
           </div>
         </div>
 
-        <span className="self-start sm:self-center border-[1.5px] border-neutral-900 rounded-full px-2.5 py-1 text-xs font-semibold text-neutral-900">
-          {isLoading ? 'Checking' : isEnabled ? 'Active' : 'Idle'}
-        </span>
+        <ActionMenu
+          label={pendingAction ? 'Updating...' : 'Event mode'}
+          triggerIcon={pendingAction ? Clock : undefined}
+          header={
+            <span className="flex items-center gap-2">
+              <Activity aria-hidden="true" className="size-4" />
+              {pingLabel}
+            </span>
+          }
+          groups={[
+            {
+              items: [
+                {
+                  label: 'Turn on for 10 hours',
+                  hint: `Scales the site to ${state?.keepWarmActiveSpec || 's-4vcpu-4gb'} for the event day.`,
+                  icon: Power,
+                  disabled: isBusy,
+                  onSelect: () => setPendingConfirm('enable'),
+                },
+                {
+                  label: 'Extend by 2 hours',
+                  icon: Clock,
+                  disabled: isBusy || !isEnabled,
+                  onSelect: () => void handleAction('extend'),
+                },
+                {
+                  label: 'Turn off now',
+                  hint: `Scales back to ${state?.keepWarmIdleSpec || 's-0.5vcpu-512mb'}.`,
+                  icon: Power,
+                  tone: 'danger',
+                  disabled: isBusy || !isEnabled,
+                  onSelect: () => setPendingConfirm('disable'),
+                },
+              ],
+            },
+          ]}
+        />
       </div>
 
       {errorMessage && (
-        <div
-          role="alert"
-          className="border border-neutral-900 bg-neutral-50 rounded p-3 text-xs font-mono text-neutral-900"
-        >
+        <p role="alert" className="border-t border-neutral-200 px-4 py-2.5 text-sm text-neutral-900">
           {errorMessage}
-        </div>
+        </p>
       )}
+
+      <ConfirmDialog
+        isOpen={pendingConfirm !== null}
+        title={pendingConfirm === 'enable' ? 'Turn on event mode?' : 'Turn off event mode?'}
+        body={
+          pendingConfirm === 'enable'
+            ? `The site scales up to ${state?.keepWarmActiveSpec || 's-4vcpu-4gb'} for 10 hours, which costs more on the Appwrite plan. It turns itself off when the time runs out.`
+            : `The site scales back to ${state?.keepWarmIdleSpec || 's-0.5vcpu-512mb'} now. Pages may load slower under event-day traffic.`
+        }
+        confirmLabel={pendingConfirm === 'enable' ? 'Turn on' : 'Turn off'}
+        isBusy={isBusy}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm;
+          setPendingConfirm(null);
+          if (action) void handleAction(action);
+        }}
+      />
 
       {state?.siteScopeError && (
-        <div className="border border-neutral-300 bg-neutral-50 rounded p-3 text-xs font-mono text-neutral-700">
-          Live site spec unavailable: {state.siteScopeError}
-        </div>
+        <p className="border-t border-neutral-200 px-4 py-2.5 text-sm text-neutral-700">
+          The live site size could not be read, so the expected size is shown. This is normal when running locally.
+        </p>
       )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="border border-neutral-300 rounded p-3 bg-neutral-50 space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-neutral-700">
-            <Cpu className="w-4 h-4 text-neutral-900" />
-            <span>Runtime Spec</span>
-          </div>
-          <p className="text-sm font-mono font-bold text-neutral-900">
-            {isLoading ? '...' : displayedSpec}
-          </p>
-        </div>
-
-        <div className="border border-neutral-300 rounded p-3 bg-neutral-50 space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-neutral-700">
-            <Clock className="w-4 h-4 text-neutral-900" />
-            <span>Auto-Shutoff</span>
-          </div>
-          <p className="text-sm font-mono font-bold text-neutral-900">
-            {isLoading
-              ? '...'
-              : isEnabled
-                ? formatCountdown(state?.keepWarmExpiresAt ?? null, nowMs)
-                : 'Standby'}
-          </p>
-        </div>
-
-        <div className="border border-neutral-300 rounded p-3 bg-neutral-50 space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-neutral-700">
-            <Activity className="w-4 h-4 text-neutral-900" />
-            <span>Last Warm Ping</span>
-          </div>
-          <p className="text-sm font-mono font-bold text-neutral-900">
-            {isLoading
-              ? '...'
-              : state?.keepWarmLastLatencyMs !== null && state?.keepWarmLastLatencyMs !== undefined
-                ? `${state.keepWarmLastLatencyMs} ms (${formatLastPingTime(state.keepWarmLastPingAt)})`
-                : 'No ping recorded'}
-          </p>
-        </div>
-      </div>
-
-      <div className="flex flex-col sm:flex-row gap-3 pt-1">
-        <button
-          type="button"
-          disabled={isLoading || pendingAction !== null}
-          onClick={() => handleAction('enable')}
-          className="flex min-h-[44px] flex-1 select-none touch-manipulation items-center justify-center gap-2 rounded border border-neutral-900 bg-neutral-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition-transform active:scale-[0.98] disabled:opacity-50"
-        >
-          <Power className="w-4 h-4" />
-          <span>{pendingAction === 'enable' ? 'Scaling Up...' : 'Enable 10h Event Mode'}</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={isLoading || pendingAction !== null || !isEnabled}
-          onClick={() => handleAction('extend')}
-          className="flex min-h-[44px] flex-1 select-none touch-manipulation items-center justify-center gap-2 rounded border border-neutral-900 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white active:scale-[0.98] disabled:opacity-50"
-        >
-          <Clock className="w-4 h-4" />
-          <span>{pendingAction === 'extend' ? 'Extending...' : 'Extend +2h'}</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={isLoading || pendingAction !== null || !isEnabled}
-          onClick={() => handleAction('disable')}
-          className="flex min-h-[44px] flex-1 select-none touch-manipulation items-center justify-center gap-2 rounded border border-neutral-300 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-900 transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white active:scale-[0.98] disabled:opacity-50"
-        >
-          <Power className="w-4 h-4" />
-          <span>{pendingAction === 'disable' ? 'Scaling Down...' : 'Disable & Scale Down'}</span>
-        </button>
-      </div>
-    </div>
+    </section>
   );
 }

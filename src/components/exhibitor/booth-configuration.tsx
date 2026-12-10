@@ -15,6 +15,8 @@ import {
   AlertCircle,
   Image as ImageIcon,
 } from "lucide-react";
+import { staffButton } from "@/components/staff/staff-ui";
+import { toSafeWebUrl } from "@/lib/utils/format";
 import { toast } from "sonner";
 import { VenueFloorMap } from "@/components/public/venue-floor-map";
 
@@ -236,70 +238,26 @@ export function BoothConfiguration() {
               Your Booth Info
             </h2>
           </div>
-          <span className="text-xs font-mono border border-neutral-300 px-2 py-0.5 rounded text-neutral-700 whitespace-nowrap shrink-0">
-            Managed by Admin
-          </span>
+          <span className="text-xs text-neutral-600 whitespace-nowrap shrink-0">Set by admin</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          {/* Booth Code */}
-          <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-xs text-neutral-600 block">
-              Booth Code
-            </span>
-            <span className="font-mono text-sm font-bold text-neutral-900 block truncate">
-              {booth.code}
-            </span>
-          </div>
-
-          {/* Map Slot with Visual Badge */}
-          <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-xs text-neutral-600 block">
-              Floor Map Slot
-            </span>
-            <div className="flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-neutral-700 flex-shrink-0" />
-              <span className="font-mono text-xs font-bold border border-neutral-900 px-1.5 py-0.5 rounded text-neutral-900">
-                {booth.mapSlot || "Unassigned"}
-              </span>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-5">
+          {[
+            { label: "Booth code", value: booth.code, mono: true },
+            { label: "Floor slot", value: booth.mapSlot || "Not assigned", mono: true },
+            { label: "Table", value: booth.tableNumber || "Not assigned", mono: false },
+            { label: "Program", value: booth.programCode || "General CSD", mono: false },
+            { label: "Award category", value: booth.capstoneCategory, mono: false },
+          ].map((item) => (
+            <div key={item.label} className="min-w-0 border-l-2 border-neutral-300 pl-3">
+              <dt className="text-xs text-neutral-600">{item.label}</dt>
+              <dd className={`select-text break-words text-sm font-semibold text-neutral-900 ${item.mono ? "font-mono" : ""}`}>{item.value}</dd>
             </div>
-          </div>
-
-          {/* Table Assignment */}
-          <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-xs text-neutral-600 block">
-              Table Number
-            </span>
-            <span className="font-mono text-xs font-semibold text-neutral-900 block truncate">
-              {booth.tableNumber || "Unassigned"}
-            </span>
-          </div>
-
-          {/* Degree Program */}
-          <div className="border border-neutral-200 p-2.5 rounded space-y-1">
-            <span className="text-xs text-neutral-600 block">
-              Academic Program
-            </span>
-            <span className="font-mono text-xs font-semibold text-neutral-900 block truncate">
-              {booth.programCode || "General CSD"}
-            </span>
-          </div>
-
-          {/* Capstone Category */}
-          <div className="border border-neutral-200 p-2.5 rounded space-y-1 sm:col-span-2 lg:col-span-1">
-            <span className="text-xs text-neutral-600 block">
-              Award Category
-            </span>
-            <span className="font-mono text-xs font-semibold text-neutral-900 block break-words">
-              {booth.capstoneCategory}
-            </span>
-          </div>
-        </div>
+          ))}
+        </dl>
 
         <p className="text-xs text-neutral-600">
-          {booth.mapSlot
-            ? `Assigned to floor slot ${booth.mapSlot}. Contact event administrators to update booth assignments.`
-            : "No floor map slot assigned yet. Contact event administrators to reserve a floor location or update assignments."}
+          Only an admin can change these. Ask the event desk if something is wrong.
         </p>
 
         <details className="group border-t border-neutral-200 pt-3">
@@ -405,11 +363,13 @@ export function BoothConfiguration() {
                 value={websiteUrl}
                 onChange={(e) => setWebsiteUrl(e.target.value)}
                 placeholder="https://example.com/project"
+                pattern="https?://.+"
+                title="Start the link with http:// or https://"
                 className="w-full pl-3 pr-10 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
-              {websiteUrl.trim() && (
+              {toSafeWebUrl(websiteUrl) && (
                 <a
-                  href={websiteUrl}
+                  href={toSafeWebUrl(websiteUrl) ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
@@ -441,7 +401,7 @@ export function BoothConfiguration() {
               className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
             />
             <p className="text-xs font-mono text-neutral-700">
-              Formatted author list shown to attendees. To grant teammates login access to scan, use the Co-Exhibitors section below.
+              Formatted author list shown to attendees. To grant teammates login access to scan, use Add teammate below.
             </p>
           </div>
 
@@ -583,11 +543,13 @@ export function BoothConfiguration() {
         </div>
 
         {/* Add New Co-Exhibitor Form */}
-        <form onSubmit={handleCreateMember} className="border-t border-neutral-200 pt-4 space-y-3 text-xs">
-          <div className="flex items-center gap-1.5 text-neutral-800 font-bold uppercase tracking-wider text-xs">
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Add New Co-Exhibitor Account</span>
-          </div>
+        <details className="group border-t border-neutral-200 pt-2">
+          <summary className={`${staffButton.secondary} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+            <UserPlus aria-hidden="true" />
+            <span>Add teammate</span>
+            <ChevronDown aria-hidden="true" className="transition-transform group-open:rotate-180" />
+          </summary>
+        <form onSubmit={handleCreateMember} className="pt-4 space-y-3 text-sm">
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* Full Name */}
@@ -604,7 +566,7 @@ export function BoothConfiguration() {
                 value={newMemberName}
                 onChange={(e) => setNewMemberName(e.target.value)}
                 placeholder="Maria Santos"
-                className="w-full px-3 py-2 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
 
@@ -620,7 +582,7 @@ export function BoothConfiguration() {
                 value={newMemberEmail}
                 onChange={(e) => setNewMemberEmail(e.target.value)}
                 placeholder="santos.m@ucc.edu.ph"
-                className="w-full px-3 py-2 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
 
@@ -638,7 +600,7 @@ export function BoothConfiguration() {
                 value={newMemberPassword}
                 onChange={(e) => setNewMemberPassword(e.target.value)}
                 placeholder="Min 6 characters"
-                className="w-full px-3 py-2 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
           </div>
@@ -647,22 +609,23 @@ export function BoothConfiguration() {
             <button
               type="submit"
               disabled={isCreatingMember}
-              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 text-sm font-semibold rounded transition-all active:scale-[0.98] inline-flex items-center justify-center gap-1.5 disabled:opacity-50 touch-manipulation select-none flex-shrink-0"
+              className={`${staffButton.ink} w-full sm:w-auto`}
             >
               {isCreatingMember ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Adding Teammate...</span>
+                  <span>Adding...</span>
                 </>
               ) : (
                 <>
                   <CheckCircle className="w-4 h-4" />
-                  <span>Add Teammate</span>
+                  <span>Create account</span>
                 </>
               )}
             </button>
           </div>
         </form>
+        </details>
       </section>
     </div>
   );

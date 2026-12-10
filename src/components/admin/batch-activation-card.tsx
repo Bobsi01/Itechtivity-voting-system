@@ -9,6 +9,7 @@ import {
   ChevronUp,
   ArrowRight,
 } from "lucide-react";
+import { staffButton } from "@/components/staff/staff-ui";
 
 export interface BatchCardItem {
   id: string;
@@ -142,11 +143,11 @@ export function BatchActivationCard({
         <div>
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-neutral-900 flex-shrink-0" />
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-              Print Batches
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+              Print batches
             </h2>
           </div>
-          <p className="text-xs font-mono text-neutral-600 mt-0.5">
+          <p className="text-sm text-neutral-600 mt-0.5 tabular-nums">
             { batches.length } Batches, { summary.totalActivated } / { summary.totalCards } Activated
           </p>
         </div>
@@ -156,10 +157,10 @@ export function BatchActivationCard({
           onClick={fetchBatchDirectory}
           disabled={isLoading}
           aria-label="Refresh batches list"
-          className="flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] min-w-[44px] touch-manipulation select-none flex-shrink-0"
+          title="Refresh batches"
+          className={staffButton.icon}
         >
-          <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
+          <RefreshCw aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : ""} />
         </button>
       </div>
 
@@ -175,7 +176,7 @@ export function BatchActivationCard({
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search batch #, serial, or owner..."
+          placeholder="Batch, serial, or owner"
           aria-label="Filter batches or card serials"
           className="w-full pl-9 pr-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 font-mono min-h-[44px]"
         />
@@ -274,7 +275,7 @@ export function BatchActivationCard({
                                   isSelected ? "text-neutral-200" : "text-neutral-600"
                                 }`}
                               >
-                               , {card.buyerName}
+                               {card.buyerName}
                               </span>
                             )}
                           </div>

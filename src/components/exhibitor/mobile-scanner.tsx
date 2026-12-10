@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { CheckCircle2, AlertCircle, AlertTriangle, RefreshCw, ArrowRight, History, Search, Keyboard, Award } from "lucide-react";
+import { staffButton } from "@/components/staff/staff-ui";
 import { QrScanner } from "@/components/ui/qr-scanner";
 import { toast } from "sonner";
 import {
@@ -33,6 +34,11 @@ export function MobileScanner() {
   const [scanSearchQuery, setScanSearchQuery] = useState("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showManualInput, setShowManualInput] = useState<boolean>(false);
+
+  // Opening manual entry from the scan menu moves focus to the stub field.
+  useEffect(() => {
+    if (showManualInput) document.getElementById("manual-stub-input")?.focus();
+  }, [showManualInput]);
   const [manualInputText, setManualInputText] = useState<string>("");
   const [isVotingOpen, setIsVotingOpen] = useState<boolean>(true);
 
@@ -269,11 +275,13 @@ export function MobileScanner() {
           {boothData && <BoothSticker code={boothData.code} size="regular" />}
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold text-neutral-900 line-clamp-2 break-words">
-              {boothData ? boothData.projectTitle : "Loading booth..."}
+              {boothData ? boothData.projectTitle : <span className="block h-5 w-3/4 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none" aria-label="Loading booth" />}
             </h2>
-            <p className="text-xs text-neutral-600 font-mono mt-0.5 select-text">
-              Table: {boothData?.tableNumber || "Main Hall"}
-            </p>
+            {boothData && (
+              <p className="text-xs text-neutral-600 font-mono mt-0.5 select-text">
+                Table: {boothData.tableNumber || "Main Hall"}
+              </p>
+            )}
           </div>
 
           <button
@@ -306,7 +314,17 @@ export function MobileScanner() {
       </div>
 
       {isVotingOpen ? (
-        <QrScanner onDecode={handleProcessScan} />
+        <QrScanner
+          onDecode={handleProcessScan}
+          moreActions={[
+            {
+              label: showManualInput ? "Hide manual entry" : "Type stub serial and PIN",
+              hint: "For stubs the camera cannot read.",
+              icon: Keyboard,
+              onSelect: () => setShowManualInput(!showManualInput),
+            },
+          ]}
+        />
       ) : (
         <div className="border border-neutral-300 rounded-lg p-8 text-center bg-white space-y-2 min-h-[220px] flex flex-col items-center justify-center">
           <AlertTriangle className="w-8 h-8 text-neutral-700" />
@@ -352,16 +370,6 @@ export function MobileScanner() {
         </div>
       )}
 
-      <button
-        type="button"
-        aria-expanded={showManualInput}
-        onClick={() => setShowManualInput(!showManualInput)}
-        className="min-h-11 w-full border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 rounded px-3 py-2 flex items-center justify-center gap-1.5 text-sm font-semibold transition-colors touch-manipulation select-none"
-      >
-        <Keyboard className="w-4 h-4" />
-        <span>{showManualInput ? "Hide Manual Entry" : "Manual Stub Entry"}</span>
-      </button>
-
       {/* Manual Stub Token Input Form */}
       {showManualInput && (
         <form
@@ -375,7 +383,7 @@ export function MobileScanner() {
         >
           <div className="space-y-1">
             <label htmlFor="manual-stub-input" className="text-sm font-semibold text-neutral-900">
-              Stub Serial + PIN or QR Token
+              Stub serial and PIN
             </label>
             <p className="text-xs text-neutral-600">
               Type the Stub Serial and 8-character PIN printed on the stub (Serial.PIN) or paste the QR token.
@@ -396,7 +404,7 @@ export function MobileScanner() {
           <button
             type="submit"
             disabled={!isVotingOpen || isSubmitting || !manualInputText.trim()}
-            className="w-full py-2.5 px-4 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded font-semibold text-sm transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center justify-center gap-1.5 touch-manipulation select-none"
+            className={`${staffButton.ink} w-full disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-800 disabled:opacity-100`}
           >
             {!isVotingOpen ? "Voting is frozen" : isSubmitting ? "Recording vote..." : "Record vote"}
             <ArrowRight className="w-4 h-4" />
@@ -412,6 +420,7 @@ export function MobileScanner() {
             <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
+                aria-pressed={activeTallyTab === "tally"}
                 onClick={() => setActiveTallyTab("tally")}
                 className={`text-sm px-2.5 sm:px-3 py-2 rounded font-semibold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
                   activeTallyTab === "tally"
@@ -424,6 +433,7 @@ export function MobileScanner() {
               </button>
               <button
                 type="button"
+                aria-pressed={activeTallyTab === "history"}
                 onClick={() => setActiveTallyTab("history")}
                 className={`text-sm px-2.5 sm:px-3 py-2 rounded font-semibold transition-colors min-h-[44px] flex items-center gap-1.5 whitespace-nowrap touch-manipulation select-none ${
                   activeTallyTab === "history"
@@ -439,21 +449,29 @@ export function MobileScanner() {
               </button>
             </div>
 
-            <span className="font-mono tabular-nums text-sm font-bold text-neutral-900 select-text whitespace-nowrap shrink-0">
-              {boothData?.totalVotes ?? 0} {(boothData?.totalVotes ?? 0) === 1 ? "Vote" : "Votes"}
-            </span>
+            {boothData && (
+              <span className="font-mono tabular-nums text-sm font-bold text-neutral-900 select-text whitespace-nowrap shrink-0">
+                {boothData.totalVotes} {boothData.totalVotes === 1 ? "vote" : "votes"}
+              </span>
+            )}
           </div>
 
           {activeTallyTab === "tally" ? (
             <div className="space-y-1.5 divide-y divide-neutral-200">
-              {!boothData || boothData.awardTallies.length === 0 ? (
-                <p className="text-xs text-neutral-700 text-center py-2">
-                  No votes recorded yet for this booth.
+              {!boothData ? (
+                <div aria-hidden="true" className="space-y-2 pt-1">
+                  {[0, 1, 2].map((index) => (
+                    <div key={index} className="h-6 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none" />
+                  ))}
+                </div>
+              ) : boothData.awardTallies.length === 0 ? (
+                <p className="text-sm text-neutral-700 text-center py-2">
+                  No votes yet. Scan a stub to record the first one.
                 </p>
               ) : (
                 boothData.awardTallies.map((tally) => (
                   <div key={tally.slotNumber} className="pt-1.5 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-neutral-800 font-medium min-w-0 truncate text-sm">
+                    <span className="text-neutral-800 font-medium min-w-0 break-words text-sm">
                       <span className="font-(family-name:--font-display) font-extrabold text-neutral-900 mr-2">{tally.slotNumber}</span>
                       {tally.awardTitle}
                     </span>
@@ -476,7 +494,7 @@ export function MobileScanner() {
                   aria-label="Search stub serial or award"
                   value={scanSearchQuery}
                   onChange={(e) => setScanSearchQuery(e.target.value)}
-                  placeholder="Search stub serial or award..."
+                  placeholder="Stub or award"
                   className="w-full pl-9 pr-3 py-2 text-base font-mono placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
                 />
               </div>
@@ -500,7 +518,7 @@ export function MobileScanner() {
                       <div key={`${scan.scannedAt}-${idx}`} className="py-2 flex items-center justify-between text-xs">
                         <div className="min-w-0 pr-2">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-neutral-900 truncate">{scan.awardTitle}</span>
+                            <span className="font-bold text-neutral-900 break-words">{scan.awardTitle}</span>
                             {scan.slotNumber && (
                               <span className="font-mono text-xs border border-neutral-300 px-1 rounded text-neutral-700 shrink-0">
                                 Slot {scan.slotNumber}

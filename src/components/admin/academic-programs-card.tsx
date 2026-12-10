@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { BookOpen, ChevronDown, Plus, Trash2, Check, RefreshCw, X } from "lucide-react";
+import { ActionMenu } from "@/components/ui/action-menu";
+import { ConfirmDialog, staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
 
 interface AcademicProgramItem {
@@ -125,46 +127,37 @@ export function AcademicProgramsCard() {
   };
 
   return (
-    <div className="border border-neutral-300 rounded-lg p-5 space-y-5 bg-white">
-      {/* Header Bar */}
-      <div className="flex items-center justify-between border-b border-neutral-300 pb-3">
-        <div className="flex items-center gap-2.5">
-          <BookOpen className="w-5 h-5 text-neutral-800" strokeWidth={1.75} />
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-neutral-900">
-              Academic Degree Programs
-            </h2>
-            <p className="text-xs text-neutral-600">
-              Configured programs appear in the registration desk dropdown picker.
-            </p>
-          </div>
-        </div>
-
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm text-neutral-700">
+          Active programs appear in the registration desk picker.
+        </p>
         <button
           type="button"
           onClick={fetchPrograms}
           disabled={isLoading}
-          className="p-2.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
           aria-label="Refresh programs"
+          title="Refresh programs"
+          className={staffButton.icon}
         >
-          <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+          <RefreshCw aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : ""} />
         </button>
       </div>
 
       {/* 2-Column Responsive Layout for Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Column 1: Add New Program Form */}
-        <details className="group border border-neutral-300 rounded-lg bg-white">
+        <details className="group rounded-md border border-neutral-300 bg-(--card)">
           <summary className="min-h-11 px-4 py-3 flex items-center justify-between gap-2 cursor-pointer font-semibold text-base tracking-tight text-neutral-900 list-none [&::-webkit-details-marker]:hidden touch-manipulation select-none">
-            <span>Add Academic Program</span>
+            <span className="flex items-center gap-2"><Plus aria-hidden="true" className="size-4" />Add a program</span>
             <ChevronDown className="w-4 h-4 text-neutral-700 flex-shrink-0 transition-transform group-open:rotate-180" />
           </summary>
         <form onSubmit={handleCreateProgram} className="border-t border-neutral-200 p-4 space-y-3">
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="academic-programs-card-field-1">
-                Abbreviation / Code *
+              <label className="text-sm font-semibold text-neutral-900" htmlFor="academic-programs-card-field-1">
+                Code
               </label>
               <input
                 id="academic-programs-card-field-1"
@@ -179,8 +172,8 @@ export function AcademicProgramsCard() {
             </div>
 
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-semibold text-neutral-700 uppercase tracking-wider" htmlFor="academic-programs-card-field-2">
-                Full Program Degree Name *
+              <label className="text-sm font-semibold text-neutral-900" htmlFor="academic-programs-card-field-2">
+                Full name
               </label>
               <input
                 id="academic-programs-card-field-2"
@@ -196,17 +189,17 @@ export function AcademicProgramsCard() {
           </div>
 
           <div className="flex justify-between items-center gap-2 pt-1">
-            <div className="text-xs text-neutral-600 font-mono min-w-0">
+            <div className="text-sm text-neutral-600 min-w-0">
               Preview: <strong className="font-bold text-neutral-900">{newCode ? `${newCode} - ${newName || "Full Degree Name"}` : "BSCS - BS in Computer Science"}</strong>
             </div>
 
             <button
               type="submit"
               disabled={isSubmitting || !newCode.trim() || !newName.trim()}
-              className="px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 rounded font-semibold text-sm transition-all active:scale-[0.98] disabled:opacity-40 min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none whitespace-nowrap shrink-0"
+              className={staffButton.ink}
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>{isSubmitting ? "Adding..." : "Add Program"}</span>
+              <span>{isSubmitting ? "Adding..." : "Add program"}</span>
             </button>
           </div>
         </form>
@@ -214,58 +207,57 @@ export function AcademicProgramsCard() {
         </details>
 
         {/* Column 2: Existing Programs Table */}
-        <div className="border border-neutral-300 rounded-lg overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-neutral-300 bg-white flex items-center justify-between text-xs font-mono text-neutral-700">
-            <span>Degree Programs ({programs.filter((program) => program.isActive).length} active / {programs.length} total)</span>
-
+        <div className="rounded-md border border-neutral-300 bg-(--card) overflow-hidden">
+          <div className="flex flex-wrap items-baseline gap-x-2 border-b border-dashed border-neutral-300 px-4 py-3">
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">Programs</h2>
+            <span className="text-sm text-neutral-600 tabular-nums">
+              {programs.filter((program) => program.isActive).length} of {programs.length} active
+            </span>
           </div>
 
           {programs.length === 0 ? (
-            <div className="p-8 text-center text-xs text-neutral-600 font-mono">
-              No academic programs configured.
+            <div className="p-8 text-center text-sm text-neutral-700">
+              No programs yet. Add one so the desk can pick it.
             </div>
           ) : (
             <div className="divide-y divide-neutral-200">
             {programs.map((prog) => (
               <div
                 key={prog.id}
-                className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                className="flex items-center justify-between gap-3 px-4 py-3"
               >
-                <div className="min-w-0 flex items-center gap-3">
-                  <span className="font-mono text-xs font-bold border border-neutral-300 px-2.5 py-1 rounded text-neutral-900 select-text">
-                    {prog.code}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-neutral-900 select-text">
-                      {prog.name}
-                    </p>
-
-                  </div>
+                <div className="min-w-0">
+                  <p className="select-text text-sm font-semibold text-neutral-900">
+                    <span className="mr-2 font-mono">{prog.code}</span>
+                    {prog.name}
+                  </p>
+                  <p className="text-xs text-neutral-600">{prog.isActive ? "Shown in the desk picker" : "Hidden from the desk picker"}</p>
                 </div>
-
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(prog.id, prog.isActive)}
-                    className={`px-3 py-1.5 border rounded text-xs font-semibold transition-colors min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none ${
-                      prog.isActive
-                        ? "border-neutral-900 text-neutral-900"
-                        : "border-neutral-300 text-neutral-600"
-                    }`}
-                  >
-                    {prog.isActive ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
-                    <span>{prog.isActive ? "Active in Picker" : "Disabled"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setProgramToDelete({ id: prog.id, code: prog.code })}
-                    className="p-2 border border-neutral-300 bg-white text-neutral-900 hover:border-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-800 rounded min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
-                    aria-label={`Delete ${prog.code}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                <ActionMenu
+                  label={`Actions for ${prog.code}`}
+                  iconOnly
+                  groups={[
+                    {
+                      items: [
+                        {
+                          label: prog.isActive ? "Hide from picker" : "Show in picker",
+                          icon: prog.isActive ? X : Check,
+                          onSelect: () => void handleToggleActive(prog.id, prog.isActive),
+                        },
+                      ],
+                    },
+                    {
+                      items: [
+                        {
+                          label: "Delete program",
+                          icon: Trash2,
+                          tone: "danger",
+                          onSelect: () => setProgramToDelete({ id: prog.id, code: prog.code }),
+                        },
+                      ],
+                    },
+                  ]}
+                />
               </div>
             ))}
           </div>
@@ -273,44 +265,23 @@ export function AcademicProgramsCard() {
       </div>
     </div>
 
-    {/* Delete Program Confirmation Modal */}
-    {programToDelete && (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-program-dialog-title"
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
-      >
-        <div className="bg-white border border-neutral-300 rounded-lg max-w-md w-full p-6 space-y-4 shadow-lg">
-          <h3 id="delete-program-dialog-title" className="text-base font-bold text-neutral-900 uppercase">
-            Delete Academic Program?
-          </h3>
-          <p className="text-xs text-neutral-600 leading-relaxed font-mono">
-            Are you sure you want to delete program <strong className="text-neutral-900 font-bold">{programToDelete.code}</strong>? This action cannot be undone.
-          </p>
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setProgramToDelete(null)}
-              className="px-4 py-2 border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const target = programToDelete;
-                setProgramToDelete(null);
-                handleDeleteProgram(target.id, target.code);
-              }}
-              className="px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 active:bg-black rounded text-xs font-bold uppercase tracking-wider transition-colors min-h-[44px] touch-manipulation select-none"
-            >
-              Confirm Delete
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
+    <ConfirmDialog
+      isOpen={programToDelete !== null}
+      title="Delete this program?"
+      body={
+        <>
+          <strong className="font-mono text-neutral-900">{programToDelete?.code}</strong> is removed from the desk picker for good.
+          To keep it for later, hide it instead.
+        </>
+      }
+      confirmLabel="Delete program"
+      onCancel={() => setProgramToDelete(null)}
+      onConfirm={() => {
+        const target = programToDelete;
+        setProgramToDelete(null);
+        if (target) void handleDeleteProgram(target.id, target.code);
+      }}
+    />
   </div>
 );
 }

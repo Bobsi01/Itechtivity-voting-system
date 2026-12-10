@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   FileText,
   Search,
@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Copy,
 } from "lucide-react";
+import { staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
 import { subscribeToAuditEvents, createResilientPoller } from "@/lib/appwrite/client";
 
@@ -195,6 +196,8 @@ export function AuditTrailCard() {
 
   // Selected Log for Details Pane
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const lastOpenedLogIdRef = useRef<string | null>(null);
 
   const fetchLogs = useCallback(async () => {
 
@@ -320,6 +323,20 @@ export function AuditTrailCard() {
     }
   };
 
+  // On phones the detail replaces the list, so move focus with it and back again.
+  const selectedLogId = selectedLog?.id ?? null;
+  useEffect(() => {
+    if (selectedLogId) {
+      lastOpenedLogIdRef.current = selectedLogId;
+      detailHeadingRef.current?.focus();
+      return;
+    }
+    const previousId = lastOpenedLogIdRef.current;
+    if (previousId) {
+      document.querySelector<HTMLButtonElement>(`[data-log-id="${CSS.escape(previousId)}"]`)?.focus();
+    }
+  }, [selectedLogId]);
+
   return (
     <div className="border border-neutral-300 rounded-lg p-5 space-y-5 bg-white">
       {/* Header Bar */}
@@ -327,33 +344,30 @@ export function AuditTrailCard() {
         <div className="flex items-center gap-3">
           <FileText className="w-5 h-5 text-neutral-800 flex-shrink-0" strokeWidth={1.75} />
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-              System-Wide Audit & Activity Log Trail
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+              Audit trail
             </h2>
-            <p className="text-xs text-neutral-600 font-mono">
-              Immutable, chronological record of every system event, registration, and vote
+            <p className="text-sm text-neutral-600">
+              Every sign-in, sale, vote, and staff change, newest first.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             onClick={fetchLogs}
             disabled={isLoading}
-            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors"
-            aria-label="Refresh audit logs"
+            className={staffButton.icon}
+            aria-label="Refresh audit trail"
+            title="Refresh audit trail"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+            <RefreshCw aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : ""} />
           </button>
-
-          <button
-            type="button"
-            onClick={handleExportAuditCsv}
-            className="px-3 py-2 border border-neutral-900 hover:border-neutral-700 rounded text-xs font-bold text-neutral-900 flex items-center gap-1.5 transition-colors min-h-[44px]"
-          >
-            <Download className="w-4 h-4" />
-            <span>Export Log CSV</span>
+          <button type="button" onClick={handleExportAuditCsv} className={staffButton.secondary}>
+            <Download aria-hidden="true" />
+            <span>CSV</span>
+            <span className="sr-only">: download the audit trail</span>
           </button>
         </div>
       </div>
@@ -372,7 +386,7 @@ export function AuditTrailCard() {
             type="text"
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search serial, booth, or actor..."
+            placeholder="Serial, booth, or person"
             className="w-full pl-9 pr-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
           />
         </div>
@@ -387,18 +401,18 @@ export function AuditTrailCard() {
             name="auditResourceFilter"
             value={resourceFilter}
             onChange={(e) => handleResourceFilterChange(e.target.value)}
-            className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] bg-white"
+            className="w-full px-3 py-2.5 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] bg-(--card)"
           >
-            <option value="ALL">All Event Categories</option>
-            <option value="AUTH">Authentication & Sessions</option>
-            <option value="REGISTRATION">Registration & Card Binds</option>
-            <option value="VOTING">Voting & Scans</option>
-            <option value="PRODUCTION">Production Batches</option>
-            <option value="SYSTEM_CONFIG">System Governance</option>
-            <option value="CARDS">Card Voids & Restorations</option>
-            <option value="BOOTHS">Booth Configurations</option>
-            <option value="PROGRAMS">Academic Programs</option>
-            <option value="REPORTS">Certified Reports</option>
+            <option value="ALL">All events</option>
+            <option value="AUTH">Sign-ins</option>
+            <option value="REGISTRATION">Registration</option>
+            <option value="VOTING">Votes</option>
+            <option value="PRODUCTION">Print batches</option>
+            <option value="SYSTEM_CONFIG">Event settings</option>
+            <option value="CARDS">Card voids</option>
+            <option value="BOOTHS">Booths</option>
+            <option value="PROGRAMS">Programs</option>
+            <option value="REPORTS">Exports</option>
           </select>
         </div>
 
@@ -412,13 +426,13 @@ export function AuditTrailCard() {
             name="auditRoleFilter"
             value={roleFilter}
             onChange={(e) => handleRoleFilterChange(e.target.value)}
-            className="w-full px-3 py-2.5 font-mono text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] bg-white"
+            className="w-full px-3 py-2.5 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] bg-(--card)"
           >
-            <option value="ALL">All Actor Roles</option>
-            <option value="ADMIN">Admin Staff</option>
-            <option value="REGISTRATION">Registration Clerks</option>
-            <option value="EXHIBITOR">Exhibitor Teams</option>
-            <option value="PRODUCTION">Production Operators</option>
+            <option value="ALL">All roles</option>
+            <option value="ADMIN">Admin</option>
+            <option value="REGISTRATION">Registration desk</option>
+            <option value="EXHIBITOR">Exhibitors</option>
+            <option value="PRODUCTION">Production</option>
           </select>
         </div>
       </div>
@@ -441,7 +455,7 @@ export function AuditTrailCard() {
             {logs.length === 0 ? (
               <div className="p-8 text-center text-xs font-mono text-neutral-600 space-y-1 my-auto">
                 <p className="font-semibold text-neutral-800">No audit log records found</p>
-                <p>Try modifying your search query or selecting &quot;All Event Categories&quot;.</p>
+                <p>Try modifying your search query or selecting &quot;All events&quot;.</p>
               </div>
             ) : (
               <div className="divide-y divide-neutral-200">
@@ -450,6 +464,7 @@ export function AuditTrailCard() {
                   return (
                     <button
                       key={log.id}
+                      data-log-id={log.id}
                       type="button"
                       onClick={() => setSelectedLog(log)}
                       aria-pressed={isSelected}
@@ -461,29 +476,24 @@ export function AuditTrailCard() {
                     >
                       {/* Row 1: Action + Category + Timestamp */}
                       <div className="flex items-start justify-between gap-2 w-full text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-neutral-900 break-words">
-                            {log.action}
-                          </span>
-                          <span className="font-mono text-xs border border-neutral-300 px-1.5 py-0.5 rounded text-neutral-700 flex-shrink-0">
-                            {getResourceLabel(log.resource)}
-                          </span>
-                        </div>
+                        <span className="min-w-0 text-sm font-semibold text-neutral-900 [overflow-wrap:anywhere]">
+                          {getShortSummary(log)}
+                        </span>
                         <span className="font-mono tabular-nums text-xs text-neutral-700 whitespace-nowrap flex-shrink-0">
                           {formatTimestampCompact(log.createdAt)}
                         </span>
                       </div>
 
                       {/* Row 2: Human-readable summary (distilled compact headline) */}
-                      <p className="text-xs text-neutral-800 truncate w-full font-normal">
-                        {getShortSummary(log)}
+                      <p className="w-full break-words text-xs text-neutral-600">
+                        {getResourceLabel(log.resource)}, <span className="font-mono">{log.action}</span>
                       </p>
 
                       {/* Row 3: Actor Name + Role */}
-                      <div className="flex items-center gap-1.5 text-xs font-mono text-neutral-700 truncate">
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-neutral-700">
                         <User className="w-3 h-3 text-neutral-700 flex-shrink-0" />
-                        <span className="text-neutral-800 font-medium truncate">{log.actorName}</span>
-                        <span className="truncate">({log.actorRole})</span>
+                        <span className="text-neutral-800 font-medium [overflow-wrap:anywhere]">{log.actorName}</span>
+                        <span>({log.actorRole})</span>
                       </div>
                     </button>
                   );
@@ -540,7 +550,7 @@ export function AuditTrailCard() {
                     className="lg:hidden flex items-center gap-1 text-xs font-semibold text-neutral-700 hover:text-neutral-900 pb-1 touch-manipulation min-h-[44px]"
                   >
                     <ChevronLeft className="w-4 h-4" />
-                    <span>Back to Activity List</span>
+                    <span>Back to list</span>
                   </button>
 
                   <div className="flex items-center gap-2 flex-wrap">
@@ -551,8 +561,8 @@ export function AuditTrailCard() {
                       {getResourceLabel(selectedLog.resource)}
                     </span>
                   </div>
-                  <h3 className="text-sm font-bold text-neutral-900 font-mono">
-                    Event Record Inspection
+                  <h3 ref={detailHeadingRef} tabIndex={-1} className="break-all text-base font-semibold text-neutral-900 focus:outline-none">
+                    {getShortSummary(selectedLog)}
                   </h3>
                 </div>
 

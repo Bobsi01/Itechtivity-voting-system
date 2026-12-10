@@ -4,15 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, FlipHorizontal, ImageUp, AlertCircle, Loader2 } from 'lucide-react';
 import jsQR from 'jsqr';
 import { decodeQrImage } from '@/lib/scanner/decode-image';
+import { ActionMenu, type ActionMenuItem } from '@/components/ui/action-menu';
 
 interface QrScannerProps {
   onDecode: (text: string) => void | Promise<void>;
   autoStart?: boolean;
   imageInput?: boolean;
   onClose?: () => void;
+  /**
+   * Secondary ways to enter a code. When given, they and the image upload share a
+   * "More ways to scan" menu beside the camera button instead of stacking below it.
+   */
+  moreActions?: ActionMenuItem[];
 }
 
-export function QrScanner({ onDecode, autoStart = false, imageInput = true, onClose }: QrScannerProps) {
+export function QrScanner({ onDecode, autoStart = false, imageInput = true, onClose, moreActions }: QrScannerProps) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -155,6 +161,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
           <span>{error}</span>
         </div>
       )}
+      <div className="flex gap-2">
       <button
         type="button"
         onClick={() => {
@@ -167,7 +174,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
             stop();
           }
         }}
-        className={`w-full min-h-[52px] rounded px-3 py-2.5 font-bold text-base flex items-center justify-center gap-2 transition-all active:scale-[0.98] touch-manipulation select-none ${
+        className={`flex-1 min-w-0 min-h-[52px] rounded px-3 py-2.5 font-bold text-base flex items-center justify-center gap-2 transition-all active:scale-[0.98] touch-manipulation select-none ${
           status === 'inactive'
             ? "border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover)"
             : "border border-neutral-900 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white"
@@ -181,15 +188,38 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
         ) : status === 'active' ? (
           <>
             <CameraOff className="w-4 h-4" />
-            <span>Stop Camera</span>
+            <span>Stop camera</span>
           </>
         ) : (
           <>
             <Camera className="w-4 h-4" />
-            <span>Start Camera Scanner</span>
+            <span>Start camera</span>
           </>
         )}
       </button>
+      {moreActions && (
+        <ActionMenu
+          label="More ways to scan"
+          iconOnly
+          triggerClassName="min-h-[52px] min-w-[52px]"
+          groups={[
+            {
+              items: [
+                ...(imageInput
+                  ? [{
+                      label: readingImage ? 'Reading QR image...' : 'Scan a photo of the QR',
+                      icon: ImageUp,
+                      disabled: readingImage,
+                      onSelect: () => fileRef.current?.click(),
+                    }]
+                  : []),
+                ...moreActions,
+              ],
+            },
+          ]}
+        />
+      )}
+      </div>
       {imageInput && (
         <>
           <input
@@ -209,7 +239,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
               finally { setReadingImage(false); }
             }}
           />
-          <button
+          {!moreActions && <button
             type="button"
             disabled={readingImage}
             onClick={() => fileRef.current?.click()}
@@ -223,10 +253,10 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
             ) : (
               <>
                 <ImageUp className="w-4 h-4" />
-                <span>Scan QR Image</span>
+                <span>Scan QR image</span>
               </>
             )}
-          </button>
+          </button>}
         </>
       )}
     </section>

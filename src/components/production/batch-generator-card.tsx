@@ -2,6 +2,8 @@
 
 import { useId, useState } from "react";
 import { Printer, ArrowRight, Crosshair } from "lucide-react";
+import { ActionMenu } from "@/components/ui/action-menu";
+import { staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
 
 interface BatchGeneratorCardProps {
@@ -71,27 +73,42 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
   };
 
   return (
-    <div className="border border-neutral-300 p-5 rounded-lg space-y-4">
+    <div className="border border-neutral-300 p-5 rounded-md space-y-4 bg-(--card)">
       <div className="flex items-center justify-between border-b border-neutral-300 pb-3">
         <div className="flex items-center gap-2.5">
           <Printer className="w-5 h-5 text-neutral-800" strokeWidth={1.75} />
           <div>
-            <h2 className="text-base font-semibold tracking-tight text-neutral-900">
-              Batch Ticket Sheet Generator
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
+              New print batch
             </h2>
-            <p className="text-xs text-neutral-600">
-              A4 Vellum Paper (4 cards per sheet with 5mm margins)
+            <p className="text-sm text-neutral-600">
+              A4 vellum, four cards per sheet, 5 mm margins.
             </p>
           </div>
         </div>
-
+        <ActionMenu
+          label="Printer tools"
+          iconOnly
+          groups={[
+            {
+              items: [
+                {
+                  label: "Print calibration sheet",
+                  hint: "Check printer alignment before a full batch.",
+                  icon: Crosshair,
+                  onSelect: () => window.open("/api/production/calibration", "_blank", "noopener,noreferrer"),
+                },
+              ],
+            },
+          ]}
+        />
       </div>
 
       <form onSubmit={handleGenerate} className="space-y-4">
         {/* Preset Selector */}
         <div className="space-y-1.5" role="group" aria-labelledby={presetsLabelId}>
           <p id={presetsLabelId} className="text-sm font-semibold text-neutral-900">
-            Quick Batch Presets
+            Batch size
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {presets.map((preset) => (
@@ -101,11 +118,11 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
                 onClick={() => setCardCount(String(preset.cards))}
                 className={`p-2.5 border rounded text-left transition-colors min-h-[44px] flex flex-col justify-center touch-manipulation select-none ${
                   Number(cardCount) === preset.cards
-                    ? "border-2 border-neutral-900 font-bold"
+                    ? "border-neutral-900 bg-neutral-900 text-(--card) font-bold [&_span]:text-(--card)"
                     : "border-neutral-300 hover:border-neutral-600"
                 }`}
               >
-                <span className="text-xs font-mono tabular-nums text-neutral-900">{preset.cards} Cards</span>
+                <span className="text-sm font-mono tabular-nums text-neutral-900">{preset.cards} cards</span>
                 <span className="text-xs font-mono tabular-nums text-neutral-700">
                   {preset.sheets} A4 {preset.sheets === 1 ? "sheet" : "sheets"}
                 </span>
@@ -118,7 +135,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
         <div className="flex flex-col items-stretch gap-3 pt-1">
           <div className="flex-1 space-y-1.5">
             <label className="text-sm font-semibold text-neutral-900" htmlFor="batch-generator-card-field-1">
-              Exact Card Quantity (4-{MAX_CARDS}, Multiples of 4)
+              Or exact number of cards (multiple of 4, up to {MAX_CARDS})
             </label>
             <input id="batch-generator-card-field-1"
               aria-label="Exact card quantity"
@@ -138,26 +155,14 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
               ? `Output: ${calculatedSheets} A4 ${calculatedSheets === 1 ? "sheet" : "sheets"}`
               : `Choose a multiple of 4 between 4 and ${MAX_CARDS}.`}
           </p>
-          <div className="flex flex-col xl:flex-row items-stretch gap-2">
-            <a
-              href="/api/production/calibration"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded font-semibold text-sm transition-colors min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none whitespace-nowrap"
-            >
-              <Crosshair className="w-4 h-4" />
-              <span>Print Calibration Sheet</span>
-            </a>
-
-            <button
-              type="submit"
-              disabled={isGenerating}
-              className="px-5 py-2.5 border-2 border-(--spot) bg-(--spot) text-(--ink) hover:bg-(--spot-hover) rounded font-bold text-base transition-colors disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 touch-manipulation select-none whitespace-nowrap"
-            >
-              {isGenerating ? "Rendering PDF..." : "Generate Batch PDF"}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="submit"
+            disabled={isGenerating}
+            className={`${staffButton.primary} min-h-13 w-full text-base`}
+          >
+            <span>{isGenerating ? "Rendering PDF..." : "Generate PDF"}</span>
+            <ArrowRight aria-hidden="true" />
+          </button>
         </div>
       </form>
     </div>

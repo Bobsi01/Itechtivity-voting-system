@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import Image from "next/image";
-import { Plus, RefreshCw, Edit2, Store, X, Search, ChevronLeft, ChevronRight, Upload, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Edit2, Store, X, Search, ChevronLeft, ChevronRight, ChevronDown, Check, Upload, Trash2 } from "lucide-react";
+import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import { toast } from "sonner";
 import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
 import { BoothSticker } from "@/components/staff/booth-sticker";
+import { Panel, staffButton } from "@/components/staff/staff-ui";
 
 interface ExhibitorAccountSummary {
   id: string;
@@ -118,20 +120,8 @@ export function BoothManagementCard() {
     resetForm();
   }, [resetForm]);
 
-  // Keyboard accessibility for modal dismissal
-  useEffect(() => {
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isModalOpen) {
-        handleCloseModal();
-      }
-    };
-
-    if (isModalOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isModalOpen, handleCloseModal]);
+  const boothDialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(isModalOpen, boothDialogRef, handleCloseModal);
 
   const handleOpenCreateModal = () => {
 
@@ -258,189 +248,140 @@ export function BoothManagementCard() {
   const page = Math.min(pageIndex, pageCount - 1);
 
   return (
-    <div className="border border-neutral-300 rounded-lg p-5 space-y-5 bg-white">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-300 pb-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-neutral-900" />
-            <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-900">
-              Capstone Booth & Exhibitor Registry
-            </h2>
-          </div>
-          <p className="text-xs text-neutral-600 mt-0.5">
-            Manage capstone booths, floor assignments, stamp logos, and exhibitor accounts.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add New Booth</span>
-          </button>
-
+    <Panel
+      title="Booths"
+      icon={Store}
+      meta={`${booths.length} registered`}
+      actions={
+        <>
           <button
             type="button"
             onClick={fetchBooths}
             disabled={isLoading}
-            className="p-2.5 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
             aria-label="Refresh booths"
+            title="Refresh booths"
+            className={staffButton.icon}
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+            <RefreshCw aria-hidden="true" className={isLoading ? "animate-spin motion-reduce:animate-none" : ""} />
           </button>
-        </div>
-      </div>
-
-      {/* Search and Pagination Toolbar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <label htmlFor="booth-registry-search" className="sr-only">
-            Search booth registry
-          </label>
-          <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <button type="button" onClick={handleOpenCreateModal} className={staffButton.primary}>
+            <Plus aria-hidden="true" />
+            <span>Add booth</span>
+          </button>
+        </>
+      }
+      flush
+    >
+      <div className="p-3">
+        <label htmlFor="booth-registry-search" className="sr-only">Search booths</label>
+        <div className="relative">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
           <input
             id="booth-registry-search"
             name="boothSearch"
-            aria-label="Search booth registry"
-            placeholder="Search booth code or title..."
+            type="search"
+            placeholder="Code or title"
             value={search}
             onChange={(event) => { setSearch(event.target.value); setPageIndex(0); }}
-            className="w-full min-h-11 border border-neutral-300 rounded pl-9 pr-3 text-base font-mono placeholder:text-neutral-500 focus:outline-none focus:border-neutral-900 text-neutral-900"
+            className="min-h-11 w-full rounded border border-neutral-300 bg-(--card) pl-9 pr-3 text-base text-neutral-900 placeholder:text-neutral-500 focus:border-neutral-900 focus:outline-none"
           />
         </div>
-
-        {pageCount > 1 && (
-          <div className="flex items-center justify-between sm:justify-end gap-2 text-xs font-mono tabular-nums">
-            <button
-              type="button"
-              aria-label="Previous registry page"
-              disabled={page === 0}
-              onClick={() => setPageIndex(page - 1)}
-              className="min-h-11 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Previous</span>
-            </button>
-            <span aria-live="polite" className="px-2 font-semibold">
-              Page {page + 1} of {pageCount} ({filteredBooths.length} booths)
-            </span>
-            <button
-              type="button"
-              aria-label="Next registry page"
-              disabled={page + 1 >= pageCount}
-              onClick={() => setPageIndex(page + 1)}
-              className="min-h-11 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded px-3 disabled:opacity-40 flex items-center gap-1 transition-colors touch-manipulation select-none"
-            >
-              <span>Next</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
       </div>
 
-      {/* Registered Booths Grid (Card-like Display) */}
-      {filteredBooths.length === 0 ? (
-        <div className="border border-neutral-300 rounded-lg p-8 text-center text-xs font-mono text-neutral-600">
-          No matching booths found in registry.
-        </div>
+      {isLoading && booths.length === 0 ? (
+        <ul aria-busy="true" className="divide-y divide-neutral-200 border-t border-neutral-200">
+          {[0, 1, 2, 3].map((index) => (
+            <li key={index} className="flex items-center gap-3 px-4 py-3">
+              <span className="size-[42px] shrink-0 animate-pulse rounded-full bg-neutral-100 motion-reduce:animate-none" />
+              <span className="h-4 flex-1 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none" />
+            </li>
+          ))}
+          <li className="sr-only" role="status">Loading booths</li>
+        </ul>
+      ) : filteredBooths.length === 0 ? (
+        <p role="status" className="border-t border-neutral-200 px-4 py-8 text-center text-sm text-neutral-700">
+          {search ? "No booth matches that search." : "No booths yet. Add the first one."}
+        </p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {filteredBooths.slice(page * pageSize, (page + 1) * pageSize).map((booth) => (
-            <div
-              key={booth.id}
-              className="border border-neutral-300 rounded-lg p-4 bg-white flex flex-col justify-between space-y-3.5 hover:border-neutral-900 transition-colors"
-            >
-              {/* Top Row: Logo / Stamp Icon + Booth Code + Vote Count */}
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {booth.logoUrl ? (
-                      <div className="w-11 h-11 rounded border border-neutral-300 flex-shrink-0 flex items-center justify-center p-1 bg-white overflow-hidden">
-                        <Image
-                          src={booth.logoUrl}
-                          alt={`${booth.code} logo`}
-                          width={44}
-                          height={44}
-                          unoptimized
-                          className="w-full h-full object-contain"
-                        />
-                      </div>
-                    ) : null}
-
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <BoothSticker code={booth.code} />
-                        <span className="text-[11px] font-mono text-neutral-600 border border-neutral-200 px-1.5 py-0.5 rounded truncate select-text">
-                          Table: {booth.tableNumber || "Unassigned"}
-                        </span>
-                        {booth.mapSlot ? (
-                          <span className="text-[11px] font-mono text-neutral-900 border border-neutral-900 px-1.5 py-0.5 rounded truncate select-text font-bold">
-                            Slot: {booth.mapSlot}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] font-mono text-neutral-600 border border-neutral-200 px-1.5 py-0.5 rounded truncate select-text">
-                            No Slot
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span className="font-mono font-bold text-xs text-neutral-900 border border-neutral-300 px-2 py-1 rounded flex-shrink-0 select-text">
-                    {booth.voteCount} {booth.voteCount === 1 ? "vote" : "votes"}
+        <ul className="divide-y divide-neutral-200 border-t border-neutral-200">
+          {filteredBooths.slice(page * pageSize, (page + 1) * pageSize).map((booth) => {
+            const scannerEmails = booth.exhibitors.map((user) => user.email).join(", ");
+            return (
+              <li key={booth.id} className="flex items-center gap-3 px-3 py-3 sm:px-4">
+                {booth.logoUrl ? (
+                  <span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-neutral-300 bg-(--card) p-1">
+                    <Image src={booth.logoUrl} alt="" width={40} height={40} unoptimized className="size-full object-contain" />
                   </span>
-                </div>
-
-                {/* Project Title and Category */}
-                <div className="space-y-1">
-                  <h3 className="text-sm font-bold text-neutral-900 leading-snug line-clamp-2 select-text">
+                ) : (
+                  <BoothSticker code={booth.code} />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 break-words select-text text-sm font-semibold text-neutral-900">
+                    {booth.logoUrl && <span className="mr-1.5 font-mono">{booth.code}</span>}
                     {booth.projectTitle}
-                  </h3>
-                  <p className="text-xs font-mono text-neutral-600 border border-neutral-200 px-1.5 py-0.5 rounded inline-block select-text">
-                    {booth.capstoneCategory}
+                  </p>
+                  <p className="break-words select-text text-xs text-neutral-600">
+                    {[
+                      booth.capstoneCategory,
+                      booth.tableNumber ? `Table ${booth.tableNumber}` : "No table",
+                      booth.mapSlot ? `Slot ${booth.mapSlot}` : "No floor slot",
+                    ].join(", ")}
+                  </p>
+                  <p className="break-all select-text text-xs text-neutral-600">
+                    {scannerEmails ? `Scanner: ${scannerEmails}` : "No scanner account"}
                   </p>
                 </div>
-
-                <details>
-                  <summary className="min-h-11 flex items-center cursor-pointer text-xs underline">Team and scanner accounts</summary>
-                {/* Team Members & Exhibitor Scanner Login */}
-                <div className="space-y-1 pt-1 border-t border-neutral-200 text-xs text-neutral-600 font-mono">
-                  {booth.teamMembers && (
-                    <p className="truncate select-text" title={booth.teamMembers}>
-                      Team: {booth.teamMembers}
-                    </p>
-                  )}
-                  <p className="truncate text-neutral-500 select-text" title={booth.exhibitors.map((u) => u.email).join(", ")}>
-                    Scanner: {booth.exhibitors.length > 0 ? booth.exhibitors.map((u) => u.email).join(", ") : "None assigned"}
-                  </p>
-                </div>
-                </details>
-              </div>
-
-              {/* Action Button */}
-              <div className="pt-2 border-t border-neutral-200">
+                <span className="hidden shrink-0 select-text text-right font-mono text-sm font-bold tabular-nums text-neutral-900 sm:block">
+                  {booth.voteCount}
+                  <span className="block text-xs font-normal text-neutral-600">{booth.voteCount === 1 ? "vote" : "votes"}</span>
+                </span>
                 <button
                   type="button"
                   onClick={() => handleSelectBoothForEdit(booth)}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
                   aria-label={`Edit booth ${booth.code}`}
+                  title={`Edit booth ${booth.code}`}
+                  className={staffButton.icon}
                 >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit Booth</span>
+                  <Edit2 aria-hidden="true" />
                 </button>
-              </div>
-            </div>
-          ))}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {pageCount > 1 && (
+        <div className="flex items-center justify-between gap-2 border-t border-neutral-200 p-3 text-sm">
+          <button
+            type="button"
+            aria-label="Previous page of booths"
+            disabled={page === 0}
+            onClick={() => setPageIndex(page - 1)}
+            className={staffButton.secondary}
+          >
+            <ChevronLeft aria-hidden="true" />
+            <span className="hidden sm:inline">Previous</span>
+          </button>
+          <span aria-live="polite" className="font-mono tabular-nums text-neutral-700">
+            Page {page + 1} of {pageCount}
+          </span>
+          <button
+            type="button"
+            aria-label="Next page of booths"
+            disabled={page + 1 >= pageCount}
+            onClick={() => setPageIndex(page + 1)}
+            className={staffButton.secondary}
+          >
+            <span className="hidden sm:inline">Next</span>
+            <ChevronRight aria-hidden="true" />
+          </button>
         </div>
       )}
 
       {/* Accessible Modal Dialog for Add / Edit Booth */}
       {isModalOpen && (
         <div
+          ref={boothDialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="booth-modal-title"
@@ -456,7 +397,7 @@ export function BoothManagementCard() {
             <div className="flex items-center justify-between border-b border-neutral-300 px-4 sm:px-5 py-3.5 bg-white">
               <div className="flex items-center gap-2">
                 <Store className="w-4 h-4 text-neutral-900" />
-                <h3 id="booth-modal-title" className="text-sm font-bold uppercase tracking-wider text-neutral-900">
+                <h3 id="booth-modal-title" className="font-(family-name:--font-display) text-xl font-extrabold leading-tight text-neutral-900">
                   {editingBooth ? `Edit Booth ${editingBooth.code}` : "Register New Capstone Booth"}
                 </h3>
               </div>
@@ -474,12 +415,12 @@ export function BoothManagementCard() {
             <form onSubmit={handleSubmitBooth} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
               {/* Booth Stamp / Icon Logo Upload Control */}
               <div className="border border-neutral-300 rounded-lg p-3 sm:p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-mono uppercase font-semibold text-neutral-900">
-                    Booth Stamp / Icon Logo
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <p className="text-sm font-semibold text-neutral-900">
+                    Booth logo
                   </p>
-                  <span className="text-[11px] font-mono text-neutral-500">
-                    Printed on Bingo Cards
+                  <span className="text-xs text-neutral-600">
+                    Printed on the cards
                   </span>
                 </div>
 
@@ -556,7 +497,7 @@ export function BoothManagementCard() {
               {/* Booth Information Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-code-input">
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-code-input">
                     Booth Code *
                   </label>
                   <input
@@ -573,7 +514,7 @@ export function BoothManagementCard() {
                 </div>
 
                 <div className="sm:col-span-2 space-y-1">
-                  <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-title-input">
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-title-input">
                     Capstone Project Title *
                   </label>
                   <input
@@ -590,7 +531,7 @@ export function BoothManagementCard() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-category-input">
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-category-input">
                     Capstone Category *
                   </label>
                   <input
@@ -605,7 +546,7 @@ export function BoothManagementCard() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-program-input">Academic Program</label>
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-program-input">Academic Program</label>
                   <select id="booth-program-input" name="programCode" value={programCode} onChange={(event) => setProgramCode(event.target.value)} className="w-full min-h-11 rounded border border-neutral-300 px-3 py-2 text-base text-neutral-900">
                     <option value="">Not assigned</option>
                     {Array.from(new Set([...programOptions, ...(programCode ? [programCode] : [])])).map((program) => (
@@ -615,7 +556,7 @@ export function BoothManagementCard() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-table-input">
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-table-input">
                     Table Assignment
                   </label>
                   <input
@@ -630,7 +571,7 @@ export function BoothManagementCard() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-mapslot-input">
+                  <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-mapslot-input">
                     Venue Floor Slot
                   </label>
                   <select
@@ -660,7 +601,7 @@ export function BoothManagementCard() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-team-input">
+                <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-team-input">
                   Team Members
                 </label>
                 <input
@@ -675,14 +616,16 @@ export function BoothManagementCard() {
               </div>
 
               {/* Exhibitor Scanner Account Section */}
-              <div className="border-t border-neutral-200 pt-3.5 space-y-3">
-                <h4 className="text-xs font-mono uppercase font-semibold text-neutral-900">
-                  Exhibitor Scanner Account
-                </h4>
+              <details className="group border-t border-neutral-200 pt-1" open={!editingBooth}>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-neutral-900 [&::-webkit-details-marker]:hidden">
+                  <span>Scanner account{exhibitorEmail ? `: ${exhibitorEmail}` : ""}</span>
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-neutral-700 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="space-y-3 pt-2">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1 sm:col-span-2">
-                    <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-email-input">
+                    <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-email-input">
                       Login Email
                     </label>
                     <input
@@ -699,7 +642,7 @@ export function BoothManagementCard() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-lead-input">
+                    <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-lead-input">
                       Lead Name
                     </label>
                     <input
@@ -714,44 +657,37 @@ export function BoothManagementCard() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-mono uppercase text-neutral-700" htmlFor="booth-pwd-input">
+                    <label className="text-sm font-semibold text-neutral-900" htmlFor="booth-pwd-input">
                       Password (Optional)
                     </label>
                     <input
                       id="booth-pwd-input"
                       name="exhibitorPassword"
                       type="password"
-                      placeholder="Default: itech2027"
+                      placeholder={editingBooth ? "Leave blank to keep the current password" : "Leave blank to generate one"}
                       value={exhibitorPassword}
                       onChange={(e) => setExhibitorPassword(e.target.value)}
                       className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
                     />
                   </div>
                 </div>
-              </div>
+                </div>
+              </details>
 
               {/* Modal Footer */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-200">
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  className="px-4 py-2 border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 rounded text-xs font-semibold transition-colors min-h-[44px] touch-manipulation select-none"
-                >
+              <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:justify-end">
+                <button type="button" onClick={handleCloseModal} className={staffButton.secondary}>
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting || isUploadingLogo}
-                  className="flex items-center gap-1.5 px-4 py-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 active:bg-black rounded text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 min-h-[44px] touch-manipulation select-none"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{editingBooth ? "Update Booth Record" : "Save Booth Record"}</span>
+                <button type="submit" disabled={isSubmitting || isUploadingLogo} className={staffButton.primary}>
+                  <Check aria-hidden="true" />
+                  <span>{editingBooth ? "Save booth" : "Add booth"}</span>
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
