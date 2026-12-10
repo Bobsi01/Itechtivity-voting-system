@@ -521,6 +521,90 @@ export function createResilientPoller(
   };
 }
 
+export interface TrailingThrottle {
+  schedule: () => void;
+  cancel: () => void;
+}
+
+/**
+ * Coalesces bursts of refresh requests: the first request runs at once, any further requests
+ * inside intervalMs collapse into one run when the window ends, and a run never starts while
+ * the previous one is still pending. At peak, every vote in the venue reaches every staff
+ * screen through Realtime, so without this each vote triggered its own refetch.
+ */
+export function createTrailingThrottle(
+  task: () => Promise<void> | void,
+  intervalMs: number
+): TrailingThrottle {
+
+  let windowTimer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight: Promise<void> | null = null;
+  let isWaitingForFlight = false;
+  let isPending = false;
+  let isCancelled = false;
+
+  const startRun = () => {
+    isPending = false;
+    let result: Promise<void> | void;
+    try {
+      result = task();
+    } catch (error) {
+      console.warn('Throttled refresh failed:', error);
+      result = undefined;
+    }
+    inFlight = Promise.resolve(result)
+      .catch((error: unknown) => {
+        console.warn('Throttled refresh failed:', error);
+      })
+      .finally(() => {
+        inFlight = null;
+      });
+    windowTimer = setTimeout(handleWindowEnd, intervalMs);
+  };
+
+  const waitForFlight = () => {
+    if (isWaitingForFlight || !inFlight) return;
+    isWaitingForFlight = true;
+    void inFlight.then(() => {
+      isWaitingForFlight = false;
+      if (!isCancelled && isPending && windowTimer === null) {
+        startRun();
+      }
+    });
+  };
+
+  function handleWindowEnd() {
+
+    windowTimer = null;
+    if (isCancelled || !isPending) return;
+    if (inFlight) {
+      waitForFlight();
+      return;
+    }
+    startRun();
+  }
+
+  return {
+    schedule: () => {
+      if (isCancelled) return;
+      isPending = true;
+      if (windowTimer !== null) return;
+      if (inFlight) {
+        waitForFlight();
+        return;
+      }
+      startRun();
+    },
+    cancel: () => {
+      isCancelled = true;
+      if (windowTimer !== null) {
+        clearTimeout(windowTimer);
+        windowTimer = null;
+      }
+    },
+  };
+}
+
 /**
  * Event deduplication helper to guard against duplicate transaction or event processing
  * when receiving redundant WebSocket and polling deliveries.

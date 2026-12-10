@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { Shield, Lock, Unlock, RefreshCw, Trophy, Users, History, Edit2, Check, X, Pause, Play, Search, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   subscribeToVoteEvents,
   subscribeToCardActivationEvents,
   subscribeToSystemConfigEvents,
   createResilientPoller,
+  createTrailingThrottle,
 } from "@/lib/appwrite/client";
 import { toast } from "sonner";
 import { BoothSticker } from "@/components/staff/booth-sticker";
@@ -76,28 +77,16 @@ export function LiveLeaderboard() {
 
     setIsLoading(true);
     try {
-      const [res, configRes] = await Promise.all([
-        fetch("/api/admin/stats"),
-        fetch("/api/admin/config"),
-      ]);
+      // The stats response carries the registration flag, so one request fills the dashboard.
+      const res = await fetch("/api/admin/stats");
       const data = await res.json();
-      let isRegOpen = true;
-
-      if (configRes.ok) {
-        const configData = await configRes.json();
-        if (configData.success && typeof configData.config?.isRegistrationOpen === "boolean") {
-          isRegOpen = configData.config.isRegistrationOpen;
-        }
-      } else if (typeof data?.config?.isRegistrationOpen === "boolean") {
-        isRegOpen = data.config.isRegistrationOpen;
-      }
 
       if (res.ok && data.success) {
         setStats({
           ...data,
           config: {
             ...data.config,
-            isRegistrationOpen: isRegOpen,
+            isRegistrationOpen: typeof data.config?.isRegistrationOpen === "boolean" ? data.config.isRegistrationOpen : true,
           },
         });
       }
@@ -108,22 +97,12 @@ export function LiveLeaderboard() {
     }
   };
 
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const debouncedFetchStats = useCallback(() => {
-
-    if (debounceTimerRef.current !== null) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    debounceTimerRef.current = setTimeout(() => {
-      debounceTimerRef.current = null;
-      fetchStats();
-    }, 250);
-  }, []);
-
   useEffect(() => {
 
-    fetchStats();
+    // At peak every vote in the venue arrives here; a burst becomes at most one stats read
+    // every 3 s instead of one per vote.
+    const refresh = createTrailingThrottle(fetchStats, 3000);
+    refresh.schedule();
 
     const poller = createResilientPoller(fetchStats, {
       initialIntervalMs: 5000,
@@ -134,14 +113,14 @@ export function LiveLeaderboard() {
     // Subscribe to real-time vote broadcasts via Appwrite Realtime
     const unsubscribeVotes = subscribeToVoteEvents((payload) => {
       toast.info(`Live Vote: ${payload.boothCode} received vote for ${payload.awardTitle}`);
-      debouncedFetchStats();
+      refresh.schedule();
       poller.reset();
     });
 
     // Subscribe to card batch activation broadcasts
     const unsubscribeCards = subscribeToCardActivationEvents((payload) => {
       toast.info(`Card Sync: ${payload.activatedCount} card(s) activated`);
-      debouncedFetchStats();
+      refresh.schedule();
       poller.reset();
     });
 
@@ -165,7 +144,7 @@ export function LiveLeaderboard() {
       const regStatus = payload.isRegistrationOpen ? "opened" : "paused";
       const voteStatus = payload.isVotingOpen ? "opened" : "frozen";
       toast.info(`Config Update: Voting ${voteStatus}, Registration ${regStatus}`);
-      debouncedFetchStats();
+      refresh.schedule();
       poller.reset();
     });
 
@@ -176,11 +155,9 @@ export function LiveLeaderboard() {
       unsubscribeCards();
       unsubscribeConfig();
       poller.stop();
-      if (debounceTimerRef.current !== null) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      refresh.cancel();
     };
-  }, [debouncedFetchStats]);
+  }, []);
 
   const handleStartEditAwards = () => {
 

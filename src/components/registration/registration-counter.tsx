@@ -15,6 +15,7 @@ import {
   subscribeToRegistrationEvents,
   subscribeToSystemConfigEvents,
   createResilientPoller,
+  createTrailingThrottle,
   createEventDeduplicator,
 } from "@/lib/appwrite/client";
 
@@ -195,6 +196,9 @@ export function RegistrationCounter() {
     void loadPrograms();
     void fetchRecentHistory("");
 
+    // Every desk hears every sale; a rush of sales becomes one history read every 3 s.
+    const refreshHistory = createTrailingThrottle(() => fetchRecentHistory(), 3000);
+
     const poller = createResilientPoller(() => fetchRecentHistory(), {
       initialIntervalMs: 10000,
       maxIntervalMs: 30000,
@@ -208,7 +212,7 @@ export function RegistrationCounter() {
 
       setVenueCardsBound((prev) => prev + payload.quantity);
       toast.info(`Registration Sync: ${payload.quantity} card(s) bound by ${payload.processedByRole}`);
-      void fetchRecentHistory();
+      refreshHistory.schedule();
       poller.reset();
     });
 
@@ -230,6 +234,7 @@ export function RegistrationCounter() {
       unsubscribe();
       unsubscribeConfig();
       poller.stop();
+      refreshHistory.cancel();
     };
   }, [fetchRecentHistory]);
 
