@@ -90,6 +90,7 @@ export async function POST(request: Request) {
     const databaseId = getCoreDatabaseId();
 
     const existingResult = await tablesDB.listRows<AcademicProgramRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
       queries: [Query.equal('code', code), Query.limit(1)],

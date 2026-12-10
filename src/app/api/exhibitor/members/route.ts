@@ -57,6 +57,7 @@ async function resolveTargetBoothId(session: SessionPayload): Promise<string | n
   if (session.role === 'ADMIN') {
     const tablesDB = getTablesDB();
     const firstBoothResult = await tablesDB.listRows<BoothRow>({
+      total: false,
       databaseId: getCoreDatabaseId(),
       tableId: CORE_TABLES.BOOTHS,
       queries: [Query.orderAsc('code'), Query.limit(1)],
@@ -146,6 +147,7 @@ export async function POST(request: Request) {
 
   // Verify email is not already registered in the system
   const existingUsers = await tablesDB.listRows<UserRow>({
+    total: false,
     databaseId,
     tableId: CORE_TABLES.USERS,
     queries: [Query.equal('email', email), Query.limit(1)],

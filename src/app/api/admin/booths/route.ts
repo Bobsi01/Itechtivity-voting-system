@@ -155,6 +155,7 @@ export async function POST(request: Request) {
       // Verify mapSlot is unoccupied or already assigned to the same booth code
       if (normalizedMapSlot) {
         const slotMatches = await tx.tablesDB.listRows<BoothRow>({
+          total: false,
           databaseId: tx.databaseId,
           tableId: CORE_TABLES.BOOTHS,
           queries: [Query.equal('mapSlot', normalizedMapSlot), Query.limit(1)],
@@ -168,6 +169,7 @@ export async function POST(request: Request) {
       }
 
       const existingBoothList = await tx.tablesDB.listRows<BoothRow>({
+        total: false,
         databaseId: tx.databaseId,
         tableId: CORE_TABLES.BOOTHS,
         queries: [Query.equal('code', code), Query.limit(1)],
@@ -220,6 +222,7 @@ export async function POST(request: Request) {
       if (exhibitorEmail && exhibitorEmail.length > 0) {
         const normalizedEmail = exhibitorEmail.toLowerCase();
         const userList = await tx.tablesDB.listRows<UserRow>({
+          total: false,
           databaseId: tx.databaseId,
           tableId: CORE_TABLES.USERS,
           queries: [Query.equal('email', normalizedEmail), Query.limit(1)],

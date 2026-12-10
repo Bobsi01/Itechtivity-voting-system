@@ -11,6 +11,7 @@ import {
   runTablesDbTransaction,
   type AwardRow,
   type EventConfigRow,
+  readEventConfigRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
@@ -30,32 +31,6 @@ const UpdateConfigSchema = z.object({
     )
     .optional(),
 });
-
-async function readEventConfig(
-  tablesDB: ReturnType<typeof getTablesDB>,
-  databaseId: string
-): Promise<EventConfigRow | null> {
-
-  try {
-    return await tablesDB.getRow<EventConfigRow>({
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      rowId: 'singleton',
-    });
-  } catch (error) {
-    if (!isNotFoundError(error)) {
-      throw error;
-    }
-
-    const list = await tablesDB.listRows<EventConfigRow>({
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      queries: [Query.limit(1)],
-    });
-
-    return list.rows[0] ?? null;
-  }
-}
 
 export async function POST(request: Request) {
 
@@ -77,7 +52,7 @@ export async function POST(request: Request) {
 
     const outcome = await runTablesDbTransaction(async (tx) => {
 
-      const firstConfig = await readEventConfig(tx.tablesDB, tx.databaseId);
+      const firstConfig = await readEventConfigRow(tx.tablesDB, tx.databaseId);
       if (!firstConfig) {
         return { kind: 'not_found' as const };
       }
@@ -280,7 +255,7 @@ export async function GET() {
   try {
     const tablesDB = getTablesDB();
     const databaseId = getCoreDatabaseId();
-    const config = await readEventConfig(tablesDB, databaseId);
+    const config = await readEventConfigRow(tablesDB, databaseId);
 
     if (!config) {
       return NextResponse.json({ success: false, error: 'CONFIG_NOT_FOUND' }, { status: 404 });

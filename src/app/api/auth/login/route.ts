@@ -77,6 +77,7 @@ export async function POST(request: Request) {
     const tablesDB = getTablesDB();
     const databaseId = getCoreDatabaseId();
     const userResult = await tablesDB.listRows<UserRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.USERS,
       queries: [Query.equal('email', normalizedEmail), Query.limit(1)],

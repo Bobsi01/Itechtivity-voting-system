@@ -30,6 +30,7 @@ import {
   type EventConfigRow,
   type RegistrationTransactionRow,
   type TicketStubRow,
+  readEventConfigRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
@@ -58,32 +59,6 @@ function chunkArray<T>(items: T[], chunkSize: number): T[][] {
     chunks.push(items.slice(i, i + chunkSize));
   }
   return chunks;
-}
-
-async function readEventConfig(
-  tablesDB: ReturnType<typeof getTablesDB>,
-  databaseId: string
-): Promise<EventConfigRow | null> {
-
-  try {
-    return await tablesDB.getRow<EventConfigRow>({
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      rowId: 'singleton',
-    });
-  } catch (error) {
-    if (!isNotFoundError(error)) {
-      throw error;
-    }
-
-    const list = await tablesDB.listRows<EventConfigRow>({
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      queries: [Query.limit(1)],
-    });
-
-    return list.rows[0] ?? null;
-  }
 }
 
 export async function POST(request: Request) {
@@ -190,7 +165,7 @@ export async function POST(request: Request) {
     // Execute atomic transaction: bind purchaser record, activate all cards/stubs, update demographic stats, and persist idempotency log
     const result = await runTablesDbTransaction<RegistrationTxOutcome>(async (tx) => {
 
-      const eventConfig = await readEventConfig(tx.tablesDB, tx.databaseId);
+      const eventConfig = await readEventConfigRow(tx.tablesDB, tx.databaseId);
       if (!eventConfig?.isRegistrationOpen) {
         return { kind: 'closed' };
       }
@@ -530,8 +505,9 @@ export async function GET(request: Request) {
     }
 
     const [eventConfig, txList] = await Promise.all([
-      readEventConfig(tablesDB, databaseId),
+      readEventConfigRow(tablesDB, databaseId),
       tablesDB.listRows<RegistrationTransactionRow>({
+        total: false,
         databaseId,
         tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
         queries: [...baseQueries, Query.limit(20)],

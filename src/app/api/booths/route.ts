@@ -38,6 +38,7 @@ async function buildDetailedBoothTally(boothId: string, awardsMap: Map<string, A
       Query.equal('boothId', boothId),
     ]),
     tablesDB.listRows<VoteRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.VOTES,
       queries: [
@@ -98,6 +99,7 @@ export async function GET(request: Request) {
 
   const [configResult, awards] = await Promise.all([
     tablesDB.listRows<EventConfigRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.EVENT_CONFIG,
       queries: [Query.limit(1)],

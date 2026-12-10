@@ -380,8 +380,44 @@ export async function runTablesDbTransaction<T>(
 }
 
 /**
+ * Reads the event configuration singleton, falling back to the first row for
+ * databases seeded before the deterministic 'singleton' ID existed.
+ * Never cache this on a mutation path: votes and binds must see a freeze at once.
+ */
+export async function readEventConfigRow(
+  tablesDB: TablesDB,
+  databaseId: string
+): Promise<EventConfigRow | null> {
+
+  try {
+    return await tablesDB.getRow<EventConfigRow>({
+      databaseId,
+      tableId: CORE_TABLES.EVENT_CONFIG,
+      rowId: 'singleton',
+    });
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      throw error;
+    }
+
+    const list = await tablesDB.listRows<EventConfigRow>({
+      databaseId,
+      tableId: CORE_TABLES.EVENT_CONFIG,
+      queries: [Query.limit(1)],
+      total: false,
+    });
+
+    return list.rows[0] ?? null;
+  }
+}
+
+// Raise only after scripts/probe-tablesdb-capabilities.ts confirms the cloud accepts a larger limit.
+export const LIST_PAGE_SIZE = 100;
+
+/**
  * Fetches all rows matching the provided queries using cursor pagination
- * to bypass the default 25-row TablesDB list limit.
+ * to bypass the default 25-row TablesDB list limit. Totals are skipped because
+ * callers only need the rows, and counting runs an extra query per page.
  */
 export async function listAllRows<T extends Models.Row>(
   tableId: string,
@@ -390,7 +426,7 @@ export async function listAllRows<T extends Models.Row>(
 ): Promise<T[]> {
 
   const tablesDB = getTablesDB();
-  const pageSize = 100;
+  const pageSize = LIST_PAGE_SIZE;
   const collected: T[] = [];
   let cursorAfter: string | null = null;
 
@@ -402,6 +438,7 @@ export async function listAllRows<T extends Models.Row>(
     ];
 
     const page: Models.RowList<T> = await tablesDB.listRows<T>({
+      total: false,
       databaseId,
       tableId,
       queries: pageQueries,

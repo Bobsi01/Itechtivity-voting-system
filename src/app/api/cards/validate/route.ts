@@ -185,6 +185,7 @@ export async function POST(request: Request) {
   ];
 
   const cardResult = await tablesDB.listRows<BingoCardRow>({
+    total: false,
     databaseId,
     tableId: CORE_TABLES.BINGO_CARDS,
     queries: [Query.or(cardLookupQueries), Query.limit(1)],
@@ -204,6 +205,7 @@ export async function POST(request: Request) {
     const stubFilter = stubQueries.length > 1 ? Query.or(stubQueries) : stubQueries[0];
 
     const stubResult = await tablesDB.listRows<TicketStubRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.TICKET_STUBS,
       queries: [stubFilter, Query.limit(1)],
