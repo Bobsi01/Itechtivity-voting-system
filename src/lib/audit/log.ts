@@ -25,26 +25,49 @@ export interface AuditLogParams {
  * When transactionId is omitted, fails safely without disrupting user requests;
  * when transactionId is supplied, stages inside the OCC transaction.
  */
-export async function recordAuditLog(params: AuditLogParams): Promise<void> {
+export type AuditLogRowData = {
+  userId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  actorRole: string | null;
+  action: string;
+  resource: string;
+  summary: string | null;
+  details: string | null;
+  ipAddress: string | null;
+};
+
+/**
+ * Builds the audit row so it can be staged with the rest of a transaction in one request.
+ */
+export function buildAuditLogRow(params: Omit<AuditLogParams, 'transactionId'>): { rowId: string; data: AuditLogRowData } {
 
   const serializedDetails =
     params.details && typeof params.details === 'object'
       ? JSON.stringify(params.details)
       : params.details || null;
 
+  return {
+    rowId: ID.unique(),
+    data: {
+      userId: params.userId || null,
+      actorName: params.actorName || null,
+      actorEmail: params.actorEmail || null,
+      actorRole: params.actorRole || null,
+      action: params.action,
+      resource: params.resource,
+      summary: params.summary || null,
+      details: serializedDetails,
+      ipAddress: params.ipAddress || null,
+    },
+  };
+}
+
+export async function recordAuditLog(params: AuditLogParams): Promise<void> {
+
   const tablesDB = getTablesDB();
   const databaseId = getCoreDatabaseId();
-  const rowData = {
-    userId: params.userId || null,
-    actorName: params.actorName || null,
-    actorEmail: params.actorEmail || null,
-    actorRole: params.actorRole || null,
-    action: params.action,
-    resource: params.resource,
-    summary: params.summary || null,
-    details: serializedDetails,
-    ipAddress: params.ipAddress || null,
-  };
+  const { data: rowData } = buildAuditLogRow(params);
 
   if (params.transactionId) {
     await tablesDB.createRow<AuditLogRow>({
