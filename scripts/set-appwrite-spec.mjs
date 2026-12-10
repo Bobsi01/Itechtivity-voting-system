@@ -58,7 +58,7 @@ async function main() {
       buildCommand: site.buildCommand || 'npm run build',
       outputDirectory: site.outputDirectory || '.next',
       adapter: site.adapter || 'ssr',
-      buildSpecification: TARGET_SPEC,
+      buildSpecification: process.env.APPWRITE_BUILD_SPEC || site.buildSpecification || 's-4vcpu-4gb',
       runtimeSpecification: TARGET_SPEC,
       scopes: site.scopes || ['tablesdb.read', 'tablesdb.write', 'files.read', 'files.write', 'functions.execute'],
     }),
