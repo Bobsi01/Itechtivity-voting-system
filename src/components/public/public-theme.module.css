@@ -1,7 +1,7 @@
 /*
- * Public page theme. Itechtivity changes its palette every year, so every
- * public color is a custom property here; re-skin for a new poster in one place.
- * Staff and booth portals do not use this file and stay monochrome.
+ * Event print theme for public pages and staff portals. Itechtivity changes its
+ * palette every year, so every color is a custom property here; re-skin for a
+ * new poster in one place.
  */
 .theme {
   --paper: #f5f6f1;
@@ -10,10 +10,31 @@
   --field: #1f5a36;
   --field-deep: #183f27;
   --spot: #f2a93b;
+  --spot-hover: #f6bb5e;
   --muted: #46564c;
   --hair: #c9d2cb;
   --mint: #e6eee7;
   --on-field: #dbe8df;
+
+  /*
+   * Staff screens are written with Tailwind neutral classes. Tailwind reads these
+   * variables at use time, so remapping them here puts every neutral class on the
+   * palette. Steps 500 and darker keep Rule 7 contrast on paper and white.
+   */
+  --color-neutral-50: var(--paper);
+  --color-neutral-100: var(--mint);
+  --color-neutral-200: color-mix(in srgb, var(--hair) 55%, var(--mint));
+  --color-neutral-300: var(--hair);
+  --color-neutral-400: color-mix(in srgb, var(--hair) 50%, var(--muted));
+  --color-neutral-500: color-mix(in srgb, var(--muted) 90%, var(--paper));
+  --color-neutral-600: var(--muted);
+  --color-neutral-700: color-mix(in srgb, var(--muted) 65%, var(--ink));
+  --color-neutral-800: color-mix(in srgb, var(--muted) 30%, var(--ink));
+  --color-neutral-900: var(--ink);
+  --color-neutral-950: var(--ink);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, monospace;
+
   flex: 1;
   width: 100%;
   background: var(--paper);
@@ -71,7 +92,7 @@
 }
 
 .primaryAction { background: var(--spot); color: var(--ink); }
-.primaryAction:hover { background: #f6bb5e; }
+.primaryAction:hover { background: var(--spot-hover); }
 .secondaryAction { border: 1.5px solid currentColor; }
 .primaryAction:active,
 .secondaryAction:active { transform: translateY(1px); }
