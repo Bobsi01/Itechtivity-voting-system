@@ -1,38 +1,22 @@
 ---
 name: code-quality
 description: >-
-  Enforces guidelines and formatting standards for student-friendly, maintainable code.
-  Use when structuring functions, adding spacing, writing balanced comments, or reviewing
-  naming conventions. Do not use for security verification, cryptography, or Appwrite configuration.
+  Worked example and pre-commit checklist for the project's naming, vertical spacing, phase
+  ordering, and commenting conventions. Use when writing a new function or module, restructuring
+  one, or reviewing formatting and comments. Do not use for security verification,
+  cryptography, or Appwrite configuration.
 ---
 
-# Code Quality & Readability Runbook
+# Code Quality Skill
 
-> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)  
+> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)
 > **Assisted by:** OpenAI Codex and Google Gemini
 
----
+The conventions are defined in [code-quality](../../rules/code-quality.md) (naming table, spacing, phases, comments). This skill shows them applied and gives a checklist.
 
-## 1. Core Objectives
-This skill implements the formatting and readability standards in [.agents/rules/code-quality.md](../../rules/code-quality.md) so university students and peer reviewers can trace every code path without hidden abstractions, while preserving the security invariants in [.agents/rules/security.md](../../rules/security.md).
+## 1. Worked example
 
----
-
-## 2. Naming Conventions Reference
-
-| Element | Format | Rule | Example |
-|---|---|---|---|
-| **Functions / Handlers** | `camelCase` | Start with an active verb | `bindPurchasedCards`, `verifyStubPayload` |
-| **Variables / Properties** | `camelCase` | Full words, no cryptic abbreviations | `selectedAwardCategory`, `normalizedSerials` |
-| **Types / Interfaces** | `PascalCase` | Descriptive noun phrase | `TicketRedemptionReceipt`, `BoothSummary` |
-| **Components** | `PascalCase` | Descriptive component name | `LiveTallyBoard`, `QrScanner` |
-| **Constants / Env** | `UPPER_SNAKE_CASE` | Strict uppercase with underscores | `MAX_BATCH_CARDS`, `EVENT_HMAC_SECRET` |
-
----
-
-## 3. The Vertical Spacing & Formatting Mannerism
-
-Leave a single empty line immediately after every function opening brace `{`, and separate distinct execution phases with single blank lines. The condensed Appwrite TablesDB example below mirrors the active cashier POS card-binding pattern in `src/app/api/registration/bind/route.ts` (batch activation was permanently retired in `V1.0.19`):
+A condensed version of the card check in `src/app/api/registration/bind/route.ts`. It shows formatting only; the real handler also enforces the gates, locks, and receipts from [security 2-3](../../rules/security.md#2-state-machines-and-atomic-single-redemption).
 
 ```typescript
 import { Query } from 'node-appwrite';
@@ -43,47 +27,43 @@ import {
   type BingoCardRow,
 } from '@/lib/db/tablesdb';
 
-interface NormalizeBindInput {
+interface BindVerificationInput {
   cardSerials: string[];
-  staffUserId: string;
 }
 
-type NormalizeBindResult =
+type BindVerificationResult =
   | { success: true; cardIds: string[] }
   | { success: false; error: string };
 
 export async function verifyGeneratedCardsForBind(
-  input: NormalizeBindInput
-): Promise<NormalizeBindResult> {
+  input: BindVerificationInput
+): Promise<BindVerificationResult> {
 
-  // Phase 1: Normalize and deduplicate scanned serials before touching TablesDB
+  // Phase 1: normalize and deduplicate scanned serials before touching TablesDB
   const normalizedSerials = Array.from(
-    new Set(
-      input.cardSerials.map((serial) =>
-        serial.trim().toUpperCase().replace(/^(#|MASTER:|M-)/i, '').trim()
-      )
-    )
+    new Set(input.cardSerials.map((serial) => serial.trim().toUpperCase()))
   );
   if (normalizedSerials.length === 0) {
     return { success: false, error: 'NO_CARDS_PROVIDED' };
   }
 
-  // Phase 2: Validate card states inside an atomic Appwrite TablesDB OCC transaction
+  // Phase 3: read card states inside a transaction so the check matches the later write
   try {
-    return await runTablesDbTransaction<NormalizeBindResult>(async (tx) => {
+    return await runTablesDbTransaction<BindVerificationResult>(async (tx) => {
 
       const cardList = await tx.tablesDB.listRows<BingoCardRow>({
         databaseId: tx.databaseId,
         tableId: CORE_TABLES.BINGO_CARDS,
         queries: [Query.equal('cardSerial', normalizedSerials), Query.limit(normalizedSerials.length)],
+        transactionId: tx.transactionId,
       });
       if (cardList.rows.length !== normalizedSerials.length) {
         return { success: false, error: 'MISSING_CARDS' };
       }
 
-      // Reject any non-GENERATED card so leaked or already-sold cards cannot be rebound
-      const invalidCards = cardList.rows.filter((card) => card.status !== CardStatus.GENERATED);
-      if (invalidCards.length > 0) {
+      // Only GENERATED cards may be bound, so leaked or already-sold cards cannot be rebound
+      const unbindableCards = cardList.rows.filter((card) => card.status !== CardStatus.GENERATED);
+      if (unbindableCards.length > 0) {
         return { success: false, error: 'ALREADY_ACTIVE' };
       }
 
@@ -96,29 +76,13 @@ export async function verifyGeneratedCardsForBind(
 }
 ```
 
-For the full production registration POS flow (including `event_config` gate checks, `card_activations` single-bind lock rows, `ticket_stubs` cascade activation, `demographic_stats`, `stageIdempotencyReceipt`, and `recordAuditLog`), inspect `src/app/api/registration/bind/route.ts`.
+What to notice: blank line after each function's opening brace, phases separated by blank lines and labeled only where the label adds meaning, verb-first function name, full-word variables, comments that state a reason, and a typed error result instead of a swallowed catch.
 
----
+## 2. Pre-commit checklist
 
-## 4. Balanced Commenting Standard
-
-* Explain **why** a business constraint, security invariant, or concurrency guard exists in 1–2 sentences.
-* Never narrate syntax (`// increment counter`) and never write multi-paragraph history essays.
-* Example:
-  ```typescript
-  // Reject unactivated stubs to prevent unauthorized voting from leaked print batches
-  if (stubRecord.status !== 'ACTIVATED') {
-    return { success: false, error: 'TICKET_NOT_ACTIVATED' };
-  }
-  ```
-
----
-
-## 5. Pre-Commit Quality Checklist
-
-- [ ] Does every function start with a clear, active verb?
-- [ ] Are variable names self-explanatory without ambiguous single-letter shortcuts?
-- [ ] Is there an intentional empty line after every function opening brace `{` and vertical spacing between phases?
-- [ ] Are comments concise, purposeful, and explaining the "why"?
-- [ ] Are all Appwrite TablesDB mutations routed through `runTablesDbTransaction` with Zod validation, HMAC checks, and audit logging per `.agents/rules/security.md`?
-- [ ] Are zero emojis present in code, comments, or UI templates?
+- [ ] Every function name starts with an active verb; every variable is a full word.
+- [ ] One blank line follows each new function's opening brace; phases are separated by blank lines.
+- [ ] Every comment explains why, in one or two sentences.
+- [ ] No `any` or type-escape comments; external input passes through Zod.
+- [ ] Every catch returns a typed result, maps to a structured response, or rethrows.
+- [ ] No emojis in code, comments, or strings.

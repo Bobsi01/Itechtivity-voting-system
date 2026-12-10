@@ -1,77 +1,67 @@
 ---
 name: web-design
 description: >-
-  Defines component standards, Surface Modes (Operate/Read/Stage), locked visual calibration dials,
-  high-contrast monochrome styling, responsive layouts, and tactile UI patterns in Next.js with
-  Tailwind CSS, CSS Modules, and custom UI primitives. Use when building UI layouts, styling
-  components, designing mobile-to-desktop viewports, or formatting typography. Do not use for
-  Route Handlers, database mutations, or cryptographic operations.
+  Visual system procedures for this repository: the pre-implementation Design Read, Surface
+  Modes (Operate, Read, Stage) with locked calibration dials, the monochrome type scale, tabular
+  numerals, hairline layouts, shared UI primitives, and the public print system for /, /projects
+  and /validate. Use when building or restyling pages,
+  layouts, or components, or choosing typography. Do not use for Route Handlers, database
+  mutations, or cryptographic operations.
 ---
 
-# Web Design & Interface Craftsmanship Skill
+# Web Design Skill
 
-> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)  
+> **Author:** Daniel Bobis (GitHub: @ItsMeYourNightmare)
 > **Assisted by:** OpenAI Codex and Google Gemini
 
----
+Every interface must satisfy [ui-ux Rules 1-14](../../rules/ui-ux.md), which override any external aesthetic heuristic. This skill chooses *how* to style within those rules. Handheld patterns are in [mobile-web-ui](../mobile-web-ui/SKILL.md); the completion gate is in [anti-slop](../anti-slop/SKILL.md).
 
-## 1. Policy Precedence
+## 1. Design Read (state it before building)
 
-All interfaces must satisfy [.agents/rules/ui-ux.md](../../rules/ui-ux.md) (Rules 1–14: zero emojis, zero chromatic background fills on text/icons, no decorative gradients, no redundant eyebrows or repeated copy, `>= 44x44px` touch targets, venue contrast, mobile-first unprefixed Tailwind, `dvh`, safe areas, `>= 16px` inputs, motion restraint, and state completeness).
-
-**Precedence rule:** `.agents/rules/ui-ux.md` Rules 1–14 strictly override any general or external aesthetic heuristic. Never import chromatic palettes, tinted badges, asymmetric layout chaos, or gratuitous motion into Itechtivity 2027.
-
----
-
-## 2. Pre-Implementation Design Read
-
-Before creating or refactoring any page or multi-element component, state a one-line Design Read to lock scope and prevent desktop-first or marketing-template drift:
+Before creating or refactoring a page or multi-element component, write one line:
 
 ```text
 Surface: [Operate | Read | Stage] | Viewport: 360px -> desktop | Primary action: [single core task] | Failure states: [loading, empty, offline/error]
 ```
 
----
+## 2. Surface Modes and locked dials
 
-## 3. Surface Modes & Locked Calibration Dials
+Dials are on a 1-10 scale. Stay within the preset instead of improvising.
 
-Itechtivity 2027 contains three distinct surface types. Keep layout variance, motion intensity, and visual density locked to the surface preset below (1–10 scale) rather than improvising ad-hoc styling:
-
-| Surface Mode | Routes | Locked Dials (Variance / Motion / Density) | Styling System & Visual Discipline |
+| Surface | Routes | Variance / Motion / Density | Visual discipline |
 |---|---|---|---|
-| **Operate** | `/exhibitor`, `/registration`, `/production`, `/admin`, `/login` | Variance `1` · Motion `1` · Density `7–8` | Tailwind `neutral-*` monochrome. Earned familiarity over novelty: strict single-column mobile grids, 1px hairline dividers (`divide-y divide-neutral-200`, `border-t`) instead of boxed card stacks, zero decorative shadows, instant tactile tap feedback only. |
-| **Read** | `/`, `/projects`, `/validate`, `/notifications` | Variance `2–3` · Motion `2` · Density `5` | Preserves existing CSS Modules (`src/app/page.module.css` using `--ink`/`--muted`/`--line` custom properties, plus `src/app/projects/projects.module.css` and `src/components/public/booth-directory.module.css` using the matching monochrome palette `#171717`/`#525252`/`#d4d4d4`), hairline borders, 65–75ch reading measure on desktop, and `prefers-reduced-motion: no-preference` entrance restraint. |
-| **Stage** | `/presentation` | Variance `2–3` · Motion `2–3` · Density `3` | High-contrast light monochrome (`bg-white`) calibrated for auditorium projectors, keyboard controls (`ArrowLeft`, `ArrowRight`, `F`), and restrained rank-reveal choreography honoring `prefers-reduced-motion`. |
+| **Operate** | `/exhibitor`, `/registration`, `/production`, `/admin`, `/login` | 1 / 1 / 7-8 | Print palette through the `.theme` neutral ramp (section 5), staff motifs only (wordmark, booth stickers, stub headers, perforation hairlines; no hero art or parallax); one spot primary action per view; single-column mobile grids; hairline row dividers instead of boxed card stacks; no decorative shadows; instant tap feedback only. |
+| **Read** | `/`, `/projects`, `/validate`, `/notifications` | 4-5 / 3 / 5 | Public print system in section 5: the yearly event palette from `src/components/public/public-theme.module.css` (owner-approved Rule 2 exception), Anybody and IBM Plex type, print-shop motifs; 65-75ch reading measure; motion follows Rule 13. |
+| **Stage** | `/presentation` | 2-3 / 2-3 / 3 | Light high-contrast print palette on paper for projectors (booth stickers, award stubs, Anybody rank numerals); keyboard controls (`ArrowLeft`, `ArrowRight`, `F`); restrained rank reveals that respect reduced motion. |
 
-### Monochrome Token & Dark-Mode Convention (`src/app/globals.css`)
-* Active portals render on light monochrome surfaces (`bg-white`, `bg-neutral-50`, `text-neutral-900`, `border-neutral-200`/`300`).
-* `src/app/globals.css` defines semantic variables (`--background`, `--foreground`, `--border`, `--input`, `--ring`) and reserved `.dark` overrides that are currently unused in `src/`. Do not introduce partial `dark:` classes on isolated components without an explicit product-wide dark-mode mandate.
+## 3. Type scale (Operate)
 
----
+Staff pages render inside `.theme`, so `neutral-*` classes resolve to the print palette and `font-mono` resolves to IBM Plex Mono. Page and section titles may use Anybody (`font-(family-name:--font-display)`); body text stays IBM Plex Sans.
 
-## 4. Layout, Hairlines, Typography & Primitive Reuse
+| Role | Classes |
+|---|---|
+| Page heading | `text-lg` or `text-xl font-semibold tracking-tight text-neutral-900` |
+| Section heading | `text-sm font-semibold uppercase tracking-wider text-neutral-900` (only as a real section heading, Rule 4) |
+| Body | `text-sm text-neutral-800` |
+| Secondary metadata | `text-xs text-neutral-600` |
+| Form controls | `text-base` with `placeholder:text-neutral-500` (Rule 12) |
 
-### 4.1 Mobile-First Progressive Grids & Structural Hairlines
-* Write unprefixed Tailwind utilities for `360px–430px` viewports first; use `sm:`, `md:`, and `lg:` strictly for progressive expansion (`grid-cols-1 lg:grid-cols-2`).
-* Use `min-h-dvh` or `h-dvh` instead of `h-screen` / `100vh`, and verify zero horizontal overflow (`auditHorizontalOverflow` in `src/lib/test/standards-checker.ts`).
-* **Anti-Card-in-Card Discipline:** In dense Operate views (vote logs, audit trails, registration history, batch queues), separate rows with crisp 1px hairlines (`divide-y divide-neutral-200` or `border-b border-neutral-200`) rather than nesting rounded bordered cards inside bordered cards or adding `shadow-md`/`shadow-lg`.
-* **Shared Primitives (`src/components/ui/`):** Reuse `SimpleSelect`, `SearchableProgramPicker`, and `QrScanner` rather than building duplicate dropdowns or camera scanners.
+Use a fixed `rem` scale; avoid fluid `clamp()` jumps in Operate views.
 
-### 4.2 Fixed `rem` Type Scale, Tabular Metrics & Contrast
-* Use a tight, deliberate `rem` scale for Operate interfaces rather than erratic fluid `clamp()` jumps:
-  - Page heading: `text-lg` / `text-xl font-semibold tracking-tight text-neutral-900`
-  - Section heading: `text-sm font-semibold uppercase tracking-wider text-neutral-900` (only when functionally demarcating a section; never as a redundant eyebrow per Rule 4)
-  - Body copy: `text-sm text-neutral-800` (minimum `14px`)
-  - Secondary metadata: `text-xs text-neutral-600` (never `text-neutral-400` on white)
-  - Form controls (`<input>`, `<select>`, `<textarea>`): `text-base` (`>= 16px` on mobile per Rule 12, `placeholder:text-neutral-500`)
-* **Mandatory Monospace Tabular Numerals:** Apply `font-mono tabular-nums` to all vote tallies, card/stub serials (`B27-B01-0001-S1`), manual PINs, batch numbers, counters, and timestamps so live Realtime updates never cause horizontal layout jitter.
+**Tabular numerals:** apply `font-mono tabular-nums` to tallies, serials, PINs, batch numbers, counters, and timestamps so live updates never shift layout.
+
+## 4. Layout patterns
+
+- Dense lists (vote logs, audit trails, registration history, batch queues) separate rows with `divide-y divide-neutral-200` or `border-b border-neutral-200`.
+- Reuse the shared primitives in `src/components/ui/` (`SimpleSelect`, `SearchableProgramPicker`, `QrScanner`) instead of building new dropdowns or scanners. On public pages, use the public components in section 5.
+- Interactive states: `active:scale-[0.98] transition-transform` or `active:bg-neutral-800`; keep the global `:focus-visible` outline from `src/app/globals.css`.
 
 ```tsx
-// GOOD: Monochrome high-density Operate row with 1px hairline and tabular-nums
+// Operate row: hairline, truncation, copyable code, tabular tally
 <li className="flex min-h-11 items-center justify-between gap-3 border-b border-neutral-200 py-2.5">
   <div className="min-w-0">
     <p className="truncate text-sm font-medium text-neutral-900">{booth.projectTitle}</p>
-    <p className="font-mono text-xs text-neutral-600 select-text">{booth.code}</p>
+    <p className="select-text font-mono text-xs text-neutral-600">{booth.code}</p>
   </div>
   <span className="shrink-0 font-mono text-base font-semibold tabular-nums text-neutral-900">
     {booth.voteCount}
@@ -79,11 +69,49 @@ Itechtivity 2027 contains three distinct surface types. Keep layout variance, mo
 </li>
 ```
 
----
+## 5. Read surface: the public print system
 
-## 5. Tactile Touch & Motion Discipline
-* Enforce `min-h-11 min-w-11` (`44x44px`) on all interactive controls, generous hit padding (`px-4 py-3`), and crisp monochrome active states (`active:scale-[0.98] transition-transform` or `active:bg-neutral-800`).
-* Preserve visible keyboard focus rings (`:focus-visible` outline in `src/app/globals.css`).
-* Gate any entrance or reveal transition on `prefers-reduced-motion: no-preference` (or Tailwind `motion-safe:`), and never delay scanner or registration interactions with animations.
+The public pages are built around the physical bingo card: the site should feel like the printed card, the poster and the booth hall, not like a SaaS landing page. Itechtivity redesigns its poster every year, so palette and motifs are swappable and the structure is not.
 
-For state completeness, microcopy clarity, and the 4-pass UI hardening gate (`audit`, `distill`, `clarify`, `harden`), run [.agents/skills/anti-slop/SKILL.md](../anti-slop/SKILL.md).
+**Tokens.** All colors live in `src/components/public/public-theme.module.css` (`--paper`, `--card`, `--ink`, `--field`, `--field-deep`, `--spot`, `--muted`, `--hair`, `--mint`, `--on-field`). Components reference tokens only. A new year's poster is a token edit.
+
+**Type.** Loaded with `next/font/google` in `src/app/public-fonts.ts` (the CSP allows only self-hosted fonts):
+
+| Role | Face |
+|---|---|
+| Display headings, slot numbers, wordmark | Anybody, 800-900 weight, `font-stretch` 62-125% for condensed or wide moments |
+| Body, buttons, forms | IBM Plex Sans 400-700 |
+| Booth codes, serials, counters | IBM Plex Mono 500-600, `tabular-nums` |
+
+Buttons use the body face; Anybody lowercase reads oddly at button sizes.
+
+**Motifs, each tied to the real card.** Every decorative device must come from the printed card or the press that prints it:
+- Booth stickers: spot circles with a mono `CS-nn` code and a white die-cut ring.
+- Award stubs: notched ends, a dashed tear edge, a big slot number and a QR mark.
+- Tickets: notched sides for date, venue and card status.
+- Perforated edges between bands: a `radial-gradient` shape mask.
+- Press marks in the hero: crop marks, registration targets and a halftone field.
+- The card illustration (`bingo-card-art.tsx`) is drawn from `getBoothCode` in `src/lib/pdf/booth-grid.ts`, so it matches the printed layout.
+
+**Hierarchy.** Lead with the event, not the software: the hero sells Itechtivity (title, edition, when and where), then what happens there, then how to take part, then the awards, and only then the project directory. The directory sits one tap away, as a button and as a header link.
+
+**Shared public components** (reuse before building new ones):
+
+| Component | Use |
+|---|---|
+| `wordmark.tsx` | Dotted-i wordmark |
+| `hero-backdrop.tsx` | Halftone, press marks, loose stickers and a stray stub, with spring-smoothed parallax |
+| `hero-card.tsx`, `bingo-card-art.tsx` | Animated card with sticker, activation and torn-stub states |
+| `voting-story.tsx`, `voting-steps.ts` | Sticky card, step rail and scroll-settled steps; one step list shared by `/` and the guide tab |
+| `prize-wheel.tsx` | Tappable practice wheel, with a win (confetti) or try-again result |
+| `award-stubs.tsx` | Award stubs, with six "to be announced" placeholders when awards cannot load |
+| `filter-select.tsx` | Listbox filter: a bottom sheet on phones, a popover from 640px |
+| `public-menu.tsx` | Three-dot overflow menu for page links |
+
+**Scale for real screens.** Check every layout at 360-430px, then at 1280x720, 1440x790 (a 2.8K laptop at 200% scaling, after browser chrome), 1920x1080 and 2560x1440. From 1024px the hero fills the first screen with type and art capped by `svh`. From 1680px the column widens to about 1640px and supporting text steps up, so large monitors do not get a narrow strip.
+
+**Background layers stay quiet.** Decoration sits behind content (`isolation: isolate`, content at `z-index: 1`), never overlaps text or buttons, and uses low opacity and soft shadows. If an element competes with the headline, shrink it, fade it or delete it.
+
+## 6. Finish
+
+Run the [anti-slop](../anti-slop/SKILL.md) 4-pass gate before marking the change done.
