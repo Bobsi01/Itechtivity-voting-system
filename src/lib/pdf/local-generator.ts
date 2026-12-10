@@ -25,6 +25,9 @@ import { generateStubSignature } from '@/lib/crypto/stub-tokens';
 import { uploadBatchPdfToAppwrite } from '@/lib/appwrite/server';
 import { loadPrintableBoothLogos } from './booth-logos';
 
+/** Appwrite TablesDB rejects createRows calls with more than 100 rows. */
+const CREATE_ROWS_CHUNK = 100;
+
 export interface GenerateBatchParams {
   totalCards: number;
   batchNumber?: number;
@@ -242,19 +245,25 @@ export async function generateCardBatch(
         }
       }
 
-      await tx.tablesDB.createRows<BingoCardRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.BINGO_CARDS,
-        rows: cardsToInsert,
-        transactionId: tx.transactionId,
-      });
+      // createRows accepts at most 100 rows per call, so a full batch (up to 840 stubs) is
+      // staged in chunks. Every chunk joins the same transaction, so the batch stays atomic.
+      for (let start = 0; start < cardsToInsert.length; start += CREATE_ROWS_CHUNK) {
+        await tx.tablesDB.createRows<BingoCardRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.BINGO_CARDS,
+          rows: cardsToInsert.slice(start, start + CREATE_ROWS_CHUNK),
+          transactionId: tx.transactionId,
+        });
+      }
 
-      await tx.tablesDB.createRows<TicketStubRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.TICKET_STUBS,
-        rows: stubsToInsert,
-        transactionId: tx.transactionId,
-      });
+      for (let start = 0; start < stubsToInsert.length; start += CREATE_ROWS_CHUNK) {
+        await tx.tablesDB.createRows<TicketStubRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.TICKET_STUBS,
+          rows: stubsToInsert.slice(start, start + CREATE_ROWS_CHUNK),
+          transactionId: tx.transactionId,
+        });
+      }
 
       await tx.tablesDB.updateRow<PdfBatchRow>({
         databaseId: tx.databaseId,
