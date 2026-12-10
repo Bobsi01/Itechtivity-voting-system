@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Sparkles, CheckCircle2, ExternalLink } from "lucide-react";
+import { CheckCircle2, ExternalLink } from "lucide-react";
+import { StaffMasthead } from "@/components/staff/staff-masthead";
+import theme from "@/components/public/public-theme.module.css";
+import { publicFontVariables } from "../public-fonts";
 import { getAllReleases, type VersionRelease } from "@/lib/version/releases";
 
 export default function NotificationsPage() {
@@ -16,76 +18,56 @@ export default function NotificationsPage() {
     releases.find((r) => r.version === selectedVersion) ?? releases[0];
 
   return (
-    <main className="flex-1 max-w-5xl lg:max-w-6xl mx-auto w-full px-4 py-6 space-y-6">
-      {/* Top Header */}
-      <header className="flex items-center justify-between border-b border-neutral-300 pb-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="p-2 border border-neutral-300 hover:border-neutral-900 rounded transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation select-none"
-            aria-label="Back to home"
-          >
-            <ArrowLeft className="w-5 h-5 text-neutral-800" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-neutral-900">
-              Release Updates
-            </h1>
-          </div>
-        </div>
-      </header>
+    <div className={`${publicFontVariables} ${theme.theme} flex flex-col`}>
+      <StaffMasthead title="Release notes" showNotifications={false} showLogout={false} />
 
-      {/* 2-Column Responsive Layout: Left = Versions List, Right = Changes Display */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        {/* Column 1: Release Versions Navigation */}
+      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 items-start">
         <aside
-          className="md:col-span-4 lg:col-span-4 space-y-3 md:sticky md:top-6 self-start"
+          className="md:col-span-4 space-y-3 md:sticky md:top-6 self-start"
           aria-label="Release versions list"
         >
-          <div className="border-b border-neutral-200 pb-2 flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
-              Release Versions
+          <div className="border-b-2 border-neutral-900 pb-2 flex items-baseline justify-between">
+            <h2 className="font-(family-name:--font-display) text-lg font-extrabold text-neutral-900">
+              Versions
             </h2>
-            <span className="text-xs font-mono tabular-nums text-neutral-700">
+            <span className="text-xs font-mono tabular-nums text-neutral-600">
               {releases.length} {releases.length === 1 ? "release" : "releases"}
             </span>
           </div>
 
-          <div className="space-y-2">
+          <ul className="divide-y divide-neutral-200">
             {releases.map((release) => {
               const isSelected = release.version === currentRelease?.version;
               return (
-                <button
-                  key={release.version}
-                  type="button"
-                  onClick={() => setSelectedVersion(release.version)}
-                  aria-current={isSelected ? "true" : undefined}
-                  className={`w-full text-left p-3.5 rounded transition-colors min-h-[44px] touch-manipulation select-none flex flex-col gap-1.5 ${
-                    isSelected
-                      ? "border-2 border-neutral-900 bg-white"
-                      : "border border-neutral-300 hover:border-neutral-800 bg-white"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-sm font-bold uppercase tracking-wider text-neutral-900">
-                      {release.version}
-                    </span>
-                    {release.isLatest && (
-                      <span className="font-mono text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 border border-neutral-900 rounded text-neutral-900">
-                        Latest
+                <li key={release.version}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVersion(release.version)}
+                    aria-current={isSelected ? "true" : undefined}
+                    className={`w-full text-left py-3 pr-2 pl-3 border-l-4 transition-colors min-h-[44px] touch-manipulation select-none flex flex-col gap-1 ${
+                      isSelected
+                        ? "border-(--spot) bg-(--card)"
+                        : "border-transparent hover:bg-(--card)"
+                    }`}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-sm font-semibold tabular-nums text-neutral-900">
+                        {release.version}
                       </span>
-                    )}
-                  </div>
-                  <span className="text-xs text-neutral-700 font-mono">
-                    {release.releaseDate}
-                  </span>
-                  <p className="text-xs font-medium text-neutral-800 line-clamp-2 leading-snug">
-                    {release.title}
-                  </p>
-                </button>
+                      {release.isLatest && (
+                        <span className="text-xs font-semibold px-1.5 py-0.5 border border-neutral-900 rounded text-neutral-900">
+                          Latest
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-xs text-neutral-600 font-mono">{release.releaseDate}</span>
+                    <span className="text-sm text-neutral-800 line-clamp-2 leading-snug">{release.title}</span>
+                  </button>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </aside>
 
         {/* Column 2: Selected Release Details & Changes */}
@@ -94,35 +76,27 @@ export default function NotificationsPage() {
           aria-label="Release details and changes"
         >
           {currentRelease ? (
-            <article className="border-2 border-neutral-900 rounded-lg p-5 sm:p-6 space-y-6 bg-white">
+            <article className="max-w-[72ch] space-y-8">
               {/* Release Header */}
-              <div className="border-b border-neutral-200 pb-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm font-bold uppercase tracking-wider px-2.5 py-0.5 border-2 border-neutral-900 rounded text-neutral-900">
-                    {currentRelease.version}
-                  </span>
-                  <span className="text-xs text-neutral-700 font-mono">
-                    {currentRelease.releaseDate}
-                  </span>
-                </div>
-                <h3 className="text-base sm:text-lg font-bold text-neutral-900 mt-2">
+              <header className="border-b-2 border-neutral-900 pb-4">
+                <p className="font-mono text-sm tabular-nums text-neutral-600 select-text">
+                  {currentRelease.version}, {currentRelease.releaseDate}
+                </p>
+                <h2 className="font-(family-name:--font-display) text-2xl sm:text-3xl font-extrabold leading-tight text-neutral-900 mt-1">
                   {currentRelease.title}
-                </h3>
-              </div>
+                </h2>
+              </header>
 
               {/* Highlighted Major Updates */}
               <div className="space-y-2.5">
-                <div className="flex items-center gap-1.5 border-b border-neutral-200 pb-1">
-                  <Sparkles className="w-4 h-4 text-neutral-900" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-900 font-mono">
-                    Highlighted Major Updates
-                  </h4>
-                </div>
-                <ul className="space-y-2">
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
+                  Highlights
+                </h3>
+                <ul className="divide-y divide-neutral-200 border-y border-neutral-200">
                   {currentRelease.majorHighlights.map((highlight, idx) => (
                     <li
                       key={idx}
-                      className="flex items-start gap-2.5 p-3 border border-neutral-300 rounded text-neutral-900 text-xs sm:text-sm font-medium"
+                      className="flex items-start gap-2.5 py-3 text-neutral-900 text-sm font-medium"
                     >
                       <CheckCircle2 className="w-4 h-4 text-neutral-900 flex-shrink-0 mt-0.5" />
                       <span className="leading-snug">{highlight}</span>
@@ -133,27 +107,17 @@ export default function NotificationsPage() {
 
               {/* Detailed Changes & Point Allocations */}
               <div className="space-y-2.5">
-                <div className="border-b border-neutral-200 pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
-                    Detailed Changes & Point Allocations
-                  </h4>
-                </div>
-                <div className="grid grid-cols-1 gap-2">
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
+                  Changes and points
+                </h3>
+                <div className="divide-y divide-neutral-200 border-y border-neutral-200">
                   {currentRelease.minorChanges.map((change, idx) => (
                     <div
                       key={idx}
-                      className="flex items-start justify-between gap-3 p-2.5 border border-neutral-200 rounded text-xs text-neutral-800 bg-white"
+                      className="flex items-start justify-between gap-3 py-2.5 text-sm text-neutral-800"
                     >
-                      <div className="flex items-start gap-2.5 flex-1 min-w-0">
-                        <span
-                          className="text-neutral-700 font-bold select-none text-sm leading-tight flex-shrink-0"
-                          aria-hidden="true"
-                        >
-                          •
-                        </span>
-                        <span className="leading-relaxed">{change.description}</span>
-                      </div>
-                      <span className="font-mono tabular-nums font-bold text-xs px-2 py-0.5 border border-neutral-400 rounded text-neutral-900 flex-shrink-0">
+                      <span className="flex-1 min-w-0 leading-relaxed">{change.description}</span>
+                      <span className="font-mono tabular-nums font-bold text-xs px-2 py-0.5 border border-neutral-900 rounded text-neutral-900 flex-shrink-0">
                         +{change.points} pt{change.points > 1 ? "s" : ""}
                       </span>
                     </div>
@@ -162,15 +126,15 @@ export default function NotificationsPage() {
               </div>
 
               {/* Contributors Section */}
-              <div className="space-y-2.5 pt-3 border-t border-neutral-200">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-700 font-mono">
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
                   Contributors
-                </h4>
+                </h3>
                 <div className="flex flex-wrap gap-2.5">
                   {currentRelease.contributors.map((contrib, idx) => (
                     <div
                       key={idx}
-                      className="flex flex-wrap items-center justify-between gap-3 p-3 border border-neutral-300 rounded w-full sm:w-auto"
+                      className="flex flex-wrap items-center justify-between gap-3 py-2 pr-1 w-full sm:w-auto"
                     >
                       <div className="min-w-0">
                         <span className="text-xs font-bold text-neutral-900 block">
@@ -214,6 +178,7 @@ export default function NotificationsPage() {
           )}
         </section>
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

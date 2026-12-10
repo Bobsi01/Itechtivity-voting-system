@@ -3,10 +3,15 @@
 import Link from "next/link";
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, AlertCircle, ChevronDown, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, AlertCircle, ChevronDown, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AccountRoleSchema, getLoginDestination } from "@/lib/auth/redirect";
+import { Wordmark } from "@/components/public/wordmark";
+import theme from "@/components/public/public-theme.module.css";
+import { EVENT_DETAILS } from "@/lib/event/details";
+import { publicFontVariables } from "../public-fonts";
+import styles from "./login.module.css";
 
 const LoginResponseSchema = z.object({
   success: z.literal(true),
@@ -155,31 +160,11 @@ function LoginForm() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          href="/"
-          className="min-h-11 inline-flex items-center gap-2 text-sm font-medium text-neutral-800 hover:text-neutral-950 transition-colors touch-manipulation select-none"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to home</span>
-        </Link>
-        <span className="text-xs font-bold tracking-wider uppercase text-neutral-900">
-          ITECHTIVITY <span className="font-normal text-neutral-600">2027</span>
-        </span>
-      </div>
-
-      <div className="border border-neutral-300 bg-white p-6 rounded-lg space-y-6">
-        <header className="space-y-1 border-b border-neutral-200 pb-4">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-5 h-5 text-neutral-900" />
-            <h1 className="text-xl font-bold tracking-tight text-neutral-900">Staff Sign In</h1>
-          </div>
-          <p className="text-sm text-neutral-600">Sign in with your assigned account to open your portal.</p>
-        </header>
+    <div className="space-y-6">
+        <p className="text-base text-neutral-700">Sign in with your assigned account to open your portal.</p>
 
       {(error || accessError) && (
-        <div role="alert" className="flex items-center gap-2 border border-neutral-300 p-3 rounded text-sm font-medium text-neutral-900 bg-white">
+        <div role="alert" className="flex items-center gap-2 border-2 border-neutral-900 p-3 rounded text-sm font-medium text-neutral-900 bg-white">
           <AlertCircle className="w-4 h-4 text-neutral-900 flex-shrink-0" />
           <span>{error || accessError}</span>
         </div>
@@ -192,14 +177,14 @@ function LoginForm() {
           {presets.length > 0 && (
             <fieldset className="space-y-2 border-b border-neutral-300 pb-4" disabled={isLoading}>
               <legend className="text-sm font-semibold text-neutral-900">Temporary local presets</legend>
-              <p className="text-xs leading-relaxed text-neutral-600">Fill a test account, then select Sign In to continue.</p>
+              <p className="text-xs leading-relaxed text-neutral-600">Fill a test account, then select Sign in to continue.</p>
               <div className="flex flex-wrap gap-2">
                 {presets.map((preset) => (
                   <button
                     key={preset.email}
                     type="button"
                     onClick={() => handlePresetSelect(preset)}
-                    className={`min-h-11 min-w-11 rounded border px-3 py-2 text-xs font-medium text-neutral-900 transition-colors hover:border-neutral-900 disabled:opacity-50 touch-manipulation select-none ${
+                    className={`min-h-11 min-w-11 rounded border-[1.5px] bg-white px-3 py-2 text-sm font-medium text-neutral-900 transition-colors hover:border-neutral-900 disabled:opacity-50 touch-manipulation select-none ${
                       email === preset.email ? "border-neutral-900 font-bold" : "border-neutral-300"
                     }`}
                   >
@@ -211,20 +196,20 @@ function LoginForm() {
           )}
 
           <div className="space-y-1.5">
-            <label htmlFor="login-email" className="text-xs font-semibold text-neutral-800 uppercase tracking-wider">Email Address</label>
+            <label htmlFor="login-email" className="text-sm font-semibold text-neutral-900">Email address</label>
             <input
               id="login-email" autoComplete="username" inputMode="email" autoCapitalize="none"
               type="email"
               value={email}
               onChange={(e) => handleEmailChange(e.target.value)}
               placeholder="user@itech2027.edu"
-              className="w-full px-3 py-2.5 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+              className="w-full px-3 py-2.5 text-base bg-white border-[1.5px] border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-12"
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="login-password" className="text-xs font-semibold text-neutral-800 uppercase tracking-wider">Password</label>
+            <label htmlFor="login-password" className="text-sm font-semibold text-neutral-900">Password</label>
             <div className="relative">
               <input
                 id="login-password" autoComplete="current-password"
@@ -232,14 +217,14 @@ function LoginForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
-                className="w-full pl-3 pr-12 py-2.5 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
+                className="w-full pl-3 pr-12 py-2.5 text-base bg-white border-[1.5px] border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-12"
                 required
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-0 top-0 min-h-[44px] min-w-[44px] flex items-center justify-center text-neutral-700 hover:text-neutral-950 touch-manipulation select-none"
+                className="absolute right-0 top-0 min-h-12 min-w-12 flex items-center justify-center text-neutral-700 hover:text-neutral-950 touch-manipulation select-none"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -249,7 +234,7 @@ function LoginForm() {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full min-h-[44px] flex items-center justify-center gap-2 border-2 border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 font-semibold text-sm rounded transition-all active:scale-[0.98] disabled:opacity-50 touch-manipulation select-none"
+            className="w-full min-h-[52px] flex items-center justify-center gap-2 bg-(--spot) text-(--ink) hover:bg-(--spot-hover) font-bold text-base rounded transition-colors active:translate-y-px disabled:opacity-50 touch-manipulation select-none"
           >
             {isLoading ? (
               <>
@@ -258,7 +243,7 @@ function LoginForm() {
               </>
             ) : (
               <>
-                <span>Sign In</span>
+                <span>Sign in</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -275,15 +260,15 @@ function LoginForm() {
             Accounts are role-isolated. Each role opens its dedicated event portal.
           </p>
 
-          <div className="space-y-2.5 pt-1">
+          <div className="divide-y divide-neutral-200 border-y border-neutral-200">
             {roleDescriptions.map((item) => (
               <div
                 key={item.role}
-                className="p-3 border border-neutral-300 rounded space-y-1 text-left"
+                className="py-3 space-y-1 text-left"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-xs text-neutral-900">
-                    {item.title} ({item.role})
+                  <span className="font-semibold text-sm text-neutral-900">
+                    {item.title}
                   </span>
                   <span className="text-xs font-mono text-neutral-700">
                     {item.portal}
@@ -297,17 +282,35 @@ function LoginForm() {
           </div>
         </details>
       </div>
-      </div>
     </div>
   );
 }
 
 export default function LoginPage() {
+
   return (
-    <main className="flex-1 flex flex-col justify-center max-w-md mx-auto w-full px-4 py-8">
-      <Suspense fallback={<div className="p-8 text-center font-mono text-xs text-neutral-700">Loading portal login...</div>}>
-        <LoginForm />
-      </Suspense>
+    <main className={`${publicFontVariables} ${theme.theme} ${styles.page}`}>
+      <section className={styles.panel}>
+        <div className={styles.panelTop}>
+          <Link href="/" className={styles.homeLink}>
+            <ArrowLeft aria-hidden="true" />
+            <span>Event home</span>
+          </Link>
+          <Wordmark className={styles.wordmark} />
+        </div>
+        <h1 className={styles.heading}>Staff sign in</h1>
+        <p className={styles.facts}>
+          <strong>{EVENT_DETAILS.exhibitEdition} {EVENT_DETAILS.name} capstone exhibit</strong>
+          <span>{EVENT_DETAILS.dateLabel}, {EVENT_DETAILS.venueLabel}</span>
+          <span>{EVENT_DETAILS.campusLabel}</span>
+        </p>
+      </section>
+
+      <div className={styles.formColumn}>
+        <Suspense fallback={<p className="py-8 text-sm text-neutral-700">Loading sign in...</p>}>
+          <LoginForm />
+        </Suspense>
+      </div>
     </main>
   );
 }
