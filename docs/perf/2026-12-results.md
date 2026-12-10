@@ -42,6 +42,28 @@ jsQR (about 130 KB raw) now loads only when the camera starts or an image is dec
 
 All exit 0 against local Appwrite: `npx tsc --noEmit`, `npm run lint -- --max-warnings=0`, `npm run build`, `test:crypto`, `test:pdf`, `test:e2e:flow`, `test:registration-gate`, `test:ws`, `test:audit`, `test:perf`, `test:e2e:browser` (62 checks, 3 viewports) and `git diff --check`.
 
+## Appwrite Cloud verification, 2026-12-11
+
+Run against the isolated Cloud copy `itechtivity-2027-bas` (sgp region, Site `itech2027-bas.appwrite.network`), with `perf/capacity` deployed to its Site and functions, and both new indexes applied. All test data was deleted afterwards and the project was diffed against a pre-test backup with no differences.
+
+| Check | Result |
+|---|---|
+| `scripts/probe-perf-capabilities.ts` | 8 of 8 SUPPORTED: batched `createOperations` (create, update, increment), duplicate-id atomicity, bulk create and update, parallel staging, `Query.limit` up to 5000, `Query.sum` and `Query.count` |
+| `scripts/probe-perf-realtime.ts` | `total: false`, `Query.select` with system columns and the server-side `boothId` Realtime filter all SUPPORTED. The filtered subscriber received only its booth's rows, so D4 is not needed. |
+| `test:e2e:flow`, `test:registration-gate` (route handlers in-process, Cloud database) | 20 of 20 and 8 of 8 passed |
+| `test:deployed` against the deployed perf build | 25 of 27. The 2 failures are the script reading the legacy documents API, unchanged from before this branch. |
+
+k6 from one client in the Philippines to the deployed Site. Votes ran at 1.2 per second across the 2 exhibitor accounts the project has, below the 45 per minute booth limit.
+
+| Run | Peak VUs | Requests | Failed | Vote p50 / p95 | Bind p50 / p95 | Booth poll p50 / p95 | Admin p50 / p95 | Public p50 / p95 |
+|---|---|---|---|---|---|---|---|---|
+| Mixed: votes, binds, polls, admin, public pages | 103 | 4,881 | 12 (0.24%) | 1.21 s / 4.28 s | 1.29 s / 4.82 s | 140 ms / 3.36 s | 155 ms / 1.98 s | 188 ms / 1.71 s |
+| Reads only: polls, admin, public pages | 93 | 5,335 | 0 | - | - | 79 ms / 720 ms | 101 ms / 849 ms | 82 ms / 778 ms |
+
+179 of 180 votes and 48 of 48 binds succeeded. The 12 failures in the mixed run were client-side TCP timeouts to the CDN edge within one 7-second window, not HTTP errors from the app. They did not recur in the second run. Their cause (Site scaling under writes, or the test client's network) is `UNVERIFIED`.
+
+Not covered: more than 2 concurrent booths voting (the project has 2 exhibitor accounts and votes are rate limited per booth), physical devices, and the production project.
+
 ## What still needs the real environment
 
 1. Run `npx tsx scripts/probe-perf-capabilities.ts` against a Cloud test project before deploying. The batched `createOperations` staging, `total: false`, `Query.select` with system columns and Realtime query filters were verified on local Appwrite 2.8.0 only.
