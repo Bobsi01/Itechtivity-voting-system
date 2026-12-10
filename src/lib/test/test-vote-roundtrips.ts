@@ -89,6 +89,7 @@ function rowFor(tableId: string, rowId: string): Record<string, unknown> {
   }
 }
 
+const broadcastTables: string[] = [];
 const tablesDB = getTablesDB();
 const spies = [
   mock.method(tablesDB, 'getRow', (params: { tableId: string; rowId: string }) =>
@@ -111,7 +112,11 @@ const spies = [
   mock.method(tablesDB, 'updateRow', () => tracked('updateRow', undefined, () => ({}))),
   mock.method(tablesDB, 'incrementRowColumn', () => tracked('incrementRowColumn', undefined, () => ({}))),
   // Broadcast writes go through a separate client; leave them pending forever.
-  mock.method(TablesDB.prototype, 'createRow', () => new Promise(() => undefined)),
+  mock.method(TablesDB.prototype, 'createRow', (params: { tableId: string }) => {
+
+    broadcastTables.push(params.tableId);
+    return new Promise(() => undefined);
+  }),
   mock.method(headers, 'cookies', async () => ({
     get: (name: string) => name === 'itech2027_session'
       ? {
@@ -154,6 +159,8 @@ async function main(): Promise<void> {
   resetTracking({ isVotingOpen: true, receiptBody: null });
   const accepted = await submit(validQr());
   assert.equal(accepted.status, 200, '(h) response does not wait for the broadcast');
+  assert.ok(broadcastTables.includes('votes'), '(i) the vote broadcast is captured, so the next check is meaningful');
+  assert.ok(!broadcastTables.includes('system_events'), '(i) a vote writes no separate audit broadcast row');
   const acceptedBody = await accepted.json() as { totalVotesForAward: number; voteId: string };
   assert.equal(acceptedBody.totalVotesForAward, 5);
   assert.ok(maxDepth <= 6, `(a) expected at most 6 sequential Appwrite calls, got ${maxDepth}`);
@@ -170,7 +177,7 @@ async function main(): Promise<void> {
   ]);
   const voteOperation = stagedOperations.find((operation) => operation.tableId === CORE_TABLES.VOTES);
   assert.equal(voteOperation?.rowId, 'stub-roundtrip-01', '(g) vote row id is the stub id');
-  console.log(`PASS (a,b,g,h) happy path: ${maxDepth} sequential Appwrite calls, one staging call, no broadcast wait.`);
+  console.log(`PASS (a,b,g,h,i) happy path: ${maxDepth} sequential Appwrite calls, one staging call, no broadcast wait.`);
 
   // (c): a tampered QR never reaches the database.
   resetTracking({ isVotingOpen: true, receiptBody: null });
