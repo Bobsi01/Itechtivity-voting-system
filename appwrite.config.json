@@ -135,7 +135,8 @@
         { "key": "cardSerialsText", "type": "string", "size": 4000, "required": false, "default": null, "array": false }
       ],
       "indexes": [
-        { "key": "idx_reg_tx_user_id", "type": "key", "columns": ["processedByUserId"], "orders": ["ASC"] }
+        { "key": "idx_reg_tx_user_id", "type": "key", "columns": ["processedByUserId"], "orders": ["ASC"] },
+        { "key": "idx_reg_tx_user_created", "type": "key", "columns": ["processedByUserId", "$createdAt"], "orders": ["ASC", "DESC"] }
       ]
     },
     {
@@ -219,7 +220,8 @@
         { "key": "idx_votes_ticket_stub_id", "type": "unique", "columns": ["ticketStubId"], "orders": ["ASC"] },
         { "key": "idx_votes_booth_award", "type": "key", "columns": ["boothId", "awardId"], "orders": ["ASC", "ASC"] },
         { "key": "idx_votes_award_id", "type": "key", "columns": ["awardId"], "orders": ["ASC"] },
-        { "key": "idx_votes_scanned_by", "type": "key", "columns": ["scannedByUserId"], "orders": ["ASC"] }
+        { "key": "idx_votes_scanned_by", "type": "key", "columns": ["scannedByUserId"], "orders": ["ASC"] },
+        { "key": "idx_votes_booth_scanned", "type": "key", "columns": ["boothId", "scannedAt"], "orders": ["ASC", "DESC"] }
       ]
     },
     {
