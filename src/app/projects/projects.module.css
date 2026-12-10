@@ -61,6 +61,11 @@
 
 .content { flex: 1; padding: 0 var(--gutter); }
 
+/* Shown only when the catalog cannot be read and this server has no earlier copy. */
+.unavailable { display: grid; justify-items: start; gap: 12px; padding: 32px 0; border-bottom: 1px solid var(--hair); }
+.unavailable h2 { font-size: 22px; font-weight: 700; }
+.unavailable p { max-width: 52ch; font-size: 16px; color: var(--muted); }
+
 .footer { display: grid; gap: 14px; margin-top: 56px; padding: 24px var(--gutter); border-top: 2px solid var(--ink); font-size: 14px; }
 .footer p { font-weight: 600; }
 .footer p > span { display: block; font-weight: 400; color: var(--muted); }

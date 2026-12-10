@@ -1,13 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Query } from "node-appwrite";
-import {
-  CORE_TABLES,
-  listAllRows,
-  type AcademicProgramRow,
-  type AwardRow,
-  type BoothRow,
-} from "@/lib/db/tablesdb";
+import { RotateCcw } from "lucide-react";
+import { readPublicCatalog, type PublicCatalog } from "@/lib/cache/reference-data";
 import { BoothDirectory, type PublicBoothItem, type PublicAwardItem } from "@/components/public/booth-directory";
 import { Wordmark } from "@/components/public/wordmark";
 import { PublicMenu } from "@/components/public/public-menu";
@@ -20,7 +14,24 @@ export const metadata: Metadata = {
   description: "Browse the Itechtivity capstone exhibition. Find projects, teams, booth locations, and award categories.",
 };
 
+// Still rendered per request because the view comes from the query string; the catalog
+// itself is cached, so a view no longer reads the database.
 export const dynamic = "force-dynamic";
+
+let lastGoodCatalog: PublicCatalog | null = null;
+
+// The directory is the busiest public page, so a database outage or exhausted read quota
+// falls back to the last catalog this server saw instead of failing the page.
+async function loadCatalog(): Promise<PublicCatalog | null> {
+
+  try {
+    lastGoodCatalog = await readPublicCatalog();
+    return lastGoodCatalog;
+  } catch (error) {
+    console.error("[projects] Catalog unavailable; using fallback.", error);
+    return lastGoodCatalog;
+  }
+}
 
 const PROJECT_VIEWS = [
   { id: "directory", label: "Projects", title: "Capstone projects" },
@@ -51,18 +62,10 @@ export default async function ProjectsPage({ searchParams }: {
   const { view } = await searchParams;
   const activeView = PROJECT_VIEWS.find((item) => item.id === view) ?? PROJECT_VIEWS[0];
 
-  const [booths, awards, activePrograms] = await Promise.all([
-    listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc("code")]),
-    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [
-      Query.equal("isActive", true),
-      Query.orderAsc("slotNumber"),
-    ]),
-    listAllRows<AcademicProgramRow>(CORE_TABLES.ACADEMIC_PROGRAMS, [
-      Query.equal("isActive", true),
-      Query.orderAsc("order"),
-      Query.orderAsc("code"),
-    ]),
-  ]);
+  const catalog = await loadCatalog();
+  const booths = catalog?.booths ?? [];
+  const awards = catalog?.activeAwards ?? [];
+  const activePrograms = catalog?.activePrograms ?? [];
 
   const publicBooths: PublicBoothItem[] = booths.map((b) => ({
     id: b.$id,
@@ -98,7 +101,7 @@ export default async function ProjectsPage({ searchParams }: {
 
         <div className={styles.intro}>
           <h1 id="projects-title">{activeView.title}</h1>
-          <p>{describeView(activeView.id, publicBooths.length, publicAwards.length)}</p>
+          {catalog && <p>{describeView(activeView.id, publicBooths.length, publicAwards.length)}</p>}
         </div>
       </header>
 
@@ -118,7 +121,17 @@ export default async function ProjectsPage({ searchParams }: {
       </div>
 
       <div className={styles.content}>
-        <BoothDirectory key={activeView.id} booths={publicBooths} awards={publicAwards} programCodes={publicProgramCodes} activeView={activeView.id} />
+        {catalog ? (
+          <BoothDirectory key={activeView.id} booths={publicBooths} awards={publicAwards} programCodes={publicProgramCodes} activeView={activeView.id} />
+        ) : (
+          <section className={styles.unavailable} role="status" aria-labelledby="projects-unavailable-title">
+            <h2 id="projects-unavailable-title">Projects can&apos;t load right now</h2>
+            <p>The project list did not load. Wait a minute, then refresh.</p>
+            <a href={getViewHref(activeView.id)} className={theme.primaryAction}>
+              <RotateCcw size={18} aria-hidden="true" /> Refresh
+            </a>
+          </section>
+        )}
       </div>
 
       <footer className={styles.footer}>

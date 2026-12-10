@@ -13,6 +13,7 @@ import {
   type TicketStubRow,
 } from '@/lib/db/tablesdb';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
+import { getAwardsCached } from '@/lib/cache/reference-data';
 import { verifyStubPayload } from '@/lib/crypto/stub-tokens';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 
@@ -243,7 +244,7 @@ export async function POST(request: Request) {
       Query.equal('bingoCardId', card.$id),
       Query.orderAsc('slotNumber'),
     ]),
-    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
+    getAwardsCached(),
     card.pdfBatchId
       ? tablesDB
           .getRow<PdfBatchRow>({

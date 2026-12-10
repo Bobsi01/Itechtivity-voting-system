@@ -16,6 +16,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { broadcastAuditEvent } from '@/lib/appwrite/server';
 import { getClientIp } from '@/lib/security/rate-limiter';
 import { BoothProgramCodeSchema } from '@/lib/booths/programs';
@@ -315,6 +316,8 @@ export async function POST(request: Request) {
       resource: 'BOOTHS',
       timestamp: new Date().toISOString(),
     });
+
+    invalidateReferenceData();
 
     return NextResponse.json({
       success: true,

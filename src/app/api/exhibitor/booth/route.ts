@@ -11,6 +11,7 @@ import {
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { getCurrentUser, type SessionPayload } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { getClientIp } from '@/lib/security/rate-limiter';
 
 const ExhibitorBoothUpdateSchema = z.object({
@@ -246,6 +247,8 @@ export async function PATCH(request: Request) {
       },
       ipAddress: clientIp,
     });
+
+    invalidateReferenceData();
 
     return NextResponse.json({
       success: true,

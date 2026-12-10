@@ -13,6 +13,7 @@ import {
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { getCurrentUser } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { getClientIp } from '@/lib/security/rate-limiter';
 
 const PROGRAM_ID_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
@@ -132,6 +133,8 @@ export async function POST(request: Request) {
       ipAddress: clientIp,
     });
 
+    invalidateReferenceData();
+
     return NextResponse.json({
       success: true,
       program: formatProgramRow(created),
@@ -211,6 +214,8 @@ export async function PATCH(request: Request) {
       ipAddress: clientIp,
     });
 
+    invalidateReferenceData();
+
     return NextResponse.json({
       success: true,
       program: formatProgramRow(updated),
@@ -272,6 +277,8 @@ export async function DELETE(request: Request) {
       details: { programId: parsedId.data, deleted: true },
       ipAddress: clientIp,
     });
+
+    invalidateReferenceData();
 
     return NextResponse.json({
       success: true,
