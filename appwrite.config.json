@@ -470,7 +470,7 @@
       "entrypoint": "src/main.js",
       "commands": "npm install",
       "execute": [],
-      "events": ["tablesdb.itech2027-core.tables.votes.rows.*.create"],
+      "events": [],
       "schedule": "",
       "timeout": 60,
       "enabled": true,

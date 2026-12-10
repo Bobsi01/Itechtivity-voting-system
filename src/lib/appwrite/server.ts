@@ -268,8 +268,10 @@ export async function broadcastAuditEvent(payload: AuditBroadcastPayload): Promi
 }
 
 /**
- * Triggers the compute-leaderboard-snapshot Appwrite Function asynchronously
- * to refresh the materialized leaderboard cache after a vote is recorded.
+ * Triggers the compute-leaderboard-snapshot Appwrite Function asynchronously.
+ * Votes no longer call this: nothing reads leaderboard_cache, and running the function on
+ * every vote cost two executions and about 14 Appwrite calls. Kept for manual refreshes
+ * until the owner decides whether to delete the function (performance plan, D3).
  */
 export async function triggerLeaderboardSnapshot(): Promise<void> {
 

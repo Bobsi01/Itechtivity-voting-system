@@ -32,7 +32,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
 import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
-import { broadcastVoteEvent, triggerLeaderboardSnapshot, broadcastAuditEvent } from '@/lib/appwrite/server';
+import { broadcastVoteEvent, broadcastAuditEvent } from '@/lib/appwrite/server';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 import { buildAuditLogRow, createHumanReadableSummary } from '@/lib/audit/log';
 
@@ -409,7 +409,7 @@ export async function POST(request: Request) {
       timestamp: responsePayload.scannedAt,
     });
 
-    // Step 4: Dispatch live WebSocket event to Appwrite Realtime and refresh leaderboard snapshot
+    // Step 4: Dispatch live WebSocket event to Appwrite Realtime
     // Broadcasts are best-effort and must not hold the scanner waiting after the commit.
     void broadcastVoteEvent({
       boothId,
@@ -421,7 +421,6 @@ export async function POST(request: Request) {
       timestamp: responsePayload.scannedAt,
     });
 
-    void triggerLeaderboardSnapshot();
 
     return NextResponse.json(responsePayload, { status: 200 });
   } catch (error) {

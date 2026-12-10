@@ -215,7 +215,8 @@ async function main() {
       dir: 'functions/compute-leaderboard-snapshot',
       entrypoint: 'src/main.js',
       commands: 'npm install',
-      events: ['tablesdb.itech2027-core.tables.votes.rows.*.create'],
+      // No event trigger: nothing reads leaderboard_cache, so per-vote runs were pure cost.
+      events: [],
     },
     {
       id: 'keep-warm-orchestrator',
