@@ -15,6 +15,7 @@ import {
   type VoteRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+import { getAwardsCached } from '@/lib/cache/reference-data';
 
 async function getBatchSerialRange(batchId: string): Promise<string> {
 
@@ -72,13 +73,10 @@ export async function GET(request: Request) {
 
   try {
     if (session.role === 'REGISTRATION') {
-      const queries: string[] = [
-        Query.equal('processedByUserId', session.userId),
-        Query.orderDesc('$createdAt'),
-      ];
+      const filterQueries: string[] = [Query.equal('processedByUserId', session.userId)];
 
       if (search) {
-        queries.push(
+        filterQueries.push(
           Query.or([
             Query.contains('buyerName', search),
             Query.contains('studentNumber', search),
@@ -89,14 +87,24 @@ export async function GET(request: Request) {
         );
       }
 
-      const allTransactions = await listAllRows<RegistrationTransactionRow>(
-        CORE_TABLES.REGISTRATION_TRANSACTIONS,
-        queries
-      );
+      // The list shows the newest 100 sales; the totals still cover every sale, but read only the
+      // quantity column, so a long shift no longer re-downloads every buyer's details on each poll.
+      const [displayPage, quantityRows] = await Promise.all([
+        tablesDB.listRows<RegistrationTransactionRow>({
+          databaseId,
+          tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
+          queries: [...filterQueries, Query.orderDesc('$createdAt'), Query.limit(100)],
+          total: false,
+        }),
+        listAllRows<RegistrationTransactionRow>(CORE_TABLES.REGISTRATION_TRANSACTIONS, [
+          ...filterQueries,
+          Query.select(['$id', 'quantityBought']),
+        ]),
+      ]);
 
-      const totalCardsBound = allTransactions.reduce((acc, tx) => acc + tx.quantityBought, 0);
+      const totalCardsBound = quantityRows.reduce((acc, tx) => acc + tx.quantityBought, 0);
       const totalCashRevenue = totalCardsBound * 50;
-      const displayedTransactions = allTransactions.slice(0, 100);
+      const displayedTransactions = displayPage.rows;
 
       return NextResponse.json({
         success: true,
@@ -117,7 +125,7 @@ export async function GET(request: Request) {
             : [],
         })),
         stats: {
-          totalTransactions: allTransactions.length,
+          totalTransactions: quantityRows.length,
           totalCardsBound,
           totalCashRevenue,
         },
@@ -143,7 +151,7 @@ export async function GET(request: Request) {
         );
       }
 
-      const awards = await listAllRows<AwardRow>(CORE_TABLES.AWARDS);
+      const awards = await getAwardsCached();
       const awardMap = new Map(awards.map((a) => [a.$id, a]));
 
       let displayedVotes: VoteRow[] = [];

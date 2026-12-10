@@ -5,15 +5,15 @@ import {
   getCoreDatabaseId,
   getTablesDB,
   listAllRows,
-  type AwardRow,
+  readEventConfigRow,
   type BingoCardRow,
   type BoothAwardTallyRow,
   type BoothRow,
   type DemographicStatRow,
-  type EventConfigRow,
   type RegistrationTransactionRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+import { getAwardsCached } from '@/lib/cache/reference-data';
 import { formatProgramYearSection } from '@/lib/utils/format';
 
 export async function GET() {
@@ -28,7 +28,7 @@ export async function GET() {
     const databaseId = getCoreDatabaseId();
 
     const [
-      configResult,
+      config,
       totalCardsResult,
       activatedCardsResult,
       demographicsRaw,
@@ -37,12 +37,7 @@ export async function GET() {
       tallies,
       recentTransactionsResult,
     ] = await Promise.all([
-      tablesDB.listRows<EventConfigRow>({
-        total: false,
-        databaseId,
-        tableId: CORE_TABLES.EVENT_CONFIG,
-        queries: [Query.limit(1)],
-      }),
+      readEventConfigRow(tablesDB, databaseId),
       tablesDB.listRows<BingoCardRow>({
         databaseId,
         tableId: CORE_TABLES.BINGO_CARDS,
@@ -54,9 +49,9 @@ export async function GET() {
         queries: [Query.equal('status', 'ACTIVATED'), Query.limit(1)],
       }),
       listAllRows<DemographicStatRow>(CORE_TABLES.DEMOGRAPHIC_STATS),
-      listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
+      getAwardsCached(),
       listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')]),
-      listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES),
+      listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [Query.select(['$id', 'boothId', 'awardId', 'voteCount'])]),
       tablesDB.listRows<RegistrationTransactionRow>({
         total: false,
         databaseId,
@@ -65,7 +60,6 @@ export async function GET() {
       }),
     ]);
 
-    const config = configResult.rows[0] ?? null;
     const totalCards = totalCardsResult.total;
     const activatedCards = activatedCardsResult.total;
 
@@ -138,6 +132,8 @@ export async function GET() {
         isAwardsLocked: config?.isAwardsLocked ?? false,
         isVotingOpen: config?.isVotingOpen ?? true,
         maxAwards: config?.maxAwards ?? 6,
+        // Included so the dashboard does not need a second request to /api/admin/config.
+        isRegistrationOpen: config?.isRegistrationOpen ?? true,
       },
       counts: {
         totalCards,
