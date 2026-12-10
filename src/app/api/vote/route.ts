@@ -9,7 +9,7 @@ import {
   isIdempotencyDuplicateCommitError,
   readIdempotencyReceipt,
   resolveIdempotencyConflict,
-  stageIdempotencyReceipt,
+  buildIdempotencyReceiptRow,
   validateIdempotencyKey,
 } from '@/lib/security/idempotency';
 import {
@@ -20,21 +20,21 @@ import {
   isNotFoundError,
   isUniqueViolationError,
   runTablesDbTransaction,
+  stageOperations,
   StubStatus,
   type AwardRow,
   type BingoCardRow,
   type BoothAwardTallyRow,
   type BoothRow,
-  type EventConfigRow,
   type TicketStubRow,
-  type VoteRow,
+  type TablesDbTransactionContext,
   readEventConfigRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
 import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
 import { broadcastVoteEvent, triggerLeaderboardSnapshot, broadcastAuditEvent } from '@/lib/appwrite/server';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
-import { createHumanReadableSummary, recordAuditLog } from '@/lib/audit/log';
+import { buildAuditLogRow, createHumanReadableSummary } from '@/lib/audit/log';
 
 const VoteRequestSchema = z.object({
   qrPayload: z.string().min(5).max(512),
@@ -77,6 +77,31 @@ type VoteTransactionOutcome =
       httpCode: number;
       message?: string;
     };
+
+const NOT_ACTIVATED_OUTCOME: VoteTransactionOutcome = {
+  kind: 'error',
+  errorStatus: 'TICKET_NOT_ACTIVATED',
+  message: 'Ticket stub has not been activated at the registration desk.',
+  httpCode: 400,
+};
+
+// Missing rows are a normal outcome for these lookups (unknown booth, first vote for a tally),
+// so 404 becomes null while every other database error still aborts the transaction.
+async function readOptionalRow<T extends TicketStubRow | BingoCardRow | BoothRow | AwardRow | BoothAwardTallyRow>(
+  tx: TablesDbTransactionContext,
+  tableId: string,
+  rowId: string
+): Promise<T | null> {
+
+  try {
+    return await tx.tablesDB.getRow<T>({ databaseId: tx.databaseId, tableId, rowId });
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
 
 export async function POST(request: Request) {
 
@@ -185,131 +210,86 @@ export async function POST(request: Request) {
 
     requestFingerprint = fingerprintRequest({ boothId, stubSerial, slotNumber });
 
-    const cachedReceipt = await readIdempotencyReceipt(
-      scopedIdempotencyKey,
-      requestFingerprint,
-      VoteResponseSchema
-    );
-    if (cachedReceipt) {
-      return NextResponse.json(cachedReceipt.body, {
-        status: cachedReceipt.status || 200,
-      });
-    }
-
-    // Step 3: Execute stub redemption, award lookup, vote recording, and idempotency log atomically
+    // Step 3: Execute stub redemption, award lookup, vote recording, and idempotency log atomically.
+    // Reads that do not depend on each other run together, and every write is staged in one
+    // request, so the scan waits on 6 round trips instead of 16.
     const transactionResult = await runTablesDbTransaction<VoteTransactionOutcome>(async (tx) => {
 
-      const eventConfig = await readEventConfigRow(tx.tablesDB, tx.databaseId);
+      const [cachedReceipt, eventConfig, stubList, booth] = await Promise.all([
+        readIdempotencyReceipt(scopedIdempotencyKey, requestFingerprint, VoteResponseSchema),
+        readEventConfigRow(tx.tablesDB, tx.databaseId),
+        tx.tablesDB.listRows<TicketStubRow>({
+          databaseId: tx.databaseId,
+          tableId: CORE_TABLES.TICKET_STUBS,
+          queries: [Query.equal('stubSerial', stubSerial), Query.limit(1)],
+          total: false,
+        }),
+        readOptionalRow<BoothRow>(tx, CORE_TABLES.BOOTHS, boothId),
+      ]);
+
+      // A matching receipt answers a network retry exactly as the first attempt was answered.
+      if (cachedReceipt) {
+        return { kind: 'replay', body: cachedReceipt.body, httpCode: cachedReceipt.status || 200 };
+      }
+
       if (!eventConfig?.isVotingOpen) {
         return { kind: 'error', errorStatus: 'VOTING_IS_CLOSED', httpCode: 403 };
       }
 
-      const stubList = await tx.tablesDB.listRows<TicketStubRow>({
-        total: false,
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.TICKET_STUBS,
-        queries: [Query.equal('stubSerial', stubSerial), Query.limit(1)],
-      });
       const stub = stubList.rows[0];
-
       if (!stub) {
         return { kind: 'error', errorStatus: 'TICKET_NOT_FOUND', httpCode: 404 };
       }
 
       if (stub.status === StubStatus.REDEEMED) {
-        const replayReceipt = await readIdempotencyReceipt(
-          scopedIdempotencyKey,
-          requestFingerprint,
-          VoteResponseSchema
-        );
-        if (replayReceipt) {
-          return {
-            kind: 'replay',
-            body: replayReceipt.body,
-            httpCode: replayReceipt.status || 200,
-          };
+        // The receipt read above ran alongside the stub read and may predate a concurrent
+        // identical request's commit; read it again so that retry still gets its 200 replay.
+        const lateReceipt = await readIdempotencyReceipt(scopedIdempotencyKey, requestFingerprint, VoteResponseSchema);
+        if (lateReceipt) {
+          return { kind: 'replay', body: lateReceipt.body, httpCode: lateReceipt.status || 200 };
         }
         return { kind: 'error', errorStatus: 'TICKET_ALREADY_REDEEMED', httpCode: 409 };
       }
 
       if (stub.status !== StubStatus.ACTIVATED) {
-        return {
-          kind: 'error',
-          errorStatus: 'TICKET_NOT_ACTIVATED',
-          message: 'Ticket stub has not been activated at the registration desk.',
-          httpCode: 400,
-        };
+        return NOT_ACTIVATED_OUTCOME;
       }
 
-      let bingoCard: BingoCardRow;
-      try {
-        bingoCard = await tx.tablesDB.getRow<BingoCardRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BINGO_CARDS,
-          rowId: stub.bingoCardId,
-        });
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          return {
-            kind: 'error',
-            errorStatus: 'TICKET_NOT_ACTIVATED',
-            message: 'Ticket stub has not been activated at the registration desk.',
-            httpCode: 400,
-          };
-        }
-        throw error;
-      }
+      const [bingoCard, awardById, tallyForStubAward] = await Promise.all([
+        readOptionalRow<BingoCardRow>(tx, CORE_TABLES.BINGO_CARDS, stub.bingoCardId),
+        stub.awardId ? readOptionalRow<AwardRow>(tx, CORE_TABLES.AWARDS, stub.awardId) : Promise.resolve(null),
+        stub.awardId
+          ? readOptionalRow<BoothAwardTallyRow>(tx, CORE_TABLES.BOOTH_AWARD_TALLIES, deriveTallyRowId(boothId, stub.awardId))
+          : Promise.resolve(null),
+      ]);
 
-      if (bingoCard.status !== 'ACTIVATED') {
-        return {
-          kind: 'error',
-          errorStatus: 'TICKET_NOT_ACTIVATED',
-          message: 'Ticket stub has not been activated at the registration desk.',
-          httpCode: 400,
-        };
+      if (!bingoCard || bingoCard.status !== 'ACTIVATED') {
+        return NOT_ACTIVATED_OUTCOME;
       }
 
       if (stub.slotNumber !== slotNumber) {
         return { kind: 'error', errorStatus: 'AWARD_SLOT_MISMATCH', httpCode: 400 };
       }
 
-      let booth: BoothRow;
-      try {
-        booth = await tx.tablesDB.getRow<BoothRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BOOTHS,
-          rowId: boothId,
-        });
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          return { kind: 'error', errorStatus: 'BOOTH_NOT_FOUND', httpCode: 404 };
-        }
-        throw error;
+      if (!booth) {
+        return { kind: 'error', errorStatus: 'BOOTH_NOT_FOUND', httpCode: 404 };
       }
 
-      let award: AwardRow | undefined;
-      if (stub.awardId) {
-        try {
-          award = await tx.tablesDB.getRow<AwardRow>({
-            databaseId: tx.databaseId,
-            tableId: CORE_TABLES.AWARDS,
-            rowId: stub.awardId,
-          });
-        } catch (error) {
-          if (!isNotFoundError(error)) {
-            throw error;
-          }
-        }
-      }
-
+      // Stubs printed before awards were assigned resolve their award by slot; this costs one
+      // extra round trip and only happens for those older stubs.
+      let award = awardById;
+      let existingTally = tallyForStubAward;
       if (!award) {
         const awardList = await tx.tablesDB.listRows<AwardRow>({
-          total: false,
           databaseId: tx.databaseId,
           tableId: CORE_TABLES.AWARDS,
           queries: [Query.equal('slotNumber', stub.slotNumber || slotNumber), Query.limit(1)],
+          total: false,
         });
-        award = awardList.rows[0];
+        award = awardList.rows[0] ?? null;
+        existingTally = award
+          ? await readOptionalRow<BoothAwardTallyRow>(tx, CORE_TABLES.BOOTH_AWARD_TALLIES, deriveTallyRowId(boothId, award.$id))
+          : null;
       }
 
       if (!award || !award.isActive) {
@@ -317,23 +297,7 @@ export async function POST(request: Request) {
       }
 
       const tallyRowId = deriveTallyRowId(boothId, award.$id);
-      let totalVotesForAward = 1;
-      let tallyExists = false;
-
-      try {
-        const existingTally = await tx.tablesDB.getRow<BoothAwardTallyRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
-          rowId: tallyRowId,
-        });
-        tallyExists = true;
-        totalVotesForAward = (existingTally.voteCount ?? 0) + 1;
-      } catch (error) {
-        if (!isNotFoundError(error)) {
-          throw error;
-        }
-      }
-
+      const totalVotesForAward = (existingTally?.voteCount ?? 0) + 1;
       const scannedAt = new Date().toISOString();
       const responsePayload: VoteResponsePayload = {
         success: true,
@@ -348,63 +312,13 @@ export async function POST(request: Request) {
         scannedAt,
       };
 
-      // Stage atomic state transition, deterministic vote creation, tally update, idempotency, and audit log
-      await tx.tablesDB.updateRow<TicketStubRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.TICKET_STUBS,
-        rowId: stub.$id,
-        data: { status: StubStatus.REDEEMED },
-        transactionId: tx.transactionId,
-      });
-
-      await tx.tablesDB.createRow<VoteRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.VOTES,
-        rowId: stub.$id,
-        data: {
-          ticketStubId: stub.$id,
-          boothId,
-          awardId: award.$id,
-          scannedByUserId: session.userId,
-          stubSerial,
-          cardSerial: bingoCard.cardSerial,
-          awardTitle: award.title,
-          scannedAt,
-        },
-        transactionId: tx.transactionId,
-      });
-
-      if (tallyExists) {
-        await tx.tablesDB.incrementRowColumn<BoothAwardTallyRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
-          rowId: tallyRowId,
-          column: 'voteCount',
-          value: 1,
-          transactionId: tx.transactionId,
-        });
-      } else {
-        await tx.tablesDB.createRow<BoothAwardTallyRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
-          rowId: tallyRowId,
-          data: {
-            boothId,
-            awardId: award.$id,
-            voteCount: 1,
-          },
-          transactionId: tx.transactionId,
-        });
-      }
-
-      await stageIdempotencyReceipt(tx, {
+      const receipt = buildIdempotencyReceiptRow({
         scopedKey: scopedIdempotencyKey,
         requestFingerprint,
         responseStatus: 200,
         body: responsePayload,
       });
-
-      await recordAuditLog({
+      const auditRow = buildAuditLogRow({
         userId: session.userId,
         actorName: session.fullName,
         actorEmail: session.email,
@@ -430,8 +344,33 @@ export async function POST(request: Request) {
           totalVotesForAward,
         },
         ipAddress: clientIp,
-        transactionId: tx.transactionId,
       });
+
+      // The vote row ID is the stub ID and the receipt ID is derived from the key, so a racing
+      // duplicate scan or retry fails this whole commit rather than recording a second vote.
+      await stageOperations(tx, [
+        { action: 'update', tableId: CORE_TABLES.TICKET_STUBS, rowId: stub.$id, data: { status: StubStatus.REDEEMED } },
+        {
+          action: 'create',
+          tableId: CORE_TABLES.VOTES,
+          rowId: stub.$id,
+          data: {
+            ticketStubId: stub.$id,
+            boothId,
+            awardId: award.$id,
+            scannedByUserId: session.userId,
+            stubSerial,
+            cardSerial: bingoCard.cardSerial,
+            awardTitle: award.title,
+            scannedAt,
+          },
+        },
+        existingTally
+          ? { action: 'increment', tableId: CORE_TABLES.BOOTH_AWARD_TALLIES, rowId: tallyRowId, data: { column: 'voteCount', value: 1 } }
+          : { action: 'create', tableId: CORE_TABLES.BOOTH_AWARD_TALLIES, rowId: tallyRowId, data: { boothId, awardId: award.$id, voteCount: 1 } },
+        { action: 'create', tableId: CORE_TABLES.IDEMPOTENCY_LOGS, rowId: receipt.rowId, data: receipt.data },
+        { action: 'create', tableId: CORE_TABLES.AUDIT_LOGS, rowId: auditRow.rowId, data: auditRow.data },
+      ]);
 
       return {
         kind: 'success',
@@ -471,7 +410,8 @@ export async function POST(request: Request) {
     });
 
     // Step 4: Dispatch live WebSocket event to Appwrite Realtime and refresh leaderboard snapshot
-    await broadcastVoteEvent({
+    // Broadcasts are best-effort and must not hold the scanner waiting after the commit.
+    void broadcastVoteEvent({
       boothId,
       boothCode,
       awardId,

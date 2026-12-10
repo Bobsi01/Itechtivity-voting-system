@@ -125,30 +125,47 @@ export async function readIdempotencyReceipt<T>(
   }
 }
 
+export interface IdempotencyReceiptParams {
+  scopedKey: string;
+  requestFingerprint: string;
+  responseStatus: number;
+  body: object;
+}
+
 /**
- * Stages an idempotency receipt row inside an active TablesDB OCC transaction.
+ * Builds the receipt row with its deterministic ID, so it can be staged with the rest of a
+ * transaction in one request; a concurrent duplicate key then fails the whole commit.
  */
-export async function stageIdempotencyReceipt(
-  tx: TablesDbTransactionContext,
-  params: {
-    scopedKey: string;
-    requestFingerprint: string;
-    responseStatus: number;
-    body: object;
-  }
-): Promise<IdempotencyLogRow> {
+export function buildIdempotencyReceiptRow(params: IdempotencyReceiptParams): {
+  rowId: string;
+  data: { idempotencyKey: string; responseStatus: number; responseBody: string };
+} {
 
-  const rowId = deriveIdempotencyRowId(params.scopedKey);
-
-  return tx.tablesDB.createRow<IdempotencyLogRow>({
-    databaseId: tx.databaseId,
-    tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
-    rowId,
+  return {
+    rowId: deriveIdempotencyRowId(params.scopedKey),
     data: {
       idempotencyKey: params.scopedKey,
       responseStatus: params.responseStatus,
       responseBody: encodeIdempotencyResponse(params.requestFingerprint, params.body),
     },
+  };
+}
+
+/**
+ * Stages an idempotency receipt row inside an active TablesDB OCC transaction.
+ */
+export async function stageIdempotencyReceipt(
+  tx: TablesDbTransactionContext,
+  params: IdempotencyReceiptParams
+): Promise<IdempotencyLogRow> {
+
+  const receipt = buildIdempotencyReceiptRow(params);
+
+  return tx.tablesDB.createRow<IdempotencyLogRow>({
+    databaseId: tx.databaseId,
+    tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+    rowId: receipt.rowId,
+    data: receipt.data,
     transactionId: tx.transactionId,
   });
 }

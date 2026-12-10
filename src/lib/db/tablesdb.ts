@@ -379,6 +379,43 @@ export async function runTablesDbTransaction<T>(
   throw lastError;
 }
 
+export const MAX_TRANSACTION_OPERATIONS = 1000;
+
+export type StagedOperation =
+  | { action: 'create'; tableId: string; rowId: string; data: Record<string, unknown> }
+  | { action: 'update'; tableId: string; rowId: string; data: Record<string, unknown> }
+  | { action: 'increment'; tableId: string; rowId: string; data: { column: string; value: number } }
+  | { action: 'bulkCreate'; tableId: string; data: Array<Record<string, unknown>> }
+  | { action: 'bulkUpdate'; tableId: string; data: { queries: string[]; data: Record<string, unknown> } };
+
+// A bulkUpdate's row count depends on its queries, so it counts as one here; callers that
+// bulk-update by an ID list bound that list themselves (registration binds cap their card count).
+function countStagedRows(operation: StagedOperation): number {
+
+  return operation.action === 'bulkCreate' ? operation.data.length : 1;
+}
+
+/**
+ * Stages every write of a state change in one request instead of one request per row.
+ * The commit stays atomic: a duplicate row ID anywhere in the batch fails the whole commit
+ * (verified by scripts/probe-perf-capabilities.ts), so deterministic-ID backstops still hold.
+ */
+export async function stageOperations(
+  tx: TablesDbTransactionContext,
+  operations: StagedOperation[]
+): Promise<void> {
+
+  const stagedRows = operations.reduce((sum, operation) => sum + countStagedRows(operation), 0);
+  if (stagedRows > MAX_TRANSACTION_OPERATIONS) {
+    throw new Error(`TRANSACTION_TOO_LARGE: ${stagedRows} staged rows exceed ${MAX_TRANSACTION_OPERATIONS}`);
+  }
+
+  await tx.tablesDB.createOperations({
+    transactionId: tx.transactionId,
+    operations: operations.map((operation) => ({ ...operation, databaseId: tx.databaseId })),
+  });
+}
+
 /**
  * Reads the event configuration singleton, falling back to the first row for
  * databases seeded before the deterministic 'singleton' ID existed.

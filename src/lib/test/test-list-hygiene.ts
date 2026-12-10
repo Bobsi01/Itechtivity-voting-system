@@ -66,13 +66,16 @@ async function testEventConfigReadsSingleton(): Promise<void> {
   assert.equal(getCalls, 1);
   assert.equal(listCalls, 0);
 
-  getSpy.mock.mockImplementation(async () => {
+  getSpy.mock.restore();
+  listSpy.mock.restore();
+
+  const missingSpy = mock.method(tablesDB, 'getRow', async () => {
 
     getCalls += 1;
     throw { code: 404 };
   });
   let fallbackParams: ListCall | null = null;
-  listSpy.mock.mockImplementation(async (params: ListCall) => {
+  const fallbackSpy = mock.method(tablesDB, 'listRows', async (params: ListCall) => {
 
     listCalls += 1;
     fallbackParams = params;
@@ -80,8 +83,8 @@ async function testEventConfigReadsSingleton(): Promise<void> {
   });
 
   const legacy = await readEventConfigRow(tablesDB, 'itech2027-core');
-  getSpy.mock.restore();
-  listSpy.mock.restore();
+  missingSpy.mock.restore();
+  fallbackSpy.mock.restore();
 
   assert.equal(legacy?.$id, 'legacy-config');
   assert.equal(listCalls, 1, 'falls back to the first row when the singleton is missing');
