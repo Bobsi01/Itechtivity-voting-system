@@ -8,6 +8,7 @@ import { PublicMenu } from "@/components/public/public-menu";
 import theme from "@/components/public/public-theme.module.css";
 import { publicFontVariables } from "../public-fonts";
 import styles from "./projects.module.css";
+import { MotionProvider } from "@/components/public/motion-provider";
 
 export const metadata: Metadata = {
   title: "Capstone Projects | Itechtivity 2027",
@@ -92,56 +93,58 @@ export default async function ProjectsPage({ searchParams }: {
   const publicProgramCodes = activePrograms.map((program) => program.code);
 
   return (
-    <main className={`${publicFontVariables} ${theme.theme} ${styles.page}`}>
-      <header className={styles.masthead}>
-        <div className={styles.topRow}>
-          <Link href="/" className={styles.homeLink} aria-label="Itechtivity 2027 home"><Wordmark /></Link>
-          <PublicMenu currentHref="/projects" />
+    <MotionProvider>
+      <main className={`${publicFontVariables} ${theme.theme} ${styles.page}`}>
+        <header className={styles.masthead}>
+          <div className={styles.topRow}>
+            <Link href="/" className={styles.homeLink} aria-label="Itechtivity 2027 home"><Wordmark /></Link>
+            <PublicMenu currentHref="/projects" />
+          </div>
+  
+          <div className={styles.intro}>
+            <h1 id="projects-title">{activeView.title}</h1>
+            {catalog && <p>{describeView(activeView.id, publicBooths.length, publicAwards.length)}</p>}
+          </div>
+        </header>
+  
+        {/* Kept outside the masthead so it can stay pinned while the list scrolls. */}
+        <div className={styles.tabBar}>
+          <nav className={styles.tabs} aria-label="Exhibition views">
+            {PROJECT_VIEWS.map((item) => (
+              <Link
+                key={item.id}
+                href={getViewHref(item.id)}
+                aria-current={activeView.id === item.id ? "page" : undefined}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
         </div>
-
-        <div className={styles.intro}>
-          <h1 id="projects-title">{activeView.title}</h1>
-          {catalog && <p>{describeView(activeView.id, publicBooths.length, publicAwards.length)}</p>}
+  
+        <div className={styles.content}>
+          {catalog ? (
+            <BoothDirectory key={activeView.id} booths={publicBooths} awards={publicAwards} programCodes={publicProgramCodes} activeView={activeView.id} />
+          ) : (
+            <section className={styles.unavailable} role="status" aria-labelledby="projects-unavailable-title">
+              <h2 id="projects-unavailable-title">Projects can&apos;t load right now</h2>
+              <p>The project list did not load. Wait a minute, then refresh.</p>
+              <a href={getViewHref(activeView.id)} className={theme.primaryAction}>
+                <RotateCcw size={18} aria-hidden="true" /> Refresh
+              </a>
+            </section>
+          )}
         </div>
-      </header>
-
-      {/* Kept outside the masthead so it can stay pinned while the list scrolls. */}
-      <div className={styles.tabBar}>
-        <nav className={styles.tabs} aria-label="Exhibition views">
-          {PROJECT_VIEWS.map((item) => (
-            <Link
-              key={item.id}
-              href={getViewHref(item.id)}
-              aria-current={activeView.id === item.id ? "page" : undefined}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-      </div>
-
-      <div className={styles.content}>
-        {catalog ? (
-          <BoothDirectory key={activeView.id} booths={publicBooths} awards={publicAwards} programCodes={publicProgramCodes} activeView={activeView.id} />
-        ) : (
-          <section className={styles.unavailable} role="status" aria-labelledby="projects-unavailable-title">
-            <h2 id="projects-unavailable-title">Projects can&apos;t load right now</h2>
-            <p>The project list did not load. Wait a minute, then refresh.</p>
-            <a href={getViewHref(activeView.id)} className={theme.primaryAction}>
-              <RotateCcw size={18} aria-hidden="true" /> Refresh
-            </a>
-          </section>
-        )}
-      </div>
-
-      <footer className={styles.footer}>
-        <p>University of Caloocan City<span>Computer Studies Department</span></p>
-        <nav aria-label="Footer">
-          <Link href="/">Event home</Link>
-          {activeView.id !== "rules" && <Link href={getViewHref("rules")}>How to vote</Link>}
-          <Link href="/validate">Check your card</Link>
-        </nav>
-      </footer>
-    </main>
+  
+        <footer className={styles.footer}>
+          <p>University of Caloocan City<span>Computer Studies Department</span></p>
+          <nav aria-label="Footer">
+            <Link href="/">Event home</Link>
+            {activeView.id !== "rules" && <Link href={getViewHref("rules")}>How to vote</Link>}
+            <Link href="/validate">Check your card</Link>
+          </nav>
+        </footer>
+      </main>
+    </MotionProvider>
   );
 }

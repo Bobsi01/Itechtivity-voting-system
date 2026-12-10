@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from "motion/react";
+import { m, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from "motion/react";
 import { buildQrPath } from "./bingo-card-art";
 import styles from "./hero-backdrop.module.css";
 
@@ -72,9 +72,9 @@ function DriftingSticker({ sticker, scrollY, isStill }: { sticker: LooseSticker;
   const y = useDrift(scrollY, sticker.drift, isStill);
 
   return (
-    <motion.span className={`${styles.sticker} ${sticker.className}`} style={{ y, rotate: sticker.tilt }}>
+    <m.span className={`${styles.sticker} ${sticker.className}`} style={{ y, rotate: sticker.tilt }}>
       {sticker.code}
-    </motion.span>
+    </m.span>
   );
 }
 
@@ -87,14 +87,14 @@ export function HeroBackdrop() {
 
   return (
     <div className={styles.backdrop} aria-hidden="true">
-      <motion.svg
+      <m.svg
         className={styles.halftone}
         viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
         preserveAspectRatio="xMaxYMin meet"
         style={{ y: halftoneY }}
       >
         <path d={HALFTONE_PATH} />
-      </motion.svg>
+      </m.svg>
 
       <span className={styles.perforation} />
 
@@ -114,12 +114,12 @@ export function HeroBackdrop() {
       <span className={`${styles.crop} ${styles.cropBottomLeft}`} />
       <span className={`${styles.crop} ${styles.cropBottomRight}`} />
 
-      <motion.div className={styles.strayStub} style={{ y: stubY, rotate: -24 }}>
+      <m.div className={styles.strayStub} style={{ y: stubY, rotate: -24 }}>
         <svg viewBox="0 0 72 104">
           <path d={STRAY_STUB_QR} transform="translate(16 12)" />
         </svg>
         <span>SLOT 4</span>
-      </motion.div>
+      </m.div>
 
       {LOOSE_STICKERS.map((sticker) => (
         <DriftingSticker key={sticker.code} sticker={sticker} scrollY={scrollY} isStill={isStill} />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type PointerEvent } from "react";
-import { motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { m, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 import { BingoCardArt } from "./bingo-card-art";
 import styles from "./hero-card.module.css";
 
@@ -39,7 +39,7 @@ export function HeroCard() {
 
   return (
     <div className={styles.stage} onPointerMove={handlePointerMove} onPointerLeave={handlePointerLeave}>
-      <motion.div
+      <m.div
         className={styles.card}
         initial={prefersReducedMotion ? false : { opacity: 0, y: 48, rotate: -11 }}
         animate={{ opacity: 1, y: 0, rotate: -5 }}
@@ -53,7 +53,7 @@ export function HeroCard() {
           label="Illustration of the Itechtivity bingo card: 52 booth sticker spots around a CSD block, with six award stubs along the bottom."
           className={styles.art}
         />
-      </motion.div>
+      </m.div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, m } from "motion/react";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
 
 /*
@@ -167,7 +167,7 @@ export function BingoCardArt({ stickerCount, isActivated, tornSlot, label, class
               {isTorn && (
                 <rect x={stubX + 1} y={STUB_TOP + 1} width={STUB_WIDTH - 2} height={CARD_HEIGHT - STUB_TOP - 2} fill="var(--paper)" />
               )}
-              <motion.g
+              <m.g
                 initial={false}
                 animate={isTorn ? { x: 10, y: 46, rotate: 11 } : { x: 0, y: 0, rotate: 0 }}
                 transition={{ type: "spring", stiffness: 140, damping: 14 }}
@@ -184,14 +184,14 @@ export function BingoCardArt({ stickerCount, isActivated, tornSlot, label, class
                 <text x={stubX + STUB_WIDTH / 2} y={STUB_TOP + 86} textAnchor="middle" fill="var(--muted)" fontFamily="var(--font-body)" fontSize="7" letterSpacing="0.4">
                   AWARD STUB
                 </text>
-              </motion.g>
+              </m.g>
             </g>
           );
         })}
 
         <AnimatePresence>
           {isActivated && (
-            <motion.g
+            <m.g
               key="activated"
               initial={{ opacity: 0, scale: 1.5 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -206,14 +206,14 @@ export function BingoCardArt({ stickerCount, isActivated, tornSlot, label, class
                   ACTIVATED
                 </text>
               </g>
-            </motion.g>
+            </m.g>
           )}
         </AnimatePresence>
 
         <g>
           <AnimatePresence initial={false}>
             {stickers.map((cell, order) => (
-              <motion.g
+              <m.g
                 key={cell.code}
                 initial={{ opacity: 0, scale: 1.7 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -228,7 +228,7 @@ export function BingoCardArt({ stickerCount, isActivated, tornSlot, label, class
                     {cell.code}
                   </text>
                 </g>
-              </motion.g>
+              </m.g>
             ))}
           </AnimatePresence>
         </g>
