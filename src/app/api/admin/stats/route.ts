@@ -38,6 +38,7 @@ export async function GET() {
       recentTransactionsResult,
     ] = await Promise.all([
       tablesDB.listRows<EventConfigRow>({
+        total: false,
         databaseId,
         tableId: CORE_TABLES.EVENT_CONFIG,
         queries: [Query.limit(1)],
@@ -57,6 +58,7 @@ export async function GET() {
       listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')]),
       listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES),
       tablesDB.listRows<RegistrationTransactionRow>({
+        total: false,
         databaseId,
         tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS,
         queries: [Query.orderDesc('$createdAt'), Query.limit(12)],

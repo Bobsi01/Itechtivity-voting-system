@@ -57,6 +57,7 @@ export async function GET(request: Request) {
     const databaseId = getCoreDatabaseId();
 
     const cardList = await tablesDB.listRows<BingoCardRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.BINGO_CARDS,
       queries: [

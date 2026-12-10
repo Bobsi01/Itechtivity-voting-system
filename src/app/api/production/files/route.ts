@@ -19,6 +19,7 @@ async function getBatchSerialRange(batchId: string): Promise<string | undefined>
 
   const [firstResult, lastResult] = await Promise.all([
     tablesDB.listRows<BingoCardRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.BINGO_CARDS,
       queries: [
@@ -28,6 +29,7 @@ async function getBatchSerialRange(batchId: string): Promise<string | undefined>
       ],
     }),
     tablesDB.listRows<BingoCardRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.BINGO_CARDS,
       queries: [

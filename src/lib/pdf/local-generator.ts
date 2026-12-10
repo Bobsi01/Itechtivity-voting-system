@@ -64,6 +64,7 @@ async function allocateNextBatchNumber(
     }
 
     const existingBatches = await tablesDB.listRows<PdfBatchRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.PDF_BATCHES,
       queries: [Query.orderDesc('batchNumber'), Query.limit(1)],

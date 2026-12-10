@@ -28,6 +28,7 @@ import {
   type EventConfigRow,
   type TicketStubRow,
   type VoteRow,
+  readEventConfigRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser, getVerifiedSessionClaims } from '@/lib/auth/session';
 import { verifyStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
@@ -76,32 +77,6 @@ type VoteTransactionOutcome =
       httpCode: number;
       message?: string;
     };
-
-async function readEventConfigInTx(
-  tablesDB: ReturnType<typeof getTablesDB>,
-  databaseId: string
-): Promise<EventConfigRow | null> {
-
-  try {
-    return await tablesDB.getRow<EventConfigRow>({
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      rowId: 'singleton',
-    });
-  } catch (error) {
-    if (!isNotFoundError(error)) {
-      throw error;
-    }
-
-    const list = await tablesDB.listRows<EventConfigRow>({
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      queries: [Query.limit(1)],
-    });
-
-    return list.rows[0] ?? null;
-  }
-}
 
 export async function POST(request: Request) {
 
@@ -224,12 +199,13 @@ export async function POST(request: Request) {
     // Step 3: Execute stub redemption, award lookup, vote recording, and idempotency log atomically
     const transactionResult = await runTablesDbTransaction<VoteTransactionOutcome>(async (tx) => {
 
-      const eventConfig = await readEventConfigInTx(tx.tablesDB, tx.databaseId);
+      const eventConfig = await readEventConfigRow(tx.tablesDB, tx.databaseId);
       if (!eventConfig?.isVotingOpen) {
         return { kind: 'error', errorStatus: 'VOTING_IS_CLOSED', httpCode: 403 };
       }
 
       const stubList = await tx.tablesDB.listRows<TicketStubRow>({
+        total: false,
         databaseId: tx.databaseId,
         tableId: CORE_TABLES.TICKET_STUBS,
         queries: [Query.equal('stubSerial', stubSerial), Query.limit(1)],
@@ -328,6 +304,7 @@ export async function POST(request: Request) {
 
       if (!award) {
         const awardList = await tx.tablesDB.listRows<AwardRow>({
+          total: false,
           databaseId: tx.databaseId,
           tableId: CORE_TABLES.AWARDS,
           queries: [Query.equal('slotNumber', stub.slotNumber || slotNumber), Query.limit(1)],
@@ -538,6 +515,7 @@ export async function POST(request: Request) {
         try {
           const tablesDB = getTablesDB();
           const stubList = await tablesDB.listRows<TicketStubRow>({
+            total: false,
             databaseId: getCoreDatabaseId(),
             tableId: CORE_TABLES.TICKET_STUBS,
             queries: [Query.equal('stubSerial', parsedStubSerial), Query.limit(1)],

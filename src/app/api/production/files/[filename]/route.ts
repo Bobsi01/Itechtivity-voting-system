@@ -67,6 +67,7 @@ export async function GET(request: Request, context: RouteContext) {
   const tablesDB = getTablesDB();
   const databaseId = getCoreDatabaseId();
   const batchResult = await tablesDB.listRows<PdfBatchRow>({
+    total: false,
     databaseId,
     tableId: CORE_TABLES.PDF_BATCHES,
     queries: [Query.equal('fileName', filename), Query.limit(1)],

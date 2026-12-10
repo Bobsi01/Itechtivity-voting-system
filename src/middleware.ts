@@ -33,6 +33,30 @@ function timingSafeCompareStrings(expected: string, provided: string): boolean {
   return diff === 0;
 }
 
+let cachedSigningKey: { secret: string; key: Promise<CryptoKey> } | null = null;
+
+// Importing the HMAC key is the costliest step of the perimeter check, and the secret
+// only changes on redeploy, so the imported key is reused until the secret differs.
+function getSigningKey(secret: string): Promise<CryptoKey> {
+
+  if (cachedSigningKey?.secret !== secret) {
+    const key = crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    // A failed import must not poison every later request.
+    key.catch(() => {
+      if (cachedSigningKey?.key === key) cachedSigningKey = null;
+    });
+    cachedSigningKey = { secret, key };
+  }
+
+  return cachedSigningKey.key;
+}
+
 async function verifyEdgeTokenSignature(
   token: string,
   secret: string
@@ -47,13 +71,7 @@ async function verifyEdgeTokenSignature(
     const [payloadBase64, providedSig] = parts;
     const encoder = new TextEncoder();
 
-    const key = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(secret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
+    const key = await getSigningKey(secret);
 
     const signatureBuffer = await crypto.subtle.sign(
       'HMAC',

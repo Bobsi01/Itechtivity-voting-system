@@ -23,6 +23,7 @@ async function getBatchSerialRange(batchId: string): Promise<string> {
 
   const [firstResult, lastResult] = await Promise.all([
     tablesDB.listRows<BingoCardRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.BINGO_CARDS,
       queries: [
@@ -32,6 +33,7 @@ async function getBatchSerialRange(batchId: string): Promise<string> {
       ],
     }),
     tablesDB.listRows<BingoCardRow>({
+      total: false,
       databaseId,
       tableId: CORE_TABLES.BINGO_CARDS,
       queries: [
@@ -163,6 +165,7 @@ export async function GET(request: Request) {
       } else {
         const [firstPage, tallies] = await Promise.all([
           tablesDB.listRows<VoteRow>({
+            total: false,
             databaseId,
             tableId: CORE_TABLES.VOTES,
             queries: [...voteFilterQueries, Query.orderDesc('scannedAt'), Query.limit(100)],
@@ -175,6 +178,7 @@ export async function GET(request: Request) {
         displayedVotes = [...firstPage.rows];
         if (firstPage.rows.length === 100) {
           const secondPage = await tablesDB.listRows<VoteRow>({
+            total: false,
             databaseId,
             tableId: CORE_TABLES.VOTES,
             queries: [
@@ -260,6 +264,7 @@ export async function GET(request: Request) {
 
     if (session.role === 'ADMIN') {
       const logsResult = await tablesDB.listRows<AuditLogRow>({
+        total: false,
         databaseId,
         tableId: CORE_TABLES.AUDIT_LOGS,
         queries: [Query.orderDesc('$createdAt'), Query.limit(50)],
