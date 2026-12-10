@@ -122,6 +122,29 @@ async function setReactControlledInput(page: Page, selector: string, value: stri
   );
 }
 
+/** Opens an ActionMenu by its accessible label, then picks the item whose text contains itemText. */
+async function selectActionMenuItem(page: Page, menuLabel: string, itemText: string): Promise<boolean> {
+
+  const opened = await page.evaluate((label) => {
+    const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')).find(
+      (button) => button.getAttribute("aria-label") === label || (button.textContent || "").trim().includes(label)
+    );
+    trigger?.click();
+    return trigger !== undefined;
+  }, menuLabel);
+  if (!opened) {
+    return false;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  return page.evaluate((text) => {
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')).find(
+      (button) => (button.textContent || "").includes(text)
+    );
+    item?.click();
+    return item !== undefined;
+  }, itemText);
+}
+
 async function clickButtonByText(page: Page, expectedText: string, exact = false): Promise<boolean> {
 
   return page.evaluate(
@@ -212,7 +235,21 @@ async function verifyPdfPreview(
   page.on("response", handleResponse);
 
   try {
-    await clickButtonByText(page, "Preview");
+    // Preview the newest batch on the list rather than whichever Preview button happens to come first.
+    await page.evaluate(() => {
+      let newest: { number: number; button: HTMLButtonElement } | null = null;
+      for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("button"))) {
+        if (!(button.textContent || "").includes("Preview")) {
+          continue;
+        }
+        const match = button.closest(".divide-y > div")?.textContent?.match(/Batch #(\d+)/);
+        const number = match ? Number(match[1]) : -1;
+        if (!newest || number > newest.number) {
+          newest = { number, button };
+        }
+      }
+      newest?.button.click();
+    });
 
     const canvasReady = await waitForUiCondition(
       page,
@@ -559,16 +596,29 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       queries: [Query.limit(1)],
     });
     const initialBatchCount = initialBatchList.total;
-    const expectedBatchLabel = `Batch #${existingMaxBatchNumber + 1}`;
-    await clickButtonByText(page, "4 Cards");
-    await clickButtonByText(page, "Generate Batch PDF");
+    await page.evaluate(() => {
+      const preset = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.querySelector("span")?.textContent?.trim() === "4 cards"
+      );
+      preset?.click();
+    });
+    await clickButtonByText(page, "Generate PDF", true);
 
     console.log("  Rendering 4-card vector PDF batch...");
+    // Batch numbers are allocated server-side and may skip numbers left by earlier runs, so accept any newer batch.
     const batchCreated = await waitForUiCondition(
       page,
-      (batchLabel: string) => document.body.innerText.includes(batchLabel),
+      // Wait until the new batch row is COMPLETED and shows its Preview button.
+      (previousMax: number) =>
+        Array.from(document.querySelectorAll<HTMLButtonElement>("button")).some((button) => {
+          if (!(button.textContent || "").includes("Preview")) {
+            return false;
+          }
+          const match = button.closest(".divide-y > div")?.textContent?.match(/Batch #(\d+)/);
+          return match !== null && match !== undefined && Number(match[1]) > previousMax;
+        }),
       20000,
-      expectedBatchLabel
+      existingMaxBatchNumber
     );
     const updatedBatchList = await tablesDB.listRows<PdfBatchRow>({
       databaseId,
@@ -646,10 +696,10 @@ export async function runMultiAgentQaSuite(): Promise<void> {
 
     // Queue card serial with MASTER: prefix to verify normalization
     await clearAndTypeInput(page, 'input[placeholder="e.g. B27-B01-0001"]', `MASTER:${targetCardSerial}`);
-    await clickButtonByText(page, "Add Card");
+    await clickButtonByText(page, "Add", true);
     await pauseExecution(400);
 
-    await clickButtonByText(page, "Bind & Activate");
+    await clickButtonByText(page, "Activate 1 card", true);
 
     const receiptRendered = await waitForUiCondition(
       page,
@@ -703,7 +753,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
 
     // Start live camera viewfinder on handheld mobile
     await setViewportProfile(page, "390-mobile");
-    await clickButtonByText(page, "Start Camera Scanner");
+    await clickButtonByText(page, "Start camera");
     await pauseExecution(1800);
     const isCameraActive = await page.evaluate(() => {
       const videoElement = document.querySelector('video[aria-label="Camera preview"]') as HTMLVideoElement | null;
@@ -713,14 +763,14 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile_390_07_camera_viewfinder.png") });
 
     // Open Manual Stub Input
-    await clickButtonByText(page, "Manual Stub Entry");
+    await selectActionMenuItem(page, "More ways to scan", "Type stub serial and PIN");
     await pauseExecution(500);
 
     // 4.1 Security Negative Test: Forged/Tampered Token
     console.log("  Testing forged/tampered stub rejection...");
     const tamperedPayload = "B27-B01-9999-S1|1|forged_invalid_hmac_signature";
     await setReactControlledInput(page, 'input[placeholder*="B27-B01-0001"]', tamperedPayload);
-    await clickButtonByText(page, "Process Manual Stub Vote");
+    await clickButtonByText(page, "Record vote", true);
 
     const forgedRejected = await waitForUiCondition(
       page,
@@ -742,7 +792,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     const validQrPayload = encodeStubPayload(stubSlot1.stubSerial, 1, hmacSecret);
 
     await setReactControlledInput(page, 'input[placeholder*="B27-B01-0001"]', validQrPayload);
-    await clickButtonByText(page, "Process Manual Stub Vote");
+    await clickButtonByText(page, "Record vote", true);
 
     const voteAccepted = await waitForUiCondition(
       page,
@@ -765,7 +815,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     // 4.3 Security Defense Test: Immediate Same-Session Duplicate Scan
     console.log("  Testing immediate duplicate scan prevention (anti-double-spend)...");
     await setReactControlledInput(page, 'input[placeholder*="B27-B01-0001"]', validQrPayload);
-    await clickButtonByText(page, "Process Manual Stub Vote");
+    await clickButtonByText(page, "Record vote", true);
 
     const immediateDuplicateRejected = await waitForUiCondition(
       page,
@@ -783,10 +833,10 @@ export async function runMultiAgentQaSuite(): Promise<void> {
 
     // Verify backend PostgreSQL single-redemption guard across fresh session
     await navigateSafely(page, `${BASE_URL}/exhibitor`);
-    await clickButtonByText(page, "Manual Stub Entry");
+    await selectActionMenuItem(page, "More ways to scan", "Type stub serial and PIN");
     await pauseExecution(300);
     await setReactControlledInput(page, 'input[placeholder*="B27-B01-0001"]', validQrPayload);
-    await clickButtonByText(page, "Process Manual Stub Vote");
+    await clickButtonByText(page, "Record vote", true);
     const freshDuplicateRejected = await waitForUiCondition(
       page,
       () => document.body.innerText.toUpperCase().includes("ALREADY REDEEMED"),
@@ -818,7 +868,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     const loggedInAdmin = await loginWithStaffPreset(page, "Admin", "/admin");
     await waitForUiCondition(
       page,
-      () => !document.body.innerText.includes("Loading administrative telemetry"),
+      () => document.body.innerText.includes("Event controls") && document.body.innerText.includes("Award slots"),
       15000
     );
     assert(loggedInAdmin && page.url().includes("/admin"), "Admin dashboard loaded on 1080p");
@@ -827,12 +877,18 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await recordAudit("Agent 5 (Admin)", "Admin Dashboard (Overview)", "1080p-desktop");
 
     // Interactive Award Title Editor Test
-    await clickButtonByText(page, "Edit Slot Titles");
-    await pauseExecution(400);
-    const slotInput = await page.$('input[aria-label="Slot 1 Award Title"]');
-    assert(slotInput !== null, "Interactive 6-Slot Award Title inputs opened in edit mode");
-    await clickButtonByText(page, "Save Slot Titles");
-    await pauseExecution(500);
+    // Titles are editable only while award slots are unlocked; a locked event shows them read-only.
+    const canEditTitles = await clickButtonByText(page, "Edit titles", true);
+    if (canEditTitles) {
+      await pauseExecution(400);
+      const slotInput = await page.$('input[aria-label="Slot 1 award title"]');
+      assert(slotInput !== null, "Interactive 6-Slot Award Title inputs opened in edit mode");
+      await clickButtonByText(page, "Save titles", true);
+      await pauseExecution(500);
+    } else {
+      const lockedShown = await page.evaluate(() => document.body.innerText.includes("Locked"));
+      assert(lockedShown, "Award slots locked: title editor hidden and lock state shown");
+    }
 
     // Navigate to Cards section and verify Card Inspector
     await page.evaluate(() => {
@@ -884,7 +940,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     // Expand the collapsible Add Academic Program details panel before filling fields
     await page.evaluate(() => {
       const summaries = Array.from(document.querySelectorAll("summary"));
-      const addProgramSummary = summaries.find((element) => element.textContent?.includes("Add academic program"));
+      const addProgramSummary = summaries.find((element) => element.textContent?.includes("Add a program"));
       const details = addProgramSummary?.closest("details");
       if (details && !details.open) {
         addProgramSummary?.click();
@@ -895,7 +951,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     const tempProgramCode = `CYBER${Date.now().toString().slice(-4)}`;
     await clearAndTypeInput(page, 'input[placeholder="e.g. BSCS"]', tempProgramCode);
     await clearAndTypeInput(page, 'input[placeholder="e.g. BS in Computer Science"]', "BS in Cybersecurity QA");
-    await clickButtonByText(page, "Add Program");
+    await clickButtonByText(page, "Add program", true);
     const programCreated = await waitForUiCondition(
       page,
       (programCode: string) => document.body.innerText.toUpperCase().includes(programCode),
@@ -909,13 +965,13 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await setViewportProfile(page, "1080p-portrait-mobile");
     await waitForUiCondition(
       page,
-      () => !document.body.innerText.includes("Loading administrative telemetry"),
+      () => document.body.innerText.includes("Event controls") && document.body.innerText.includes("Award slots"),
       15000
     );
     await page.click('aside[aria-label="Desktop Navigation Sidebar"] button[title="Booths"]');
     await waitForUiCondition(
       page,
-      () => document.querySelector('section[aria-label="Booths"] input[aria-label="Search booth registry"]') !== null,
+      () => document.querySelector('section[aria-label="Booths"] input#booth-registry-search') !== null,
       10000
     );
     await pauseExecution(300);
@@ -926,7 +982,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await navigateSafely(page, `${BASE_URL}/admin`);
     await waitForUiCondition(
       page,
-      () => !document.body.innerText.includes("Loading administrative telemetry"),
+      () => document.body.innerText.includes("Event controls") && document.body.innerText.includes("Award slots"),
       15000
     );
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile_390_11_admin_dashboard.png") });
