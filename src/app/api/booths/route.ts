@@ -1,54 +1,71 @@
 import { NextResponse } from 'next/server';
 import { Query } from 'node-appwrite';
+import { z } from 'zod';
 import {
   CORE_TABLES,
   getCoreDatabaseId,
   getTablesDB,
   isNotFoundError,
   listAllRows,
+  readEventConfigRow,
   type AwardRow,
   type BoothAwardTallyRow,
   type BoothRow,
-  type EventConfigRow,
   type VoteRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+import { getAwardsCached } from '@/lib/cache/reference-data';
 
-async function buildDetailedBoothTally(boothId: string, awardsMap: Map<string, AwardRow>) {
+const BoothIdSchema = z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/);
 
-  const tablesDB = getTablesDB();
-  const databaseId = getCoreDatabaseId();
+// Only the columns the scanner's recent-scan list shows; the vote rows also hold card serials
+// and staff IDs that this screen never displays.
+const RECENT_VOTE_COLUMNS = ['$id', '$createdAt', 'stubSerial', 'awardId', 'awardTitle', 'scannedAt'];
 
-  let booth: BoothRow | null = null;
+async function readBooth(boothId: string): Promise<BoothRow | null> {
+
   try {
-    booth = await tablesDB.getRow<BoothRow>({
-      databaseId,
+    return await getTablesDB().getRow<BoothRow>({
+      databaseId: getCoreDatabaseId(),
       tableId: CORE_TABLES.BOOTHS,
       rowId: boothId,
     });
   } catch (error) {
-    if (!isNotFoundError(error)) {
-      throw error;
+    if (isNotFoundError(error)) {
+      return null;
     }
-    return null;
+    throw error;
   }
+}
 
-  const [tallies, recentVotesResult] = await Promise.all([
-    listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [
-      Query.equal('boothId', boothId),
-    ]),
-    tablesDB.listRows<VoteRow>({
-      total: false,
-      databaseId,
+/**
+ * Loads one booth's tally and recent scans. The booth row, its tallies and its recent votes
+ * are independent reads, so they run together; awards come from the shared memo.
+ */
+async function buildDetailedBoothTally(boothId: string) {
+
+  const [booth, tallies, recentVotesResult, awards] = await Promise.all([
+    readBooth(boothId),
+    listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [Query.equal('boothId', boothId)]),
+    getTablesDB().listRows<VoteRow>({
+      databaseId: getCoreDatabaseId(),
       tableId: CORE_TABLES.VOTES,
       queries: [
         Query.equal('boothId', boothId),
         Query.orderDesc('scannedAt'),
         Query.limit(100),
+        Query.select(RECENT_VOTE_COLUMNS),
       ],
+      total: false,
     }),
+    getAwardsCached(),
   ]);
 
+  if (!booth) {
+    return null;
+  }
+
+  const awardsMap = new Map<string, AwardRow>(awards.map((award) => [award.$id, award]));
   let totalVotes = 0;
   const awardTallies: Array<{ awardTitle: string; slotNumber: number; count: number }> = [];
 
@@ -97,26 +114,16 @@ export async function GET(request: Request) {
   const tablesDB = getTablesDB();
   const databaseId = getCoreDatabaseId();
 
-  const [configResult, awards] = await Promise.all([
-    tablesDB.listRows<EventConfigRow>({
-      total: false,
-      databaseId,
-      tableId: CORE_TABLES.EVENT_CONFIG,
-      queries: [Query.limit(1)],
-    }),
-    listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
-  ]);
-
-  const isVotingOpen = configResult.rows[0]?.isVotingOpen ?? false;
-  const awardsMap = new Map(awards.map((a) => [a.$id, a]));
-
   // If Exhibitor, scope query strictly to their assigned booth only
   if (session.role === 'EXHIBITOR') {
     if (!session.boothId) {
       return NextResponse.json({ success: false, error: 'NO_BOOTH_ASSIGNED' }, { status: 400 });
     }
 
-    const detailedBooth = await buildDetailedBoothTally(session.boothId, awardsMap);
+    const [eventConfig, detailedBooth] = await Promise.all([
+      readEventConfigRow(tablesDB, databaseId),
+      buildDetailedBoothTally(session.boothId),
+    ]);
     if (!detailedBooth) {
       return NextResponse.json({ success: false, error: 'BOOTH_NOT_FOUND' }, { status: 404 });
     }
@@ -124,7 +131,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       success: true,
       scoped: true,
-      isVotingOpen,
+      isVotingOpen: eventConfig?.isVotingOpen ?? false,
       booth: detailedBooth,
     });
   }
@@ -135,11 +142,18 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const requestedBoothId = searchParams.get('boothId');
+  const rawBoothId = searchParams.get('boothId');
+  const parsedBoothId = rawBoothId ? BoothIdSchema.safeParse(rawBoothId) : null;
+  if (parsedBoothId && !parsedBoothId.success) {
+    return NextResponse.json({ success: false, error: 'INVALID_BOOTH_ID' }, { status: 400 });
+  }
+  const requestedBoothId = parsedBoothId?.data ?? null;
 
-  const [booths, allTallies] = await Promise.all([
+  const [eventConfig, booths, allTallies, requestedBoothDetail] = await Promise.all([
+    readEventConfigRow(tablesDB, databaseId),
     listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')]),
-    listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES),
+    listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [Query.select(['$id', 'boothId', 'voteCount'])]),
+    requestedBoothId ? buildDetailedBoothTally(requestedBoothId) : Promise.resolve(null),
   ]);
 
   const boothTotals = new Map<string, number>();
@@ -147,15 +161,17 @@ export async function GET(request: Request) {
     boothTotals.set(tally.boothId, (boothTotals.get(tally.boothId) || 0) + tally.voteCount);
   }
 
-  const targetBoothId = requestedBoothId || booths[0]?.$id;
-  const activeBoothDetail = targetBoothId
-    ? await buildDetailedBoothTally(targetBoothId, awardsMap)
-    : null;
+  // Without an explicit booth the first booth by code is shown, which needs the booth list first.
+  const activeBoothDetail = requestedBoothId
+    ? requestedBoothDetail
+    : booths[0]
+      ? await buildDetailedBoothTally(booths[0].$id)
+      : null;
 
   return NextResponse.json({
     success: true,
     scoped: false,
-    isVotingOpen,
+    isVotingOpen: eventConfig?.isVotingOpen ?? false,
     booth: activeBoothDetail,
     booths: booths.map((b) => ({
       id: b.$id,
