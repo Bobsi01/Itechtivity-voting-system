@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "src/app/api/**, src/middleware.ts, src/lib/auth/**, src/lib/crypto/**, src/lib/db/**, src/lib/security/**, src/lib/appwrite/**, src/lib/audit/**, functions/**, next.config.ts, appwrite.config.json, src/lib/pdf/**, src/lib/cache/**, scripts/**, .github/workflows/**"
+description: "Architecture policy: App Router boundaries, the Appwrite-only platform, the two databases, data modeling, PDFs, functions, and scheduling."
+---
+
 # Architecture and Operational Rules
 
 This file owns architecture and infrastructure policy. Authoritative values live in [package.json](../../package.json) (versions, scripts), [appwrite.config.json](../../appwrite.config.json) (databases, tables, buckets, functions, site; `appwrite.json` is a legacy subset), and `.github/workflows/` (schedules). Do not restate their values in documents; link to them. Procedures live in the [nextjs-app-router](../skills/nextjs-app-router/SKILL.md), [appwrite-cloud](../skills/appwrite-cloud/SKILL.md), and [streaming-pdf-ticket](../skills/streaming-pdf-ticket/SKILL.md) skills.

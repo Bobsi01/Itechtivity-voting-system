@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.mjs"
+description: "Naming, vertical spacing, phase order, and comment policy for all TypeScript and JavaScript."
+---
+
 # Code Quality and Readability Rules
 
 Code must be approachable for university students and peer reviewers without compromising security. This file owns naming, formatting, comments, and file structure. Typing and error handling belong to [code-craftsmanship](code-craftsmanship.md); a worked example and pre-commit checklist are in the [code-quality skill](../skills/code-quality/SKILL.md).

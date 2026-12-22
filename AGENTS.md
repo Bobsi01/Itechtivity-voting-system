@@ -54,6 +54,7 @@ If guidance conflicts, preserve security and access controls, follow the owning 
 - Check `git status` before edits. Preserve unrelated local changes; stop if overlapping changes cannot be safely preserved.
 - Locate files with [repository_map.md](repository_map.md) and verify paths against the checkout. If the map and one targeted search cannot locate the target, ask for the path rather than searching without bounds.
 - Trace callers and dependencies before changing shared behavior; update affected references together.
+- When a change makes a skill, rule, or open issue inaccurate, update that file in the same change. Search `.agents/` for the names of the functions, routes, and files you changed.
 - Do not delete files, drop database tables or columns, force Git operations, or remove core environment configuration without explicit `CONFIRM` authorization. Show the exact command and `[REQUIRES CONFIRMATION: description]` first.
 - Keep scratch output and multi-agent working notes outside `.agents/`; that folder holds only governing rules, skills, and the evaluation guide.
 
@@ -66,10 +67,11 @@ Run the checks that match the change (scripts live in [package.json](package.jso
 | Any code | `npx tsc --noEmit`, `npm run lint -- --max-warnings=0`, `npm run build` |
 | QR or signature logic | `npm run test:crypto` |
 | PDF generation | `npm run test:pdf` |
-| Ticket lifecycle (vote, bind, void) | `npm run test:e2e:flow`, `npm run test:registration-gate` |
+| Ticket lifecycle (vote, bind, void) | `npm run test:perf` first (no database), then `npm run test:e2e:flow`, `npm run test:registration-gate` |
+| Caching, list reads, or scanner tally | `npm run test:perf` |
 | Realtime or WebSocket | `npm run test:ws` |
 | Audit or regression suites | `npm run test:audit` |
 | UI | Exercise affected pages at 360-430px before desktop; `npm run test:e2e:browser` for the headless matrix |
 | Documentation only | Check links, requirement coverage, consistency, and `git diff --check` |
 
-Use isolated test data for checks that mutate state. Report the change, the checks actually run, and remaining limitations; keep local, production, and physical-device evidence distinct.
+`test:e2e:flow`, `test:registration-gate`, and `test:e2e:browser` write and delete rows. They load `.env.local` before `.env` and refuse to run against the live project; use local Appwrite or an isolated copy, and never bypass the guard (`src/lib/test/isolated-env.ts`). For `test:e2e:browser`, the app at `BASE_URL` must use the same project. Report the change, the checks actually run, and remaining limitations; keep local, production, and physical-device evidence distinct.

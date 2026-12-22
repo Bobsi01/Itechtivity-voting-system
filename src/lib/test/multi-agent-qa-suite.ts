@@ -1,3 +1,4 @@
+import "@/lib/test/isolated-env";
 import fs from "node:fs";
 import path from "node:path";
 import puppeteer, { type Browser, type EvaluateFunc, type HTTPResponse, type Page } from "puppeteer-core";
