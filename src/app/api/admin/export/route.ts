@@ -15,6 +15,7 @@ import {
 import { getCurrentUser } from '@/lib/auth/session';
 import { rankByVotes } from '@/lib/awards/standings';
 import { buildCsv } from '@/lib/export/csv';
+import { formatPaymentMethod } from '@/lib/registration/payment';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 
@@ -202,6 +203,8 @@ export async function GET(request: Request) {
       'Quantity Bought',
       'Bound Card Serials',
       'Processed By Desk Officer',
+      'Payment Method',
+      'Amount Paid (PHP)',
     ];
 
     const rows = transactions.map((t) => {
@@ -220,6 +223,8 @@ export async function GET(request: Request) {
         t.quantityBought,
         t.cardSerialsText || '',
         clerk?.fullName || '',
+        formatPaymentMethod(t.paymentMethod),
+        t.amountPaid ?? 'Not recorded',
       ];
     });
 

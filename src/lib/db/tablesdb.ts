@@ -6,6 +6,7 @@ import {
   Query,
   TablesDB,
 } from 'node-appwrite';
+import type { PaymentMethod } from '@/lib/registration/payment';
 
 export const CORE_DATABASE_ID =
   process.env.APPWRITE_CORE_DATABASE_ID || 'itech2027-core';
@@ -141,6 +142,10 @@ export interface RegistrationTransactionRow extends Models.Row {
   contactInfo: string | null;
   quantityBought: number;
   cardSerialsText: string | null;
+  /** Null on sales made before payments were stored. */
+  paymentMethod: PaymentMethod | null;
+  /** Whole pesos. */
+  amountPaid: number | null;
 }
 
 export interface BingoCardRow extends Models.Row {

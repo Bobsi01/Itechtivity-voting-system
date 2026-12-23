@@ -25,7 +25,7 @@ const account = {
 
 interface Scenario {
   isRegistrationOpen: boolean;
-  cardStatus: 'GENERATED' | 'ACTIVATED';
+  cardStatus: 'GENERATED' | 'ACTIVATED' | 'VOID';
 }
 
 let scenario: Scenario = { isRegistrationOpen: true, cardStatus: 'GENERATED' };
@@ -96,13 +96,20 @@ const spies = [
   })),
 ];
 
-function submit(key: string): Promise<Response> {
+function submit(key: string, paymentMethod = 'CASH'): Promise<Response> {
 
   return POST(new Request('http://localhost/api/registration/bind', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'idempotency-key': key },
-    body: JSON.stringify({ buyerType: 'VISITOR', paymentMethod: 'CASH', buyerName: 'Round Trip Buyer', cardSerials: SERIALS }),
+    body: JSON.stringify({ buyerType: 'VISITOR', paymentMethod, buyerName: 'Round Trip Buyer', cardSerials: SERIALS, amountPaid: 1 }),
   }));
+}
+
+function recordedPayment(): unknown {
+
+  const sale = stagedOperations.find((operation) => operation.tableId === CORE_TABLES.REGISTRATION_TRANSACTIONS);
+  const { paymentMethod, amountPaid } = sale?.data as Record<string, unknown>;
+  return { paymentMethod, amountPaid };
 }
 
 async function main(): Promise<void> {
@@ -131,7 +138,15 @@ async function main(): Promise<void> {
   const activations = stagedOperations.find((operation) => operation.tableId === CORE_TABLES.CARD_ACTIVATIONS);
   assert.deepEqual((activations?.data as Array<{ $id: string; bingoCardId: string }>).map((row) => row.$id === row.bingoCardId), [true, true, true],
     'activation row IDs equal card IDs so a concurrent bind fails at commit');
+  assert.deepEqual(recordedPayment(), { paymentMethod: 'CASH', amountPaid: 150 }, 'the server sets the amount, not the request');
   console.log(`PASS bind happy path: ${maxDepth} sequential Appwrite calls, one staging call.`);
+
+  for (const [method, amountPaid] of [['GCASH', 150], ['COMPLIMENTARY', 0]] as const) {
+    resetTracking({ isRegistrationOpen: true, cardStatus: 'GENERATED' });
+    assert.equal((await submit(`bind-payment-${method}`, method)).status, 200);
+    assert.deepEqual(recordedPayment(), { paymentMethod: method, amountPaid });
+  }
+  console.log('PASS payment method and amount are stored with the sale.');
 
   resetTracking({ isRegistrationOpen: false, cardStatus: 'GENERATED' });
   const closed = await submit('bind-roundtrip-key-02');
@@ -144,6 +159,13 @@ async function main(): Promise<void> {
   assert.equal(already.status, 400);
   assert.equal(stagingCalls, 0, 'nothing staged when a card is already bound');
   console.log('PASS already-bound card stages nothing.');
+
+  resetTracking({ isRegistrationOpen: true, cardStatus: 'VOID' });
+  const voided = await submit('bind-roundtrip-key-04');
+  assert.equal(voided.status, 400);
+  assert.deepEqual(await voided.json(), { success: false, error: `VOIDED_CARDS: Voided cards cannot be sold: ${SERIALS.join(', ')}` });
+  assert.equal(stagingCalls, 0, 'nothing staged when a card is void');
+  console.log('PASS voided cards are named as voided.');
 }
 
 main().catch((error: unknown) => {

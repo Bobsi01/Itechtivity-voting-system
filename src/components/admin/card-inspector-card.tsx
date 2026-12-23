@@ -27,6 +27,7 @@ import {
 import { describeApiError } from "@/lib/http/api-error";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
+import { formatAmountPaid, formatPaymentMethod, type PaymentMethod } from "@/lib/registration/payment";
 import { formatBuyerType, formatProgramYearSection } from "@/lib/utils/format";
 
 interface InspectedStubRecord {
@@ -71,6 +72,8 @@ interface InspectedCardRecord {
     yearAndSection: string | null;
     affiliation?: string | null;
     contactInfo?: string | null;
+    paymentMethod?: PaymentMethod | null;
+    amountPaid?: number | null;
     createdAt: string;
     processedByUser?: {
       id: string;
@@ -926,6 +929,17 @@ export function CardInspectorCard({
                   </span>
                   <span className="font-mono text-neutral-900 select-text">
                     {inspectedCard.transaction.contactInfo || "N/A"}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-neutral-500 uppercase tracking-wider block font-mono">
+                    Payment for the whole sale
+                  </span>
+                  <span className="font-mono text-neutral-900 select-text">
+                    {inspectedCard.transaction.paymentMethod
+                      ? `${formatPaymentMethod(inspectedCard.transaction.paymentMethod)}, ${formatAmountPaid(inspectedCard.transaction.amountPaid)}`
+                      : "Not recorded"}
                   </span>
                 </div>
 
