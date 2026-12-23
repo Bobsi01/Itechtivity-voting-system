@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '@/lib/test/isolated-env';
 import assert from 'node:assert';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ID, Query } from 'node-appwrite';

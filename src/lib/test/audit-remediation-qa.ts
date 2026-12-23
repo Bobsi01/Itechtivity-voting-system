@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';

@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import { Query } from 'node-appwrite';
 import {
   type AuditLogRow,

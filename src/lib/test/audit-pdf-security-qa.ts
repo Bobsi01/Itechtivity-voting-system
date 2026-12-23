@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '@/lib/test/isolated-env';
 import assert from 'node:assert/strict';
 import { Query } from 'node-appwrite';
 import type { PdfBatchRow } from '../db/tablesdb';

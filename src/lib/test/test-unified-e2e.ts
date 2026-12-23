@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -157,7 +158,7 @@ async function runUnifiedAdversarialSuite() {
   const notFoundReq = new Request('http://localhost:3000/api/cards/validate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-forwarded-for': testIp },
-    body: JSON.stringify({ code: 'NON_EXISTENT_CARD_SERIAL_UNKNOWN' }),
+    body: JSON.stringify({ code: 'B99-B99-9999' }),
   });
   const notFoundRes = await validateCardPost(notFoundReq);
   assert.equal(notFoundRes.status, 404, 'Unknown card must return HTTP 404.');
@@ -224,14 +225,8 @@ async function runUnifiedAdversarialSuite() {
   assert.equal(actData.card.cardSerial, activatedCard.cardSerial);
   assert.equal(actData.card.status, 'ACTIVATED');
 
-  // Verify demographic sanitization: strictly no email, no phone, no contactInfo
-  assert.ok(actData.demographics !== null, 'Demographics must exist for activated card.');
-  assert.equal(typeof actData.demographics.buyerName, 'string');
-  assert.equal(typeof actData.demographics.buyerTypeLabel, 'string');
-  assert.equal(typeof actData.demographics.registeredAt, 'string');
-  assert.equal('phone' in actData.demographics, false, 'Demographics must NOT leak phone.');
-  assert.equal('email' in actData.demographics, false, 'Demographics must NOT leak email.');
-  assert.equal('contactInfo' in actData.demographics, false, 'Demographics must NOT leak contactInfo.');
+  // A printed serial proves no authority over attendee details, so none are returned
+  assert.equal(actData.demographics, null, 'The public checker must not return attendee details.');
 
   // Verify 6 stubs status
   assert.equal(actData.stubs.length, 6, 'Must report all 6 stubs.');

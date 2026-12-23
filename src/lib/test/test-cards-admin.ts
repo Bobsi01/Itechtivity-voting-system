@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import assert from 'node:assert';
 import { ID, Query } from 'node-appwrite';
 import {

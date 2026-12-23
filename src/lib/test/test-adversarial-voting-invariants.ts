@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '@/lib/test/isolated-env';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import { ID, Query } from 'node-appwrite';

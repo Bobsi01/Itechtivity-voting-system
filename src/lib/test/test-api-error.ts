@@ -28,7 +28,14 @@ async function testStaffFetch(): Promise<void> {
   const visited: string[] = [];
   let status = 401;
   Object.assign(globalThis, {
-    window: { location: { pathname: '/admin', search: '?view=booths', assign: (url: string) => visited.push(url) } },
+    window: {
+      location: {
+        origin: 'http://localhost:3000',
+        pathname: '/admin',
+        search: '?view=booths',
+        assign: (url: URL) => visited.push(`${url.pathname}${url.search}`),
+      },
+    },
     fetch: async () => new Response('{}', { status }),
   });
 
