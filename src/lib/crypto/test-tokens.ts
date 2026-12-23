@@ -1,6 +1,7 @@
 import {
   generateStubSignature,
   encodeStubPayload,
+  generateStubVerificationCode,
   verifyStubPayload,
 } from './stub-tokens';
 
@@ -58,6 +59,32 @@ function runCryptoTests() {
   const trailingSlotPayload = Buffer.from(`${serial1}|1abc|${generateStubSignature(serial1, 1, TEST_SECRET)}`, 'utf8').toString('base64url');
   const verifyTrailingSlot = verifyStubPayload(trailingSlotPayload, TEST_SECRET);
   assert(verifyTrailingSlot.isValid === false, 'Trailing characters in slot number rejected by strict regex');
+
+  // Test 7: Manual entry accepts the serial as printed, in any letter case
+  const pin = generateStubVerificationCode(serial1, slot1, TEST_SECRET);
+  const manualEntries: Array<[string, string]> = [
+    ['as printed', `${serial1}.${pin}`],
+    ['with a leading #', `#${serial1}.${pin}`],
+    ['in lower case', `${serial1}.${pin}`.toLowerCase()],
+    ['in lower case with a leading #', `#${serial1}.${pin}`.toLowerCase()],
+  ];
+  for (const [label, entry] of manualEntries) {
+    const result = verifyStubPayload(entry, TEST_SECRET);
+    assert(result.isValid && result.data?.stubSerial === serial1 && result.data.slotNumber === slot1, `Manual entry ${label} is accepted`);
+  }
+
+  const wrongPin = `${pin[0] === '0' ? '1' : '0'}${pin.slice(1)}`;
+  const swappedCaseSignature = generateStubSignature(serial1, slot1, TEST_SECRET)
+    .replace(/[a-zA-Z]/g, (letter) => letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase());
+  const refusedEntries: Array<[string, string]> = [
+    ['with a wrong PIN', `${serial1}.${wrongPin}`],
+    ['with a slot above 6', `B27-B01-0001-S7.${pin}`],
+    ['with two leading # marks', `##${serial1}.${pin}`],
+    ['with the letter case of a full signature changed', `${serial1}.${swappedCaseSignature}`],
+  ];
+  for (const [label, entry] of refusedEntries) {
+    assert(verifyStubPayload(entry, TEST_SECRET).isValid === false, `Manual entry ${label} is rejected`);
+  }
 
   console.log(`\nResults: ${passed} passed, ${failed} failed.`);
   if (failed > 0) {
