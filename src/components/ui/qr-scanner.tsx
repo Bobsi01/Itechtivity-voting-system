@@ -6,7 +6,9 @@ import { decodeQrImage, loadJsQR } from '@/lib/scanner/decode-image';
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/action-menu';
 
 interface QrScannerProps {
-  onDecode: (text: string) => void | Promise<void>;
+  /** `camera` reads repeat while a code stays in view; an `image` is one deliberate choice. */
+  onDecode: (text: string, source: 'camera' | 'image') => void | Promise<void>;
+  onImageError?: (message: string) => void;
   autoStart?: boolean;
   imageInput?: boolean;
   onClose?: () => void;
@@ -17,7 +19,7 @@ interface QrScannerProps {
   moreActions?: ActionMenuItem[];
 }
 
-export function QrScanner({ onDecode, autoStart = false, imageInput = true, onClose, moreActions }: QrScannerProps) {
+export function QrScanner({ onDecode, onImageError, autoStart = false, imageInput = true, onClose, moreActions }: QrScannerProps) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -113,7 +115,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
         const jsQR = await loadJsQR();
         const code = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' });
-        if (code) await decodeRef.current(code.data);
+        if (code) await decodeRef.current(code.data, 'camera');
       } catch (cause) {
         console.warn('Camera QR processing failed:', cause);
         stop();
@@ -237,8 +239,12 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
               if (!file) return;
               setReadingImage(true);
               setError(null);
-              try { await decodeRef.current(await decodeQrImage(file)); }
-              catch (cause) { setError(cause instanceof Error ? cause.message : 'Image could not be read. Use manual entry.'); }
+              try { await decodeRef.current(await decodeQrImage(file), 'image'); }
+              catch (cause) {
+                const message = cause instanceof Error ? cause.message : 'Image could not be read. Use manual entry.';
+                setError(message);
+                onImageError?.(message);
+              }
               finally { setReadingImage(false); }
             }}
           />

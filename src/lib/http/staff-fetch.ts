@@ -7,8 +7,11 @@ export async function staffFetch(input: string, init?: RequestInit): Promise<Res
   const response = await fetch(input, init);
 
   if (response.status === 401) {
-    const returnTo = `${window.location.pathname}${window.location.search}`;
-    window.location.assign(`/login?error=SESSION_ENDED&redirect=${encodeURIComponent(returnTo)}`);
+    const signInUrl = new URL('/login', window.location.origin);
+    signInUrl.searchParams.set('error', 'SESSION_ENDED');
+    signInUrl.searchParams.set('redirect', `${window.location.pathname}${window.location.search}`);
+    // A document navigation also drops data the ended session had loaded
+    window.location.assign(signInUrl);
   }
 
   return response;
