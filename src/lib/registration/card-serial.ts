@@ -29,3 +29,9 @@ export function parseCardSerial(raw: string): string | null {
 
   return match ? match[1] : null;
 }
+
+/** Keeps the cards scanned while a sale was saving: only the submitted ones leave the queue. */
+export function serialsAfterSale(queued: string[], submitted: string[]): string[] {
+
+  return queued.filter((serial) => !submitted.includes(serial));
+}

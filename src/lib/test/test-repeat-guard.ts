@@ -12,4 +12,12 @@ assert.equal(guard.isRepeat('A', 4500), true, 'still in view, so the hold extend
 assert.equal(guard.isRepeat('B', 4600), false, 'a different stub is read at once');
 assert.equal(guard.isRepeat('A', 7600), false, 'after 3 s out of view it is a new scan');
 
-console.log('PASS repeat guard: a stub held in view is read once.');
+const stripGuard = createRepeatGuard(3000);
+stripGuard.settle('A', 0);
+stripGuard.settle('B', 1000);
+assert.equal(stripGuard.isRepeat('A', 2000), true, 'two used stubs in view stay settled');
+assert.equal(stripGuard.isRepeat('B', 3000), true);
+assert.equal(stripGuard.isRepeat('A', 4500), true, 'each stub keeps its own hold');
+assert.equal(stripGuard.isRepeat('B', 6500), false, 'only B left the view for 3 s');
+
+console.log('PASS repeat guard: stubs held in view are read once each.');

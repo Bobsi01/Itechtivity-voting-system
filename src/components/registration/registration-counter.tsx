@@ -7,7 +7,7 @@ import { QrScanner } from "@/components/ui/qr-scanner";
 import { decodeQrImage } from "@/lib/scanner/decode-image";
 import { createRepeatGuard } from "@/lib/scanner/repeat-guard";
 import { describeApiError } from "@/lib/http/api-error";
-import { cleanSerial, parseCardSerial } from "@/lib/registration/card-serial";
+import { cleanSerial, parseCardSerial, serialsAfterSale } from "@/lib/registration/card-serial";
 import {
   amountDue,
   CARD_PRICE_PESOS,
@@ -302,10 +302,9 @@ export function RegistrationCounter() {
   const handleCameraRead = (rawValue: string) => {
 
     // The camera reads a card many times while it is in view; only the first read may speak.
-    const now = Date.now();
-    if (repeatGuardRef.current.isRepeat(rawValue, now)) return;
+    if (repeatGuardRef.current.isRepeat(rawValue)) return;
 
-    repeatGuardRef.current.settle(rawValue, now);
+    repeatGuardRef.current.settle(rawValue);
     queueCard(rawValue);
   };
 
@@ -492,8 +491,8 @@ export function RegistrationCounter() {
       });
 
       // Clear form for next purchaser
-      queuedSerialsRef.current = [];
-      setCardSerials([]);
+      queuedSerialsRef.current = serialsAfterSale(queuedSerialsRef.current, cardSerials);
+      setCardSerials(queuedSerialsRef.current);
       setAffiliation("");
       setBuyerName("");
       setStudentNumber("");

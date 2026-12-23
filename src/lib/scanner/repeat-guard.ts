@@ -1,29 +1,32 @@
 interface RepeatGuard {
-  isRepeat(payload: string, now: number): boolean;
-  settle(payload: string, now: number): void;
+  isRepeat(payload: string, now?: number): boolean;
+  settle(payload: string, now?: number): void;
 }
 
 /**
- * Ignores a code the camera still sees after it got its final answer. The hold restarts on every
+ * Ignores codes the camera still sees after they got their final answer. The hold restarts on every
  * sighting, so a stub kept in view is read once, and showing it again after `holdMs` is a new scan.
+ * Each code has its own hold because a strip of stubs can put several in view.
  */
 export function createRepeatGuard(holdMs = 3000): RepeatGuard {
 
-  let settledPayload: string | null = null;
-  let lastSeenAt = 0;
+  const lastSeenAt = new Map<string, number>();
 
   return {
-    isRepeat: (payload, now) => {
+    isRepeat: (payload, now = Date.now()) => {
 
-      if (payload !== settledPayload || now - lastSeenAt > holdMs) return false;
+      const seenAt = lastSeenAt.get(payload);
+      if (seenAt === undefined || now - seenAt > holdMs) return false;
 
-      lastSeenAt = now;
+      lastSeenAt.set(payload, now);
       return true;
     },
-    settle: (payload, now) => {
+    settle: (payload, now = Date.now()) => {
 
-      settledPayload = payload;
-      lastSeenAt = now;
+      for (const [code, seenAt] of lastSeenAt) {
+        if (now - seenAt > holdMs) lastSeenAt.delete(code);
+      }
+      lastSeenAt.set(payload, now);
     },
   };
 }

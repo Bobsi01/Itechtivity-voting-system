@@ -155,7 +155,7 @@ export function MobileScanner() {
   const handleProcessScan = async (qrPayload: string, source: "camera" | "image" | "typed") => {
 
     const trimmedPayload = qrPayload.trim();
-    if (source === "camera" && repeatGuardRef.current.isRepeat(trimmedPayload, Date.now())) return;
+    if (source === "camera" && repeatGuardRef.current.isRepeat(trimmedPayload)) return;
 
     if (!isVotingOpen || isProcessingScanRef.current || !boothData) {
       if (!isVotingOpen) {
@@ -197,7 +197,7 @@ export function MobileScanner() {
       const data = await res.json();
 
       // A server error is not a final answer, so the camera may send the same stub again.
-      if (res.status < 500) repeatGuardRef.current.settle(trimmedPayload, Date.now());
+      if (res.status < 500) repeatGuardRef.current.settle(trimmedPayload);
 
       if (res.ok && data.success) {
         // Clear pending scan state so immediate same-stub re-scans use a fresh key and trigger duplicate detection
