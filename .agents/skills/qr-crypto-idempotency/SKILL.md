@@ -22,7 +22,7 @@ This skill is the single home for the vote and bind pipelines. The invariants th
 | `generateStubSignature(stubSerial, slotNumber, secret)` | HMAC-SHA256 of `${stubSerial}:${slotNumber}`, base64url, truncated to 24 characters. |
 | `generateStubVerificationCode(stubSerial, slotNumber, secret)` | HMAC-SHA256 of `${stubSerial}:${slotNumber}:PIN`, 8 uppercase hex characters, printed for manual entry. |
 | `encodeStubPayload(stubSerial, slotNumber, secret)` | base64url of `${stubSerial}\|${slotNumber}\|${signature}`. Never put URLs in stub QRs. |
-| `verifyStubPayload(input, secret)` | Returns `{ isValid, data?: { stubSerial, slotNumber } }`. Accepts the encoded QR payload or manual `<stubSerial>.<PIN>` / `<stubSerial>:<PIN>` (8-character PIN or 24-character signature). Every comparison is length-guarded before `timingSafeEqual`. |
+| `verifyStubPayload(input, secret)` | Returns `{ isValid, data?: { stubSerial, slotNumber } }`. Accepts the encoded QR payload or manual `<stubSerial>.<PIN>` / `<stubSerial>:<PIN>` (8-character PIN or 24-character signature). A manual serial and PIN may be typed in any letter case with one optional leading `#`; the 24-character signature stays case sensitive. Every comparison is length-guarded before `timingSafeEqual`. |
 
 ## 2. Vote redemption pipeline (`src/app/api/vote/route.ts`)
 
@@ -42,8 +42,8 @@ This skill is the single home for the vote and bind pipelines. The invariants th
 9. Open `runTablesDbTransaction` and do all remaining work inside its callback:
    1. **First reads, in one `Promise.all`:** the receipt, `readEventConfigRow`, the stub by `stubSerial`, and the booth.
    2. **Replay first:** a receipt with a matching fingerprint returns the stored response; a different fingerprint throws `IdempotencyConflictError` (`409 IDEMPOTENCY_KEY_CONFLICT`).
-   3. **Preconditions:** voting closed `403 VOTING_IS_CLOSED`; no stub `404 TICKET_NOT_FOUND`; stub `REDEEMED` re-reads the receipt (a concurrent identical request may have just committed), then `409 TICKET_ALREADY_REDEEMED`; any other status than `ACTIVATED` `400 TICKET_NOT_ACTIVATED`.
-   4. **Second reads, in one `Promise.all`:** the parent card, the award from `stub.awardId`, and its tally. The card must be `ACTIVATED` (`400 TICKET_NOT_ACTIVATED`), the slot must match (`400 AWARD_SLOT_MISMATCH`), the booth must exist (`404 BOOTH_NOT_FOUND`), and the award must be active (`400 AWARD_SLOT_NOT_CONFIGURED`). Only stubs without a usable `awardId` look the award up by slot.
+   3. **Preconditions:** voting closed `403 VOTING_IS_CLOSED`; no stub `404 TICKET_NOT_FOUND`; stub `REDEEMED` re-reads the receipt (a concurrent identical request may have just committed), then `409 TICKET_ALREADY_REDEEMED`; stub `VOID`, or an unactivated stub whose card is `VOID`, `400 CARD_VOIDED`; any other status than `ACTIVATED` `400 TICKET_NOT_ACTIVATED`.
+   4. **Second reads, in one `Promise.all`:** the parent card, the award from `stub.awardId`, and its tally. The card must be `ACTIVATED` (`400 CARD_VOIDED` when void, otherwise `400 TICKET_NOT_ACTIVATED`), the slot must match (`400 AWARD_SLOT_MISMATCH`), the booth must exist (`404 BOOTH_NOT_FOUND`), and the award must be active (`400 AWARD_SLOT_NOT_CONFIGURED`). Only stubs without a usable `awardId` look the award up by slot.
    5. **One `stageOperations(tx, [...])` call for every write:** stub `-> REDEEMED`; `votes` row with `rowId: stub.$id`; tally increment or create; receipt from `buildIdempotencyReceiptRow`; audit row from `buildAuditLogRow`.
 10. After commit: `void broadcastVoteEvent(...)`. It is best-effort and not awaited, so the scanner never waits for it.
 

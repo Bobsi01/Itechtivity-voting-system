@@ -25,10 +25,81 @@ export interface VersionRelease {
 
 export const SYSTEM_RELEASES: VersionRelease[] = [
   {
+    version: "V1.0.111",
+    releaseDate: "December 23, 2026",
+    title: "Clear Results, Payments & Scanning",
+    isLatest: true,
+    majorHighlights: [
+      "Tied booths share a place on the awards screen, so the organizers can see the tie and decide.",
+      "Every card sale records cash, GCash or free, and the desk totals survive a reload.",
+      "Holding a stub in front of the camera counts it once and keeps the accepted result on screen.",
+      "Adding a booth can no longer replace one that already exists.",
+    ],
+    minorChanges: [
+      {
+        description: "Award titles must be different from each other, and equal vote counts now share a place on the presentation, the leaderboard and the exports",
+        points: 4,
+        type: "fix",
+      },
+      {
+        description: "Each sale stores its payment method and amount, and desk totals for the day come from saved sales",
+        points: 4,
+        type: "feature",
+      },
+      {
+        description: "The booth camera no longer resubmits a stub that is still in view, so an accepted vote stays on screen",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Failed staff actions show what went wrong, and an ended session leads to sign-in",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Add booth refuses a code that is already used instead of replacing that booth",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Registration search shows only matching sales, and scanned stubs queue their own card",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Stub serials can be typed in any letter case, and voided cards are named as voided",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Saved print batches always open their own PDF with booth logos, and any serial finds its batch",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Database setup and seeding refuse the live project unless told otherwise",
+        points: 2,
+        type: "security",
+      },
+      {
+        description: "Added a page for wrong addresses, clearer keyboard focus and tidier phone headers",
+        points: 2,
+        type: "fix",
+      },
+    ],
+    contributors: [
+      {
+        name: "Daniel",
+        githubUsername: "ItsMeYourNightmare",
+        role: "Repository Owner & Lead Systems Architect",
+      },
+    ],
+  },
+  {
     version: "V1.0.81",
     releaseDate: "December 11, 2026",
     title: "Event-Day Speed & Capacity",
-    isLatest: true,
+    isLatest: false,
     majorHighlights: [
       "Votes and card sales now finish in about a third of the database round trips, so scanners and registration desks respond faster at peak.",
       "Booth scanners update their tally the moment a vote is accepted and only receive their own booth's live votes.",
