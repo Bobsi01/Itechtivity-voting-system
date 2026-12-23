@@ -267,7 +267,7 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
 
       {activeView === "rules" && (
         <section className={styles.viewSection} aria-labelledby="guide-title">
-          <VotingStory headingId="guide-title" heading="Three steps, one card" idPrefix="guide-step" showDetail />
+          <VotingStory headingId="guide-title" heading="Four steps, one card" idPrefix="guide-step" showDetail />
         </section>
       )}
 

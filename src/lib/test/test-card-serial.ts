@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { MAP_SLOTS, MapSlotSchema } from '@/lib/booths/map-slots';
+import { MapSlotSchema } from '@/lib/booths/map-slot-schema';
+import { MAP_SLOTS } from '@/lib/booths/map-slots';
 import { encodeStubPayload } from '@/lib/crypto/stub-tokens';
 import { cleanSerial, parseCardSerial } from '@/lib/registration/card-serial';
 import { createLatestOnly } from '@/lib/ui/latest-only';

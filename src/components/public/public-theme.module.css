@@ -48,7 +48,8 @@
 }
 
 .theme ::selection { background: var(--spot); color: var(--ink); }
-.theme :focus-visible { outline: 3px solid var(--spot); outline-offset: 3px; }
+/* Ink reads on paper and cards, the outer spot ring on field and ink bands. */
+.theme :focus-visible { outline: 3px solid var(--ink); outline-offset: 0; box-shadow: 0 0 0 6px var(--spot); }
 
 .wordmark {
   display: inline-flex;

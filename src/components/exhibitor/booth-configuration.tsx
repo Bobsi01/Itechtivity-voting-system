@@ -18,6 +18,7 @@ import {
 import { staffButton } from "@/components/staff/staff-ui";
 import { toSafeWebUrl } from "@/lib/utils/format";
 import { toast } from "sonner";
+import { describeApiError } from "@/lib/http/api-error";
 import { VenueFloorMap } from "@/components/public/venue-floor-map";
 
 export interface BoothProfile {
@@ -98,7 +99,7 @@ export function BoothConfiguration() {
         setLogoLoadError(false);
         setCoverUrl(b.coverUrl || "");
       } else {
-        setErrorMessage(boothData.message || boothData.error || "Failed to load booth details.");
+        setErrorMessage(describeApiError(boothRes.status, boothData, "Could not load your booth. Try again.", boothRes.headers.get("Retry-After")));
       }
 
       if (membersRes.ok && membersData.success && Array.isArray(membersData.members)) {
@@ -144,7 +145,7 @@ export function BoothConfiguration() {
         setBooth(data.booth);
         toast.success("Booth configuration updated successfully.");
       } else {
-        toast.error(data.message || data.error || "Failed to update booth.");
+        toast.error(describeApiError(res.status, data, "Your booth was not saved. Try again.", res.headers.get("Retry-After")));
       }
     } catch {
       toast.error("Network error occurred while saving booth configuration.");
@@ -186,7 +187,7 @@ export function BoothConfiguration() {
         setNewMemberPassword("");
         toast.success(`Co-exhibitor account created for ${data.member.email}.`);
       } else {
-        toast.error(data.message || data.error || "Failed to create co-exhibitor.");
+        toast.error(describeApiError(res.status, data, "The account was not created. Try again.", res.headers.get("Retry-After")));
       }
     } catch {
       toast.error("Network error occurred while creating co-exhibitor account.");

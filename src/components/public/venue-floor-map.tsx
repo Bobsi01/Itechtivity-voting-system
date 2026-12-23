@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useId } from "react";
+import { useState, useId, useRef } from "react";
 import Image from "next/image";
+import { MAP_SLOTS } from "@/lib/booths/map-slots";
 import { toSafeWebUrl } from "@/lib/utils/format";
+import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import {
   ExternalLink,
   Users,
@@ -34,34 +36,7 @@ export interface VenueFloorMapProps {
   className?: string;
 }
 
-const ROW_1: readonly string[] = [
-  "BOX-01", "BOX-02", "BOX-03", "BOX-04", "BOX-05",
-  "BOX-06", "BOX-07", "BOX-08", "BOX-09", "BOX-10",
-];
-
-const ROW_2: readonly string[] = [
-  "BOX-11", "BOX-12", "BOX-13", "BOX-14", "BOX-15",
-  "BOX-16", "BOX-17", "BOX-18", "BOX-19", "BOX-20",
-];
-
-const ROW_3: readonly string[] = [
-  "BOX-21", "BOX-22", "BOX-23", "BOX-24", "BOX-25",
-  "BOX-26", "BOX-27", "BOX-28", "BOX-29", "BOX-30",
-];
-
-const ROW_4: readonly string[] = [
-  "BOX-31", "BOX-32", "BOX-33", "BOX-34", "BOX-35",
-  "BOX-36", "BOX-37", "BOX-38", "BOX-39", "BOX-40",
-];
-
-const ROW_5: readonly string[] = [
-  "BOX-41", "BOX-42", "BOX-43", "BOX-44", "BOX-45",
-  "BOX-46", "BOX-47", "BOX-48", "BOX-49", "BOX-50",
-];
-
-const ROW_6: readonly string[] = [
-  "BOX-51", "BOX-52",
-];
+const [ROW_1, ROW_2, ROW_3, ROW_4, ROW_5, ROW_6] = [0, 10, 20, 30, 40, 50].map((start) => MAP_SLOTS.slice(start, start + 10));
 
 export function VenueFloorMap({
   booths,
@@ -74,6 +49,9 @@ export function VenueFloorMap({
 }: VenueFloorMapProps) {
   const [inspectedBooth, setInspectedBooth] = useState<VenueFloorMapBooth | null>(null);
   const modalTitleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(inspectedBooth !== null, dialogRef, () => setInspectedBooth(null));
 
   // Create quick lookup map by slot identifier
   const slotMap = new Map<string, VenueFloorMapBooth>();
@@ -287,6 +265,7 @@ export function VenueFloorMap({
       {/* Public Inspection Modal */}
       {inspectedBooth && (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby={modalTitleId}

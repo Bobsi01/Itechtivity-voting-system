@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, AlertCircle, ChevronDown, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { AccountRoleSchema, getLoginDestination } from "@/lib/auth/redirect";
+import { AccountRoleSchema, getLoginDestination, isOtherRolePortal } from "@/lib/auth/redirect";
+import { describeApiError } from "@/lib/http/api-error";
 import { Wordmark } from "@/components/public/wordmark";
 import theme from "@/components/public/public-theme.module.css";
 import { EVENT_DETAILS } from "@/lib/event/details";
@@ -20,6 +21,16 @@ const LoginResponseSchema = z.object({
     role: AccountRoleSchema,
   }),
 });
+
+const CurrentSessionSchema = z.object({
+  authenticated: z.literal(true),
+  user: z.object({
+    fullName: z.string(),
+    role: AccountRoleSchema,
+  }),
+});
+
+type SignedInUser = z.infer<typeof CurrentSessionSchema>["user"];
 
 interface DevAccountPreset {
   label: string;
@@ -54,14 +65,31 @@ function LoginForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [presets, setPresets] = useState<DevAccountPreset[]>(INITIAL_DEV_PRESETS);
+  const [signedInUser, setSignedInUser] = useState<SignedInUser | null>(null);
 
-  const accessError = searchParams.get("error") === "UNAUTHORIZED_ROLE"
+  const errorCode = searchParams.get("error");
+  const accessError = errorCode === "UNAUTHORIZED_ROLE"
     ? "That page belongs to a different account role. Sign in or open your own portal."
-    : searchParams.has("error") ? "Your session ended. Please sign in again." : null;
+    : errorCode === "SESSION_ENDED"
+      ? "Your session ended, so your last change may not have been saved. Sign in again."
+      : errorCode !== null ? "Your session ended. Please sign in again." : null;
 
   useEffect(() => {
 
     let isMounted = true;
+
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: unknown) => {
+        const session = CurrentSessionSchema.safeParse(data);
+
+        if (isMounted && session.success) {
+          setSignedInUser(session.data.user);
+        }
+      })
+      .catch((fetchError: unknown) => {
+        console.warn("Unable to check the current session:", fetchError);
+      });
 
     if (process.env.NODE_ENV === "development") {
       fetch("/api/auth/presets")
@@ -111,14 +139,20 @@ function LoginForm() {
         body: JSON.stringify({ email: targetEmail, password: targetPassword }),
       });
 
-      const result = LoginResponseSchema.safeParse(await res.json());
+      const body: unknown = await res.json().catch(() => null);
+      const result = LoginResponseSchema.safeParse(body);
       if (!res.ok || !result.success) {
-        setError(res.status === 401 ? "Email or password is incorrect." : "Unable to sign in. Check your entry and try again.");
+        // A 401 here means wrong credentials, not an ended session.
+        setError(res.status === 401
+          ? "Email or password is incorrect."
+          : describeApiError(res.status, body, "Unable to sign in. Check your entry and try again.", res.headers.get("Retry-After")));
         return;
       }
       toast.success(`Welcome, ${result.data.user.fullName}`);
       // A document navigation starts with the newly issued cookie, avoiding stale router caches.
-      window.location.assign(getLoginDestination(result.data.user.role, redirectPath));
+      const { role } = result.data.user;
+      const destination = getLoginDestination(role, redirectPath);
+      window.location.assign(isOtherRolePortal(role, redirectPath) ? `${destination}?notice=other-role` : destination);
     } catch (err) {
       console.warn("Sign-in failed:", err);
       setError("Connection lost. Please try signing in again.");
@@ -162,6 +196,20 @@ function LoginForm() {
   return (
     <div className="space-y-6">
         <p className="text-base text-neutral-700">Sign in with your assigned account to open your portal.</p>
+
+      {signedInUser && (
+        <div role="status" className="space-y-2 rounded border-[1.5px] border-neutral-300 bg-(--card) p-3">
+          <p className="text-sm font-medium text-neutral-900 break-words">You are signed in as {signedInUser.fullName}.</p>
+          {/* A document navigation, so the portal loads with the current cookie. */}
+          <a
+            href={getLoginDestination(signedInUser.role, null)}
+            className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-neutral-900 underline underline-offset-4 touch-manipulation select-none"
+          >
+            Open your portal
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </a>
+        </div>
+      )}
 
       {(error || accessError) && (
         <div role="alert" className="flex items-center gap-2 border-2 border-neutral-900 p-3 rounded text-sm font-medium text-neutral-900 bg-white">
