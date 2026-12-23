@@ -214,7 +214,7 @@ export function AwardsStage({ awards }: AwardsStageProps) {
       </div>
 
       {/* Award Category Selector Bar — scrollable compact labels on mobile, full titles on desktop */}
-      <div className="flex overflow-x-auto sm:flex-wrap items-center gap-2 pb-1">
+      <div className="-mx-1.5 flex overflow-x-auto sm:flex-wrap items-center gap-2 p-1.5">
         {stageAwards.map((award) => (
           <button
             key={award.id}

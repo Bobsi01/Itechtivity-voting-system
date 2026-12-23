@@ -57,6 +57,8 @@
   color: var(--on-field);
 }
 .tabs a:hover { color: var(--card); border-color: rgb(255 255 255 / 0.7); }
+/* The strip scrolls and would cut off an outer ring, so focus is drawn inside the tab. */
+.tabs a:focus-visible { outline-offset: -3px; box-shadow: inset 0 0 0 6px var(--spot); }
 .tabs a[aria-current="page"] { background: var(--paper); border-color: var(--paper); color: var(--ink); font-weight: 700; }
 
 .content { flex: 1; padding: 0 var(--gutter); }

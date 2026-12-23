@@ -29,7 +29,7 @@ export default function NotFound() {
           </div>
         </header>
 
-        <div className={styles.body}>
+        <div className="mx-auto w-full max-w-[760px] flex-1 px-5 pt-7 sm:px-10 lg:px-0 lg:pt-10">
           <div className="grid gap-3 sm:flex">
             <Link href="/" className={theme.primaryAction}>Home <ArrowRight size={18} aria-hidden="true" /></Link>
             <Link href="/projects" className={theme.secondaryAction}>Projects</Link>
