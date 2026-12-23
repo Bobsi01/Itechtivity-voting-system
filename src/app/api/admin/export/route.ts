@@ -13,19 +13,10 @@ import {
   type VoteRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+import { rankByVotes } from '@/lib/awards/standings';
+import { buildCsv } from '@/lib/export/csv';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
-
-function escapeCsvField(field: unknown): string {
-
-  if (field === null || field === undefined) {
-    return '""';
-  }
-  const rawStr = String(field);
-  const safeStr = /^[=+\-@\t\r]/.test(rawStr) ? `'${rawStr}` : rawStr;
-  const escaped = safeStr.replace(/"/g, '""');
-  return `"${escaped}"`;
-}
 
 export async function GET(request: Request) {
 
@@ -101,19 +92,19 @@ export async function GET(request: Request) {
       ...awardHeaders,
     ];
 
-    const sortedBooths = [...booths].sort((a, b) => {
-      const totalA = boothVoteCounts.get(a.$id)?.total || 0;
-      const totalB = boothVoteCounts.get(b.$id)?.total || 0;
-      return totalB - totalA;
-    });
+    const rankedBooths = rankByVotes(
+      booths,
+      (booth) => boothVoteCounts.get(booth.$id)?.total ?? 0,
+      (booth) => booth.code
+    );
 
-    const rows = sortedBooths.map((booth, idx) => {
+    const rows = rankedBooths.map(({ item: booth, rank }) => {
       const bData = boothVoteCounts.get(booth.$id);
       const total = bData?.total || 0;
       const awardCols = awards.map((a) => bData?.awards.get(a.$id) || 0);
 
       return [
-        idx + 1,
+        rank,
         booth.code,
         booth.projectTitle,
         booth.capstoneCategory,
@@ -121,12 +112,10 @@ export async function GET(request: Request) {
         booth.teamMembers || '',
         total,
         ...awardCols,
-      ]
-        .map(escapeCsvField)
-        .join(',');
+      ];
     });
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,
@@ -176,12 +165,10 @@ export async function GET(request: Request) {
         award?.slotNumber ?? '',
         v.awardTitle || award?.title || '',
         scanner?.fullName || '',
-      ]
-        .map(escapeCsvField)
-        .join(',');
+      ];
     });
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,
@@ -233,12 +220,10 @@ export async function GET(request: Request) {
         t.quantityBought,
         t.cardSerialsText || '',
         clerk?.fullName || '',
-      ]
-        .map(escapeCsvField)
-        .join(',');
+      ];
     });
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,
@@ -276,11 +261,9 @@ export async function GET(request: Request) {
         log.ipAddress || '',
         log.summary || log.action,
       ]
-        .map(escapeCsvField)
-        .join(',')
     );
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,

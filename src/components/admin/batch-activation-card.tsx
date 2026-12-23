@@ -10,6 +10,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { staffButton } from "@/components/staff/staff-ui";
+import { staffFetch } from "@/lib/http/staff-fetch";
 
 export interface BatchCardItem {
   id: string;
@@ -51,12 +52,15 @@ export interface CardsSummaryMetrics {
 interface BatchActivationCardProps {
   onCardSelect?: (serial: string) => void;
   selectedSerial?: string | null;
+  /** Change this value to reload the list, for example after a card is voided. */
+  refreshKey?: number;
   onAwardsLoaded?: (awards: Array<{ slotNumber: number; title: string }>) => void;
 }
 
 export function BatchActivationCard({
   onCardSelect,
   selectedSerial,
+  refreshKey = 0,
   onAwardsLoaded,
 }: BatchActivationCardProps) {
 
@@ -68,6 +72,7 @@ export function BatchActivationCard({
     totalVoid: 0,
   });
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasLoadError, setHasLoadError] = useState<boolean>(false);
   const [expandedBatchId, setExpandedBatchId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
 
@@ -75,7 +80,7 @@ export function BatchActivationCard({
 
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/cards/batch");
+      const res = await staffFetch("/api/admin/cards/batch");
       const data = await res.json();
 
       if (res.ok && data.success) {
@@ -89,10 +94,12 @@ export function BatchActivationCard({
         if (data.awards && Array.isArray(data.awards) && onAwardsLoaded) {
           onAwardsLoaded(data.awards);
         }
-
-
+        setHasLoadError(false);
+      } else {
+        setHasLoadError(true);
       }
     } catch (err) {
+      setHasLoadError(true);
       console.warn("Failed to load print batches directory:", err);
     } finally {
       setIsLoading(false);
@@ -102,7 +109,7 @@ export function BatchActivationCard({
   useEffect(() => {
 
     fetchBatchDirectory();
-  }, [fetchBatchDirectory]);
+  }, [fetchBatchDirectory, refreshKey]);
 
   useEffect(() => {
 
@@ -189,15 +196,16 @@ export function BatchActivationCard({
         </div>
       ) : filteredBatches.length === 0 ? (
         <div className="border border-dashed border-neutral-300 rounded p-6 text-center">
-          <p className="text-xs font-mono text-neutral-600">
-            {batches.length === 0 ? "No batches generated yet." : "No matching batches or cards."}
+          <p role="status" className="text-xs font-mono text-neutral-600">
+            {batches.length === 0 && hasLoadError ? "Could not load batches. Refresh to try again." : batches.length === 0 ? "No batches generated yet." : "No matching batches or cards."}
           </p>
         </div>
       ) : (
         <div className="divide-y divide-neutral-200 border border-neutral-300 rounded overflow-hidden max-h-[640px] overflow-y-auto">
           {filteredBatches.map((batch) => {
+            const hasNoCards = batch.status === "FAILED" && batch.counts.total === 0;
             const isExpanded =
-              expandedBatchId === batch.id || normalizedQuery.length > 0;
+              !hasNoCards && (expandedBatchId === batch.id || normalizedQuery.length > 0);
 
             const batchCards = (batch.cards || []).filter((card) => {
               if (!normalizedQuery) return true;
@@ -219,7 +227,8 @@ export function BatchActivationCard({
                   onClick={() =>
                     setExpandedBatchId((prev) => (prev === batch.id ? null : batch.id))
                   }
-                  aria-expanded={isExpanded}
+                  disabled={hasNoCards}
+                  aria-expanded={hasNoCards ? undefined : isExpanded}
                   className="w-full px-3 py-3 flex items-center justify-between gap-2 text-left hover:bg-neutral-50 transition-colors min-h-[48px] touch-manipulation select-none"
                 >
                   <div className="min-w-0">
@@ -237,9 +246,9 @@ export function BatchActivationCard({
 
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className="font-mono tabular-nums text-xs font-semibold text-neutral-800 border border-neutral-300 px-2 py-0.5 rounded">
-                      {batch.counts.activated}/{batch.totalCards} Active
+                      {hasNoCards ? "Failed, no cards" : `${batch.counts.activated}/${batch.totalCards} Active`}
                     </span>
-                    {isExpanded ? (
+                    {hasNoCards ? null : isExpanded ? (
                       <ChevronUp className="w-4 h-4 text-neutral-700" />
                     ) : (
                       <ChevronDown className="w-4 h-4 text-neutral-700" />

@@ -40,31 +40,24 @@ export default async function PresentationPage() {
       }
     }
 
-    const sortedBooths = Array.from(tallyMap.entries())
-      .map(([boothId, count]) => {
-        const b = boothMap.get(boothId);
-        return {
-          boothCode: b?.code || "CS-??",
-          projectTitle: b?.projectTitle || "Unknown Capstone",
-          category: b?.capstoneCategory || "General",
-          tableNumber: b?.tableNumber || null,
-          teamMembers: b?.teamMembers || null,
-          votes: count,
-        };
-      })
-      .sort((a, b) => b.votes - a.votes)
-      .slice(0, 3)
-      .map((item, idx) => ({
-        ...item,
-        rank: idx + 1,
-      }));
+    const votedBooths = Array.from(tallyMap.entries()).map(([boothId, count]) => {
+      const b = boothMap.get(boothId);
+      return {
+        boothCode: b?.code || "CS-??",
+        projectTitle: b?.projectTitle || "Unknown Capstone",
+        category: b?.capstoneCategory || "General",
+        tableNumber: b?.tableNumber || null,
+        teamMembers: b?.teamMembers || null,
+        votes: count,
+      };
+    });
 
     return {
       id: award.$id,
       slotNumber: award.slotNumber,
       title: award.title,
       description: award.description,
-      winners: sortedBooths,
+      booths: votedBooths,
     };
   });
 

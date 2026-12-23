@@ -19,6 +19,8 @@ import {
 import { rateLimiter } from '@/lib/security/rate-limiter';
 import { generateStubSignature, generateStubVerificationCode } from '@/lib/crypto/stub-tokens';
 import { signSession } from '@/lib/auth/session';
+import { MapSlotSchema } from '@/lib/booths/map-slot-schema';
+import { MAP_SLOTS } from '@/lib/booths/map-slots';
 import { POST as validateCardPost } from '@/app/api/cards/validate/route';
 import { GET as getBoothGet, PATCH as updateBoothPatch } from '@/app/api/exhibitor/booth/route';
 import { GET as getMembersGet, POST as createMemberPost } from '@/app/api/exhibitor/members/route';
@@ -549,32 +551,30 @@ async function runUnifiedAdversarialSuite() {
   // =========================================================================
   console.log('\n--- FEATURE 3: VENUE FLOOR MAP & COLLISION DEFENSE ---');
 
-  // 3.1 40 Standardized boxes geometry & boundary validation
-  console.log('3.1 Testing 40-box slot generation, geometry, and boundary validation...');
-  const slotRegex = /^BOX-(0[1-9]|[1-3][0-9]|40)$/;
-  const generatedSlots = Array.from({ length: 40 }, (_, i) => `BOX-${String(i + 1).padStart(2, '0')}`);
-  assert.equal(generatedSlots.length, 40, 'Must have exactly 40 standardized exhibition slots.');
+  // 3.1 Standardized boxes geometry & boundary validation
+  console.log('3.1 Testing 52-box slot generation, geometry, and boundary validation...');
+  assert.equal(MAP_SLOTS.length, 52, 'Must have exactly 52 standardized exhibition slots.');
 
-  for (const slot of generatedSlots) {
-    assert.equal(slotRegex.test(slot), true, `Standard slot ${slot} must match regex.`);
+  for (const slot of MAP_SLOTS) {
+    assert.equal(MapSlotSchema.safeParse(slot).success, true, `Standard slot ${slot} must be accepted.`);
   }
 
   const invalidTestSlots = [
-    'BOX-00', 'BOX-41', 'BOX-99', 'BOX-1', 'box-01', 'BOX-0', 'SLOT-01', 'BOX-400', 'BOX-100', '', ' '
+    'BOX-00', 'BOX-53', 'BOX-99', 'BOX-1', 'box-01', 'BOX-0', 'SLOT-01', 'BOX-400', 'BOX-100', '', ' '
   ];
   for (const inv of invalidTestSlots) {
-    assert.equal(slotRegex.test(inv), false, `Invalid slot '${inv}' must be rejected.`);
+    assert.equal(MapSlotSchema.safeParse(inv).success, false, `Invalid slot '${inv}' must be rejected.`);
   }
 
   // Row breakdown verification (4 rows of 10)
-  assert.equal(generatedSlots[0], 'BOX-01');
-  assert.equal(generatedSlots[9], 'BOX-10');
-  assert.equal(generatedSlots[10], 'BOX-11');
-  assert.equal(generatedSlots[19], 'BOX-20');
-  assert.equal(generatedSlots[20], 'BOX-21');
-  assert.equal(generatedSlots[29], 'BOX-30');
-  assert.equal(generatedSlots[30], 'BOX-31');
-  assert.equal(generatedSlots[39], 'BOX-40');
+  assert.equal(MAP_SLOTS[0], 'BOX-01');
+  assert.equal(MAP_SLOTS[9], 'BOX-10');
+  assert.equal(MAP_SLOTS[10], 'BOX-11');
+  assert.equal(MAP_SLOTS[19], 'BOX-20');
+  assert.equal(MAP_SLOTS[20], 'BOX-21');
+  assert.equal(MAP_SLOTS[29], 'BOX-30');
+  assert.equal(MAP_SLOTS[30], 'BOX-31');
+  assert.equal(MAP_SLOTS[39], 'BOX-40');
   console.log('    PASS: 40-box geometry & regex boundary assertions verified.');
 
   // 3.2 Database level unique collision defense
@@ -681,6 +681,7 @@ async function runUnifiedAdversarialSuite() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      intent: 'update',
       code: testCode2,
       projectTitle: 'Floor Map Test Project 2',
       capstoneCategory: 'SOFTWARE_DEVELOPMENT',
@@ -697,6 +698,7 @@ async function runUnifiedAdversarialSuite() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      intent: 'update',
       code: testCode1,
       projectTitle: 'Floor Map Test Project 1 Updated',
       capstoneCategory: 'SOFTWARE_DEVELOPMENT',
@@ -719,6 +721,7 @@ async function runUnifiedAdversarialSuite() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      intent: 'update',
       code: testCode2,
       projectTitle: 'Floor Map Test Project 2',
       capstoneCategory: 'SOFTWARE_DEVELOPMENT',
@@ -773,7 +776,7 @@ async function runUnifiedAdversarialSuite() {
     assert.equal(typeof b.projectTitle, 'string');
     assert.equal(typeof b.capstoneCategory, 'string');
     if (b.mapSlot) {
-      assert.equal(slotRegex.test(b.mapSlot), true, `Booth ${b.code} mapSlot ${b.mapSlot} must match standard regex.`);
+      assert.equal(MapSlotSchema.safeParse(b.mapSlot).success, true, `Booth ${b.code} mapSlot ${b.mapSlot} must be a standard slot.`);
     }
   }
   console.log(`    PASS: All ${publicBooths.length} showcase booths comply with PublicBoothItem contract.`);

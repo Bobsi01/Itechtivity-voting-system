@@ -5,6 +5,7 @@ import { Shield, Lock, Unlock, RefreshCw, Trophy, Users, History, Edit2, Check, 
 import {
   subscribeToVoteEvents,
   subscribeToCardActivationEvents,
+  subscribeToRegistrationEvents,
   subscribeToSystemConfigEvents,
   createResilientPoller,
   createTrailingThrottle,
@@ -12,6 +13,10 @@ import {
 import { toast } from "sonner";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 import { ConfirmDialog, Panel, staffButton } from "@/components/staff/staff-ui";
+import { rankByVotes } from "@/lib/awards/standings";
+import { hasDuplicateTitles } from "@/lib/awards/titles";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
 import { formatBuyerType } from "@/lib/utils/format";
 
 interface AdminStatsData {
@@ -50,6 +55,7 @@ interface AdminStatsData {
     projectTitle: string;
     category: string;
     totalVotes: number;
+    /** Votes per award ID; titles can change or repeat, IDs cannot. */
     awardCounts: Record<string, number>;
   }>;
   awards: Array<{
@@ -66,6 +72,7 @@ export function LiveLeaderboard() {
   const [standingsPage, setStandingsPage] = useState(0);
   const [stats, setStats] = useState<AdminStatsData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasLoadError, setHasLoadError] = useState<boolean>(false);
   const [isUpdatingConfig, setIsUpdatingConfig] = useState<boolean>(false);
   const [isEditingAwards, setIsEditingAwards] = useState<boolean>(false);
   const [awardDrafts, setAwardDrafts] = useState<Record<number, string>>({});
@@ -73,12 +80,13 @@ export function LiveLeaderboard() {
   const [showPauseRegistrationConfirm, setShowPauseRegistrationConfirm] = useState<boolean>(false);
   const [showLockConfirm, setShowLockConfirm] = useState<boolean>(false);
 
-  const fetchStats = async () => {
+  // Background refreshes stay quiet; only a refresh the admin asked for reports a failure.
+  const fetchStats = async (isRequested = false) => {
 
     setIsLoading(true);
     try {
       // The stats response carries the registration flag, so one request fills the dashboard.
-      const res = await fetch("/api/admin/stats");
+      const res = await staffFetch("/api/admin/stats");
       const data = await res.json();
 
       if (res.ok && data.success) {
@@ -89,9 +97,17 @@ export function LiveLeaderboard() {
             isRegistrationOpen: typeof data.config?.isRegistrationOpen === "boolean" ? data.config.isRegistrationOpen : true,
           },
         });
+        setHasLoadError(false);
+      } else {
+        setHasLoadError(true);
+        if (isRequested) {
+          toast.error(describeApiError(res.status, data, "Could not refresh. Try again.", res.headers.get("Retry-After")));
+        }
       }
     } catch (err) {
       console.warn("Failed to fetch administrative telemetry stats:", err);
+      setHasLoadError(true);
+      if (isRequested) toast.error("Could not refresh. Check your connection.");
     } finally {
       setIsLoading(false);
     }
@@ -101,10 +117,10 @@ export function LiveLeaderboard() {
 
     // At peak every vote in the venue arrives here; a burst becomes at most one stats read
     // every 3 s instead of one per vote.
-    const refresh = createTrailingThrottle(fetchStats, 3000);
+    const refresh = createTrailingThrottle(() => fetchStats(), 3000);
     refresh.schedule();
 
-    const poller = createResilientPoller(fetchStats, {
+    const poller = createResilientPoller(() => fetchStats(), {
       initialIntervalMs: 5000,
       maxIntervalMs: 30000,
       backoffFactor: 1.5,
@@ -120,6 +136,12 @@ export function LiveLeaderboard() {
     // Subscribe to card batch activation broadcasts
     const unsubscribeCards = subscribeToCardActivationEvents((payload) => {
       toast.info(`Card Sync: ${payload.activatedCount} card(s) activated`);
+      refresh.schedule();
+      poller.reset();
+    });
+
+    // A desk sale changes cards sold, demographics and recent registrations
+    const unsubscribeRegistrations = subscribeToRegistrationEvents(() => {
       refresh.schedule();
       poller.reset();
     });
@@ -153,6 +175,7 @@ export function LiveLeaderboard() {
     return () => {
       unsubscribeVotes();
       unsubscribeCards();
+      unsubscribeRegistrations();
       unsubscribeConfig();
       poller.stop();
       refresh.cancel();
@@ -172,6 +195,37 @@ export function LiveLeaderboard() {
     setIsEditingAwards(true);
   };
 
+  const saveConfig = async (
+    change: Record<string, unknown>,
+    fallback: string
+  ): Promise<AdminStatsData["config"] | null> => {
+
+    setIsUpdatingConfig(true);
+
+    try {
+      const res = await staffFetch("/api/admin/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        void fetchStats();
+        return data.config;
+      }
+
+      toast.error(describeApiError(res.status, data, fallback, res.headers.get("Retry-After")));
+    } catch (err) {
+      console.warn("Failed to update event configuration:", err);
+      toast.error(`${fallback} Check your connection.`);
+    } finally {
+      setIsUpdatingConfig(false);
+    }
+
+    return null;
+  };
+
   const handleSaveAwardTitles = async () => {
 
     if (!stats) return;
@@ -185,29 +239,14 @@ export function LiveLeaderboard() {
       toast.error("Each award slot title must be at least 2 characters.");
       return;
     }
+    if (hasDuplicateTitles(awardUpdates.map((item) => item.title))) {
+      toast.error("Two awards cannot have the same title.");
+      return;
+    }
 
-    setIsUpdatingConfig(true);
-
-    try {
-      const res = await fetch("/api/admin/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ awardUpdates }),
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        toast.success("Award slot titles updated.");
-        setIsEditingAwards(false);
-        fetchStats();
-      } else {
-        toast.error(data.error || "Failed to update award slot titles.");
-      }
-    } catch (err) {
-      console.warn("Failed to save award slot titles:", err);
-      toast.error("Network error while saving award slot titles.");
-    } finally {
-      setIsUpdatingConfig(false);
+    if (await saveConfig({ awardUpdates }, "Award titles were not saved. Try again.")) {
+      toast.success("Award slot titles updated.");
+      setIsEditingAwards(false);
     }
   };
 
@@ -220,57 +259,26 @@ export function LiveLeaderboard() {
   const handleToggleLock = async () => {
 
     if (!stats) return;
-    setIsUpdatingConfig(true);
 
-    try {
-      const res = await fetch("/api/admin/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isAwardsLocked: !stats.config.isAwardsLocked }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        if (data.config.isAwardsLocked) {
-          setIsEditingAwards(false);
-        }
-        toast.success(
-          data.config.isAwardsLocked
-            ? "Award Configuration Locked (Printing hardcoded)"
-            : "Award Configuration Unlocked"
-        );
-        fetchStats();
-      }
-    } catch (err) {
-      console.warn("Failed to toggle award lock:", err);
-      toast.error("Failed to update config");
-    } finally {
-      setIsUpdatingConfig(false);
-    }
+    const config = await saveConfig(
+      { isAwardsLocked: !stats.config.isAwardsLocked },
+      "Award slots were not changed. Try again."
+    );
+    if (!config) return;
+
+    if (config.isAwardsLocked) setIsEditingAwards(false);
+    toast.success(config.isAwardsLocked ? "Award titles are locked." : "Award titles are unlocked.");
   };
 
   const executeToggleVoting = async () => {
 
     if (!stats) return;
-    setIsUpdatingConfig(true);
 
-    try {
-      const res = await fetch("/api/admin/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isVotingOpen: !stats.config.isVotingOpen }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        toast.success(
-          data.config.isVotingOpen ? "Voting is now OPEN" : "Emergency Freeze: Voting PAUSED"
-        );
-        fetchStats();
-      }
-    } catch (err) {
-      toast.error("Failed to update config");
-    } finally {
-      setIsUpdatingConfig(false);
-    }
+    const config = await saveConfig(
+      { isVotingOpen: !stats.config.isVotingOpen },
+      "Voting was not changed. Try again."
+    );
+    if (config) toast.success(config.isVotingOpen ? "Voting is open." : "Voting is frozen.");
   };
 
   const handleToggleVotingClick = () => {
@@ -282,29 +290,12 @@ export function LiveLeaderboard() {
   const executeToggleRegistration = async () => {
 
     if (!stats) return;
-    setIsUpdatingConfig(true);
 
-    try {
-      const res = await fetch("/api/admin/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isRegistrationOpen: !stats.config.isRegistrationOpen }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        toast.success(
-          data.config.isRegistrationOpen ? "Registration is now ACTIVE" : "Registration is now PAUSED"
-        );
-        fetchStats();
-      } else {
-        toast.error("Failed to update registration status");
-      }
-    } catch (err) {
-      console.warn("Failed to toggle registration status:", err);
-      toast.error("Network error while updating registration status");
-    } finally {
-      setIsUpdatingConfig(false);
-    }
+    const config = await saveConfig(
+      { isRegistrationOpen: !stats.config.isRegistrationOpen },
+      "Registration was not changed. Try again."
+    );
+    if (config) toast.success(config.isRegistrationOpen ? "Registration is open." : "Registration is paused.");
   };
 
   const handleToggleRegistrationClick = () => {
@@ -312,6 +303,18 @@ export function LiveLeaderboard() {
     if (!stats) return;
     setShowPauseRegistrationConfirm(true);
   };
+
+  if (!stats && hasLoadError && !isLoading) {
+    return (
+      <div role="alert" className="space-y-3 rounded-md border border-neutral-300 p-6 text-center">
+        <p className="text-sm text-neutral-900">Could not load the event statistics. Check your connection, then try again.</p>
+        <button type="button" onClick={() => fetchStats(true)} className={`${staffButton.secondary} mx-auto`}>
+          <RefreshCw aria-hidden="true" />
+          <span>Try again</span>
+        </button>
+      </div>
+    );
+  }
 
   if (!stats) {
     return (
@@ -327,6 +330,9 @@ export function LiveLeaderboard() {
     );
   }
 
+  const rankByBoothId = new Map(
+    rankByVotes(stats.leaderboard, (booth) => booth.totalVotes, (booth) => booth.code).map(({ item, rank }) => [item.boothId, rank])
+  );
   const filteredStandings = stats.leaderboard.filter((booth) => `${booth.code} ${booth.projectTitle}`.toLowerCase().includes(boothSearch.toLowerCase()));
   const pageCount = Math.max(1, Math.ceil(filteredStandings.length / 10));
   const page = Math.min(standingsPage, pageCount - 1);
@@ -375,7 +381,7 @@ export function LiveLeaderboard() {
         actions={
           <button
             type="button"
-            onClick={fetchStats}
+            onClick={() => fetchStats(true)}
             disabled={isLoading}
             aria-label="Refresh statistics"
             title="Refresh statistics"
@@ -457,7 +463,7 @@ export function LiveLeaderboard() {
               <li key={booth.boothId} className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                   <span className="w-6 shrink-0 select-text text-right font-mono text-sm font-semibold tabular-nums text-neutral-600">
-                    {stats.leaderboard.findIndex((entry) => entry.boothId === booth.boothId) + 1}
+                    {rankByBoothId.get(booth.boothId)}
                   </span>
                   <BoothSticker code={booth.code} />
                   <div className="min-w-0 flex-1">
@@ -470,10 +476,10 @@ export function LiveLeaderboard() {
                           <ChevronDown aria-hidden="true" className="size-3.5 transition-transform group-open:rotate-180" />
                         </summary>
                         <ul className="mt-1 space-y-0.5 font-mono text-xs tabular-nums text-neutral-700">
-                          {Object.entries(booth.awardCounts).map(([awardTitle, count]) => (
-                            <li key={awardTitle} className="flex justify-between gap-3 select-text">
-                              <span className="break-words">{awardTitle}</span>
-                              <span>{count}</span>
+                          {stats.awards.filter((award) => booth.awardCounts[award.id]).map((award) => (
+                            <li key={award.id} className="flex justify-between gap-3 select-text">
+                              <span className="break-words">{award.title}</span>
+                              <span>{booth.awardCounts[award.id]}</span>
                             </li>
                           ))}
                         </ul>
@@ -549,6 +555,7 @@ export function LiveLeaderboard() {
                         onChange={(event) =>
                           setAwardDrafts((prev) => ({ ...prev, [award.slotNumber]: event.target.value }))
                         }
+                        maxLength={60}
                         aria-label={`Slot ${award.slotNumber} award title`}
                         className="min-h-11 w-full rounded border border-neutral-300 bg-(--card) px-3 py-2 text-base font-medium text-neutral-900 focus:border-neutral-900 focus:outline-none"
                       />
