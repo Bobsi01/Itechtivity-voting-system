@@ -64,7 +64,7 @@ export function PodiumPlace({ place, isRevealed, onReveal }: PodiumPlaceProps) {
           </button>
         </div>
       ) : place.isSkipped ? (
-        <p className="py-6 text-sm text-neutral-900">No {name} because of the tie above.</p>
+        <p className="py-6 text-sm text-neutral-900">No {name}, because booths tied for a higher place.</p>
       ) : (
         <div className="space-y-4">
           <ul className={place.isTied ? "divide-y divide-neutral-200" : undefined}>

@@ -255,7 +255,7 @@ export function BoothManagementCard() {
     <Panel
       title="Booths"
       icon={Store}
-      meta={`${booths.length} registered`}
+      meta={hasLoadError && booths.length === 0 ? undefined : `${booths.length} registered`}
       actions={
         <>
           <button

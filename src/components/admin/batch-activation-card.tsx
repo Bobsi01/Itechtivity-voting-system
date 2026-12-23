@@ -154,9 +154,11 @@ export function BatchActivationCard({
               Print batches
             </h2>
           </div>
-          <p className="text-sm text-neutral-600 mt-0.5 tabular-nums">
-            { batches.length } Batches, { summary.totalActivated } / { summary.totalCards } Activated
-          </p>
+          {!(hasLoadError && batches.length === 0) && (
+            <p className="text-sm text-neutral-600 mt-0.5 tabular-nums">
+              { batches.length } Batches, { summary.totalActivated } / { summary.totalCards } Activated
+            </p>
+          )}
         </div>
 
         <button

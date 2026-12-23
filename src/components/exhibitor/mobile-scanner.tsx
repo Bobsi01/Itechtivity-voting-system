@@ -36,6 +36,7 @@ export function MobileScanner() {
   }, [showManualInput]);
   const [manualInputText, setManualInputText] = useState<string>("");
   const [isVotingOpen, setIsVotingOpen] = useState<boolean>(true);
+  const isVotingOpenRef = useRef(isVotingOpen);
 
   const [lastScanResult, setLastScanResult] = useState<{
     success: boolean;
@@ -89,9 +90,14 @@ export function MobileScanner() {
     fetchBoothTally();
   }, [fetchBoothTally]);
 
+  useEffect(() => { isVotingOpenRef.current = isVotingOpen; }, [isVotingOpen]);
+
   useEffect(() => {
 
     const unsubscribeConfig = subscribeToSystemConfigEvents((payload) => {
+      // Every admin settings save sends this event, so only a real change is announced
+      if (payload.isVotingOpen === isVotingOpenRef.current) return;
+
       setIsVotingOpen(payload.isVotingOpen);
       if (!payload.isVotingOpen) {
         toast.error("Emergency Freeze: Voting paused by administrator");

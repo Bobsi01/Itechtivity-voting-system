@@ -78,6 +78,7 @@ interface DeskSummary {
 export function RegistrationCounter() {
 
   const [isRegistrationOpen, setIsRegistrationOpen] = useState<boolean>(true);
+  const isRegistrationOpenRef = useRef(isRegistrationOpen);
   const [selectedTxDetails, setSelectedTxDetails] = useState<RecentTxItem | null>(null);
   const [buyerType, setBuyerType] = useState<"CSD_STUDENT" | "NON_CSD_STUDENT" | "VISITOR" | "ALUMNI">("CSD_STUDENT");
   const [buyerName, setBuyerName] = useState<string>("");
@@ -259,7 +260,8 @@ export function RegistrationCounter() {
     });
 
     const unsubscribeConfig = subscribeToSystemConfigEvents((event) => {
-      if (typeof event.isRegistrationOpen === "boolean") {
+      // Every admin settings save sends this event, so only a real change is announced
+      if (typeof event.isRegistrationOpen === "boolean" && event.isRegistrationOpen !== isRegistrationOpenRef.current) {
         setIsRegistrationOpen(event.isRegistrationOpen);
         if (!event.isRegistrationOpen) {
           setIsCameraOpen(false);
@@ -280,6 +282,8 @@ export function RegistrationCounter() {
       clearInterval(summaryTimer);
     };
   }, [fetchRecentHistory, fetchDeskSummary]);
+
+  useEffect(() => { isRegistrationOpenRef.current = isRegistrationOpen; }, [isRegistrationOpen]);
 
   const queueCard = (rawValue: string): boolean => {
 
