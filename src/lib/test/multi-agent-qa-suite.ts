@@ -777,7 +777,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       page,
       () => {
         const pageText = document.body.innerText.toUpperCase();
-        return pageText.includes("INVALID OR DAMAGED") || pageText.includes("TAMPERED");
+        return pageText.includes("NOT A VALID VOTE STUB");
       },
       10000
     );
@@ -822,7 +822,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       page,
       () => {
         const pageText = document.body.innerText.toUpperCase();
-        return pageText.includes("ALREADY REDEEMED") || pageText.includes("DUPLICATE SCAN");
+        return pageText.includes("ALREADY USED");
       },
       5000
     );
@@ -840,7 +840,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await clickButtonByText(page, "Record vote", true);
     const freshDuplicateRejected = await waitForUiCondition(
       page,
-      () => document.body.innerText.toUpperCase().includes("ALREADY REDEEMED"),
+      () => document.body.innerText.toUpperCase().includes("ALREADY USED"),
       10000
     );
     const stubVoteList = await tablesDB.listRows({
@@ -849,7 +849,8 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       queries: [Query.equal("ticketStubId", stubSlot1.$id), Query.limit(1)],
     });
     const stubVoteCount = stubVoteList.total;
-    assert(freshDuplicateRejected && stubVoteCount === 1, "Database single-redemption guard prevents duplicate Vote rows");
+    assert(freshDuplicateRejected, "A repeated stub is refused after a page reload");
+    assert(stubVoteCount === 1, "Database single-redemption guard prevents duplicate Vote rows");
 
     // 4.4 Desktop 1080p: Exhibitor View
     await setViewportProfile(page, "1080p-desktop");
