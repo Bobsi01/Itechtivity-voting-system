@@ -19,6 +19,7 @@ Policy lives in [architecture 1](../../rules/architecture.md#1-app-router-bounda
 1. Start as a Server Component. Load initial data and check the session on the server (for example `src/app/exhibitor/page.tsx`).
 2. Move only the interactive part into a `'use client'` leaf (for example `src/components/exhibitor/mobile-scanner.tsx`, `src/components/ui/qr-scanner.tsx`).
 3. Pass the client leaf an explicit DTO containing only the fields it renders. Never pass whole rows from `users` or `ticket_stubs`.
+4. Keep public client bundles small: do not import `zod` into public client components, load jsQR through `loadJsQR` (`src/lib/scanner/decode-image.ts`), and animate with `m` inside `motion-provider.tsx`, never the full `motion` component. `scripts/measure-route-js.mjs` reports JavaScript per route.
 
 ## 2. Async request APIs
 

@@ -24,7 +24,10 @@ import {
   CARD_HEIGHT_PT,
   getCardInternalLayout,
 } from "@/lib/pdf/a4-geometry";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
+import { formatAmountPaid, formatPaymentMethod, type PaymentMethod } from "@/lib/registration/payment";
 import { formatBuyerType, formatProgramYearSection } from "@/lib/utils/format";
 
 interface InspectedStubRecord {
@@ -69,6 +72,8 @@ interface InspectedCardRecord {
     yearAndSection: string | null;
     affiliation?: string | null;
     contactInfo?: string | null;
+    paymentMethod?: PaymentMethod | null;
+    amountPaid?: number | null;
     createdAt: string;
     processedByUser?: {
       id: string;
@@ -93,6 +98,7 @@ interface CardInspectorCardProps {
   selectedSerial?: string | null;
   onClearSelectedSerial?: () => void;
   onCardInspected?: (serial: string) => void;
+  onStatusChanged?: () => void;
   defaultAwards?: AwardSlotMeta[];
 }
 
@@ -607,6 +613,7 @@ export function CardInspectorCard({
   selectedSerial,
   onClearSelectedSerial,
   onCardInspected,
+  onStatusChanged,
   defaultAwards = DEFAULT_AWARD_SLOTS,
 }: CardInspectorCardProps) {
 
@@ -632,7 +639,7 @@ export function CardInspectorCard({
     setIsSearching(true);
 
     try {
-      const res = await fetch(`/api/admin/cards?serial=${encodeURIComponent(trimmed)}`);
+      const res = await staffFetch(`/api/admin/cards?serial=${encodeURIComponent(trimmed)}`);
       const data = await res.json();
 
       if (res.ok && data.success) {
@@ -644,12 +651,10 @@ export function CardInspectorCard({
         const errorMsg =
           data.error === "CARD_NOT_FOUND"
             ? "Card serial not found. Check the printed serial number and retry."
-            : "Card inspection failed. Please retry.";
+            : describeApiError(res.status, data, "Card inspection failed. Try again.", res.headers.get("Retry-After"));
         setLookupError(errorMsg);
         setInspectedCard(null);
-        toast.error(
-          data.error === "CARD_NOT_FOUND" ? "Card serial not found." : data.error || "Lookup failed."
-        );
+        toast.error(errorMsg);
       }
     } catch (err) {
       console.warn("Failed to inspect card serial:", err);
@@ -693,7 +698,7 @@ export function CardInspectorCard({
     setIsMutating(true);
 
     try {
-      const res = await fetch("/api/admin/cards", {
+      const res = await staffFetch("/api/admin/cards", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -709,9 +714,10 @@ export function CardInspectorCard({
             ? `Card ${inspectedCard.cardSerial} marked as VOID. Unredeemed stubs deactivated.`
             : `Card ${inspectedCard.cardSerial} restored to ${data.card.status}.`
         );
+        onStatusChanged?.();
         await fetchCardBySerial(inspectedCard.cardSerial);
       } else {
-        toast.error(data.error || "Failed to update card status.");
+        toast.error(describeApiError(res.status, data, "The card was not changed. Try again.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       console.warn("Failed to mutate card status:", err);
@@ -923,6 +929,17 @@ export function CardInspectorCard({
                   </span>
                   <span className="font-mono text-neutral-900 select-text">
                     {inspectedCard.transaction.contactInfo || "N/A"}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-neutral-500 uppercase tracking-wider block font-mono">
+                    Payment for the whole sale
+                  </span>
+                  <span className="font-mono text-neutral-900 select-text">
+                    {inspectedCard.transaction.paymentMethod
+                      ? `${formatPaymentMethod(inspectedCard.transaction.paymentMethod)}, ${formatAmountPaid(inspectedCard.transaction.amountPaid)}`
+                      : "Not recorded"}
                   </span>
                 </div>
 

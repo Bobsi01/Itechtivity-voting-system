@@ -23,7 +23,7 @@ import {
 import { generateA4BingoPdfBuffer } from './a4-sheet-renderer';
 import { generateStubSignature } from '@/lib/crypto/stub-tokens';
 import { uploadBatchPdfToAppwrite } from '@/lib/appwrite/server';
-import { loadPrintableBoothLogos } from './booth-logos';
+import { loadAllPrintableBoothLogos } from './booth-logos';
 
 /** Appwrite TablesDB rejects createRows calls with more than 100 rows. */
 const CREATE_ROWS_CHUNK = 100;
@@ -147,15 +147,7 @@ export async function generateCardBatch(
       title: award.title,
     }));
 
-    const boothsWithLogos = allBooths
-      .filter((booth): booth is BoothRow & { logoUrl: string } => Boolean(booth.logoUrl))
-      .slice(0, 100)
-      .map((booth) => ({
-        code: booth.code,
-        logoUrl: booth.logoUrl,
-      }));
-
-    const boothLogos = await loadPrintableBoothLogos(boothsWithLogos);
+    const boothLogos = await loadAllPrintableBoothLogos(allBooths);
 
     const { buffer, totalSheets } = await generateA4BingoPdfBuffer({
       batchNumber,

@@ -61,7 +61,8 @@ export async function generateCalibrationPdfBuffer(): Promise<Buffer> {
       label(`Stub ${stub + 1}`, x + 2, layout.perforationY + 40, layout.stubWidth - 4, 5);
       label('QR: 32 pt', x + 2, layout.perforationY + 51, layout.stubWidth - 4, 5);
     }
-    label('Check tear line and QR boxes before printing batches.', bounds.x + 4, bounds.y + bounds.height - 12, bounds.width - 8, 5);
+    // Above the tear line: the stub boxes fill the card down to its bottom edge.
+    label('Check tear line and QR boxes before printing batches.', bounds.x + 4, layout.perforationY - 6, bounds.width - 8, 5);
   }
 
   doc.save().strokeColor('#111111').lineWidth(0.5).dash(4, { space: 4 });

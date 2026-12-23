@@ -35,6 +35,22 @@ const CreateCoExhibitorSchema = z.object({
     .max(100, 'Password cannot exceed 100 characters.'),
 });
 
+const FIELD_LABELS: Record<string, string> = {
+  email: 'email',
+  fullName: 'full name',
+  password: 'password',
+};
+
+function describeInvalidField(error: z.ZodError): string {
+
+  const issue = error.issues[0];
+  const label = FIELD_LABELS[String(issue?.path[0])];
+  if (!issue || !label) return 'Check the teammate details and try again.';
+
+  // Zod's own wording for a wrong value type is not meant for readers.
+  return issue.code === 'invalid_type' ? `Check the ${label} field.` : `Check the ${label} field. ${issue.message}`;
+}
+
 function formatMemberResponse(user: UserRow) {
 
   return {
@@ -135,6 +151,7 @@ export async function POST(request: Request) {
       {
         success: false,
         error: 'VALIDATION_ERROR',
+        message: describeInvalidField(parseResult.error),
         details: parseResult.error.flatten(),
       },
       { status: 400 }

@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import {
   CORE_TABLES,
   getCoreDatabaseId,
+  isUniqueViolationError,
   listAllRows,
   Role,
   runTablesDbTransaction,
@@ -19,9 +20,13 @@ import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { broadcastAuditEvent } from '@/lib/appwrite/server';
 import { getClientIp } from '@/lib/security/rate-limiter';
+import { BoothImageUrlSchema } from '@/lib/booths/image-url';
+import { MapSlotSchema } from '@/lib/booths/map-slot-schema';
 import { BoothProgramCodeSchema } from '@/lib/booths/program-schema';
 
-const UpsertBoothSchema = z.object({
+const SaveBoothSchema = z.object({
+  // Says whether the admin meant to add or edit, so adding a used code cannot replace that booth
+  intent: z.enum(['create', 'update']),
   code: z
     .string()
     .trim()
@@ -36,16 +41,8 @@ const UpsertBoothSchema = z.object({
   programCode: BoothProgramCodeSchema.nullable().optional(),
   teamMembers: z.string().trim().max(300).optional(),
   tableNumber: z.string().trim().max(40).optional(),
-  logoUrl: z.string().trim().max(2000000).optional().nullable().or(z.literal('')),
-  mapSlot: z
-    .string()
-    .trim()
-    .regex(/^BOX-(0[1-9]|[1-3][0-9]|40)$/, {
-      message: 'Map slot must match BOX-01 to BOX-40',
-    })
-    .nullable()
-    .optional()
-    .or(z.literal('')),
+  logoUrl: BoothImageUrlSchema.nullable().optional(),
+  mapSlot: MapSlotSchema.nullable().optional().or(z.literal('')),
   exhibitorEmail: z.string().trim().email().optional().or(z.literal('')),
   exhibitorName: z.string().trim().max(100).optional(),
   exhibitorPassword: z.string().min(6).max(100).optional().or(z.literal('')),
@@ -123,7 +120,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await readBoundedJson(request, 3 * 1024 * 1024);
-    const parsed = UpsertBoothSchema.safeParse(body);
+    const parsed = SaveBoothSchema.safeParse(body);
 
     if (!parsed.success) {
       return NextResponse.json(
@@ -133,6 +130,7 @@ export async function POST(request: Request) {
     }
 
     const {
+      intent,
       code,
       projectTitle,
       capstoneCategory,
@@ -148,8 +146,8 @@ export async function POST(request: Request) {
 
     const clientIp = getClientIp(request);
 
-    // Atomically upsert the capstone booth and optional exhibitor account
-    const result = await runTablesDbTransaction(async (tx) => {
+    // Atomically save the capstone booth and optional exhibitor account
+    const outcome = await runTablesDbTransaction(async (tx) => {
 
       const normalizedMapSlot = mapSlot && mapSlot.length > 0 ? mapSlot : null;
 
@@ -176,6 +174,13 @@ export async function POST(request: Request) {
         queries: [Query.equal('code', code), Query.limit(1)],
       });
       const existingBooth = existingBoothList.rows[0];
+
+      if (intent === 'create' && existingBooth) {
+        return { kind: 'code_exists' as const };
+      }
+      if (intent === 'update' && !existingBooth) {
+        return { kind: 'not_found' as const };
+      }
 
       const boothId = existingBooth ? existingBooth.$id : ID.unique();
       const resolvedLogoUrl =
@@ -299,16 +304,37 @@ export async function POST(request: Request) {
           programCode: resolvedProgramCode,
           passwordUpdated: Boolean(exhibitorPassword && exhibitorPassword.length >= 6),
           logoUpdated: Boolean(logoUrl),
+          ...(existingBooth ? {
+            previous: {
+              projectTitle: existingBooth.projectTitle,
+              capstoneCategory: existingBooth.capstoneCategory,
+              programCode: existingBooth.programCode,
+              teamMembers: existingBooth.teamMembers,
+              tableNumber: existingBooth.tableNumber,
+              mapSlot: existingBooth.mapSlot,
+            },
+          } : {}),
         },
         ipAddress: clientIp,
         transactionId: tx.transactionId,
       });
 
-      return {
-        id: boothId,
-        ...boothData,
-      };
+      return { kind: 'saved' as const, booth: { id: boothId, ...boothData } };
     });
+
+    if (outcome.kind === 'code_exists') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'BOOTH_CODE_EXISTS',
+          message: `Booth ${code} already exists. Edit it from the list instead.`,
+        },
+        { status: 409 }
+      );
+    }
+    if (outcome.kind === 'not_found') {
+      return NextResponse.json({ success: false, error: 'BOOTH_NOT_FOUND' }, { status: 404 });
+    }
 
     void broadcastAuditEvent({
       eventType: 'AUDIT_EVENT',
@@ -321,14 +347,24 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      booth: result,
+      booth: outcome.booth,
     });
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : '';
     if (error instanceof RequestBodyError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
-    console.error('Failed to upsert capstone booth:', error);
+    if (isUniqueViolationError(error)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'BOOTH_CODE_EXISTS',
+          message: 'Someone saved the same booth or account just now. Refresh the list, then try again.',
+        },
+        { status: 409 }
+      );
+    }
+    console.error('Failed to save capstone booth:', error);
 
     if (rawMessage.startsWith('CANNOT_REASSIGN_PRIVILEGED_USER:')) {
       return NextResponse.json(

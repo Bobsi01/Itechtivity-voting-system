@@ -33,6 +33,9 @@ c:\Workspace\Itech 2027\
 │   │   ├── streaming-pdf-ticket/SKILL.md    # Vector PDF A4 quadrant sheet & ticket stub generator
 │   │   └── versioning/SKILL.md              # 3-tier semantic versioning & points-based patch scoring
 │   └── README.md                            # Review method, evidence standard, and open-issues register
+├── .claude/
+│   ├── launch.json                          # Dev server definitions for the Claude preview pane
+│   └── skills/                              # Claude Code pointers to .agents/skills (no content of their own)
 ├── .agent-runs/                             # Gitignored multi-agent working notes and transcripts (not governing docs)
 ├── src/                                     # Next.js App Router application source
 ├── functions/                               # Appwrite Cloud Functions (node-26)
@@ -60,9 +63,12 @@ c:\Workspace\Itech 2027\
   - `src/lib/crypto/stub-tokens.ts` - In-memory QR and manual PIN HMAC-SHA256 signing and timing-safe verification.
   - `src/lib/security/` - Bounded JSON parsing (`request-body.ts`), rate limiting (`rate-limiter.ts`), and TablesDB idempotency receipts (`idempotency.ts`).
   - `src/lib/pdf/` - 4-up A4 geometry (`a4-geometry.ts`), 52-booth grid (`booth-grid.ts`), vector QR renderer (`vector-qr.ts`), sheet renderer (`a4-sheet-renderer.ts`), and batch persistence (`local-generator.ts`, `MAX_BATCH_CARDS = 140`).
-  - `src/lib/scanner/feedback.ts` - Web Audio + haptic scan feedback utilities; `decode-image.ts` (image QR decode, lazy `loadJsQR`); `apply-vote-to-tally.ts` (optimistic scanner tally update).
+  - `src/lib/scanner/feedback.ts` - Web Audio + haptic scan feedback utilities; `decode-image.ts` (image QR decode, lazy `loadJsQR`); `apply-vote-to-tally.ts` (optimistic scanner tally update); `repeat-guard.ts` (ignores a code still in view).
+  - `src/lib/http/` - `api-error.ts` (`describeApiError`, readable text for API failures) and `staff-fetch.ts` (`staffFetch`, sign-in redirect on 401).
+  - `src/lib/awards/` - Shared ranks and podium places with ties (`standings.ts`) and duplicate-title check (`titles.ts`).
+  - `src/lib/export/csv.ts`, `src/lib/ui/latest-only.ts`, `src/lib/production/batch-search.ts` - CSV building, stale-response guard, print batch search.
   - `src/lib/cache/reference-data.ts` - Cached public catalog (`readPublicCatalog`, tag `public-catalog`), 30 s awards memo (`getAwardsCached`), and `invalidateReferenceData` called by booth, award and program mutations.
-  - `src/lib/booths/` - Program codes (`programs.ts`, zod-free for public bundles) and their server schema (`program-schema.ts`).
-  - `src/lib/audit/log.ts`, `src/lib/registration/demographics.ts`, `src/lib/version/releases.ts`, and `src/lib/test/` (`standards-checker.ts`, audit/WS/browser QA suites).
+  - `src/lib/booths/` - Program codes (`programs.ts`, zod-free for public bundles) and their server schema (`program-schema.ts`); map slots (`map-slots.ts`, zod-free) with `map-slot-schema.ts`; logo and cover address rules (`image-url.ts`).
+  - `src/lib/audit/log.ts`, `src/lib/registration/` (`demographics.ts` bind schema, `card-serial.ts` typed and scanned serials, `payment.ts` card price, payment methods and desk totals), `src/lib/version/releases.ts`, and `src/lib/test/` (`standards-checker.ts`, `isolated-env.ts` live-project guard, audit/WS/browser QA suites).
 * `functions/` - Appwrite Cloud Functions (`generate-bingo-pdf`, `cleanup-idempotency-sessions`, `compute-leaderboard-snapshot` (manual only, no event trigger), and `keep-warm-orchestrator`).
-* `scripts/` - TablesDB provisioning and seeding (`setup-tablesdb.ts`, `seed-tablesdb.ts`), deployment (`deploy-appwrite-functions.mjs`, `deploy-appwrite-site.mjs`), PDF viewer asset prep (`prepare-pdf-viewer.mjs`), deployed smoke tests (`test-deployed-site.mjs`), per-route client JS report (`measure-route-js.mjs`), and the TablesDB capability probe (`probe-perf-capabilities.ts`).
+* `scripts/` - TablesDB provisioning and seeding (`setup-tablesdb.ts`, `seed-tablesdb.ts`; both refuse the live project unless run with `-- --live`, see `scripts/lib/live-project-guard.ts`), deployment (`deploy-appwrite-functions.mjs`, `deploy-appwrite-site.mjs`), PDF viewer asset prep (`prepare-pdf-viewer.mjs`), deployed smoke tests (`test-deployed-site.mjs`), per-route client JS report (`measure-route-js.mjs`), and the TablesDB capability probe (`probe-perf-capabilities.ts`).

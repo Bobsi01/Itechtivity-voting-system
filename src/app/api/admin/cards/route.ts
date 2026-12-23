@@ -240,6 +240,8 @@ export async function GET(request: Request) {
               yearAndSection: transactionRow.yearAndSection,
               affiliation: transactionRow.affiliation,
               contactInfo: transactionRow.contactInfo,
+              paymentMethod: transactionRow.paymentMethod,
+              amountPaid: transactionRow.amountPaid,
               createdAt: transactionRow.$createdAt,
               processedByUser: processedByUser
                 ? {

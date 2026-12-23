@@ -13,6 +13,7 @@ import { getCurrentUser, type SessionPayload } from '@/lib/auth/session';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { getClientIp } from '@/lib/security/rate-limiter';
+import { BoothImageUrlSchema } from '@/lib/booths/image-url';
 
 const ExhibitorBoothUpdateSchema = z.object({
   projectTitle: z
@@ -37,11 +38,11 @@ const ExhibitorBoothUpdateSchema = z.object({
         // z.url() accepts any scheme, including javascript:, so pin it to web links.
         .refine((value) => /^https?:\/\//i.test(value), 'Website must start with http:// or https://.'),
       z.literal(''),
-    ])
+    ], { error: 'Website must be a full address starting with http:// or https://.' })
     .nullable()
     .optional(),
-  logoUrl: z.string().trim().max(2000000).nullable().optional(),
-  coverUrl: z.string().trim().max(2000000).nullable().optional(),
+  logoUrl: BoothImageUrlSchema.nullable().optional(),
+  coverUrl: BoothImageUrlSchema.nullable().optional(),
   teamMembers: z
     .string()
     .trim()
@@ -49,6 +50,25 @@ const ExhibitorBoothUpdateSchema = z.object({
     .nullable()
     .optional(),
 });
+
+const FIELD_LABELS: Record<string, string> = {
+  projectTitle: 'project title',
+  description: 'description',
+  websiteUrl: 'website',
+  logoUrl: 'logo image',
+  coverUrl: 'cover image',
+  teamMembers: 'team members',
+};
+
+function describeInvalidField(error: z.ZodError): string {
+
+  const issue = error.issues[0];
+  const label = FIELD_LABELS[String(issue?.path[0])];
+  if (!issue || !label) return 'Check the booth details and try again.';
+
+  // Zod's own wording for a wrong value type is not meant for readers.
+  return issue.code === 'invalid_type' ? `Check the ${label} field.` : `Check the ${label} field. ${issue.message}`;
+}
 
 function formatBoothResponse(booth: BoothRow) {
 
@@ -169,6 +189,7 @@ export async function PATCH(request: Request) {
       {
         success: false,
         error: 'VALIDATION_ERROR',
+        message: describeInvalidField(parseResult.error),
         details: parseResult.error.flatten(),
       },
       { status: 400 }

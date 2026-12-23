@@ -24,18 +24,15 @@ Policy lives in [architecture 2-6](../../rules/architecture.md) and [security 4.
 
 ## 2. Server data module (`src/lib/db/tablesdb.ts`)
 
-Use these instead of creating `Client` instances in routes:
+Import from this module instead of creating `Client` instances in routes. It also exports the table IDs, status enums, row types, and error classifiers; read the file for signatures.
 
-| Export | Purpose |
-|---|---|
-| `getTablesDB()`, `getCoreDatabaseId()` | Lazy server client from `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, `APPWRITE_API_KEY`. |
-| `CORE_TABLES`, `REALTIME_TABLES` | Table ID constants. |
-| `CardStatus`, `StubStatus`, `BatchStatus`, `Role`, `BuyerType`, row interfaces | Typed enums and row shapes. |
-| `runTablesDbTransaction(work, options)` | Create, commit, best-effort rollback, and jittered retry on `409 transaction_conflict`. |
-| `listAllRows(tableId, queries, databaseId)` | Cursor pagination (`Query.limit(100)` plus `Query.cursorAfter`); the default page is only 25 rows. |
-| `deriveTallyRowId(boothId, awardId)` | Deterministic 36-character tally row ID. |
-| `isTransactionConflictError`, `isUniqueViolationError`, `isNotFoundError` | Error classifiers. |
-| `MAX_BATCH_CARDS` | PDF batch ceiling derived from the transaction operation limit. |
+- **`runTablesDbTransaction(work)`**: create, commit, best-effort rollback, and jittered retry on `409 transaction_conflict`.
+- **`stageOperations(tx, operations)`**: stages every write of a state change in one request and rejects more than 1,000 rows. Use it instead of awaiting `createRow` and `updateRow` one by one. A `bulkUpdate` counts as one row, so bound its ID list yourself.
+- **`readEventConfigRow(tablesDB, databaseId)`**: the event configuration, always live. Never cache it on a mutation path.
+- **`listAllRows(tableId, queries, databaseId)`**: cursor pagination; a plain `listRows` returns only 25 rows. Pass `total: false` to `listRows` when the count is unused.
+- **`deriveTallyRowId(boothId, awardId)`**: deterministic tally row ID within the 36-character limit.
+
+**Cached reads (`src/lib/cache/reference-data.ts`).** Booths, awards, and programs rarely change, so display paths read them from here: `readPublicCatalog()` in public pages, `getAwardsCached()` in Route Handlers. Call `invalidateReferenceData()` after committing a change to any of them. Vote and bind preconditions always read live rows.
 
 Sequence numbers: `incrementRowColumn` on `sequence_counters` (row `pdf_batch_number`, column `value`) with a create-on-404 fallback, as in `src/lib/pdf/local-generator.ts` and `functions/generate-bingo-pdf/src/main.js`.
 
@@ -43,9 +40,9 @@ Sequence numbers: `incrementRowColumn` on `sequence_counters` (row `pdf_batch_nu
 
 `getServerClient()` is private; call the exported helpers.
 
-- **Broadcasts to `itech2027-db`:** `broadcastVoteEvent`, `broadcastBatchEvent`, `broadcastRegistrationEvent`, `broadcastCardActivationEvent`, `broadcastSystemConfigEvent`, `broadcastAuditEvent`. Each validates against `src/lib/appwrite/schemas.ts` and only warns on failure, so a broadcast never undoes a committed transaction. Because failures are quiet, check server logs for `Broadcast Fallback` warnings when testing a schema change (see [OI-2](../../README.md#open-issues)).
+- **Broadcasts to `itech2027-db`:** `broadcastVoteEvent`, `broadcastBatchEvent`, `broadcastRegistrationEvent`, `broadcastCardActivationEvent`, `broadcastSystemConfigEvent`, `broadcastAuditEvent`. Each validates against `src/lib/appwrite/schemas.ts` and only warns on failure, so a broadcast never undoes a committed transaction. Because failures are quiet, check server logs for `Broadcast Fallback` warnings when testing a schema change. After a vote or bind commits, call them with `void` so the response does not wait.
 - **Storage:** `uploadBatchPdfToAppwrite`, `downloadBatchPdfFromAppwrite` (`bingo-cards-pdf`); `uploadBoothLogoToAppwrite`, `getBoothLogoPreviewUrl` (WebP preview URL), `downloadBoothLogoFromAppwrite` (3 MB and 5 s guard, raw buffer for PDFKit) (`booth-logos`).
-- **Function triggers:** `triggerLeaderboardSnapshot()`, `triggerAppwritePdfGeneration(batchPayload)`.
+- **Function triggers:** `triggerAppwritePdfGeneration(batchPayload)`. `triggerLeaderboardSnapshot()` has no callers and must not be added back to the vote path.
 - **Config check:** `isAppwriteServerConfigured()`. Table ID variables accept `APPWRITE_*_TABLE_ID` with legacy `APPWRITE_*_COLLECTION_ID` fallbacks.
 
 ## 4. Browser Realtime (`src/lib/appwrite/client.ts`)
@@ -56,37 +53,17 @@ Browsers use only `NEXT_PUBLIC_APPWRITE_*` variables.
 2. **Reuse the multiplexer.** `subscribeTo*` helpers share channels built with `Channel.tablesdb(databaseId).table(tableId).row().toString()` and close them after `UNSUBSCRIBE_DEFER_MS` to avoid StrictMode reconnect churn.
 3. **Always pair with polling and deduplication.** Venue Wi-Fi drops sockets silently; combine subscriptions with `createResilientPoller` and `createEventDeduplicator`.
 4. **Treat every payload as public.** Do not add fields another tenant should not see.
+5. **Filter on the server.** Pass `{ boothId }` to `subscribeToVoteEvents` on booth screens so a scanner receives only its own votes. This narrows delivery, not access: the rows stay public ([OI-1](../../README.md#open-issues)).
+6. **Coalesce refetches.** Wrap Realtime-driven refetches in `createTrailingThrottle` so a burst of votes becomes one request, and call its `cancel()` on unmount.
 
-Exports: `getAppwriteBrowserClient`, `getBoothLogoPreviewUrl`, `stripAppwriteDocumentMetadata`, `subscribeToVoteEvents`, `subscribeToBatchEvents`, `subscribeToRegistrationEvents`, `subscribeToCardActivationEvents`, `subscribeToSystemConfigEvents`, `subscribeToAuditEvents`, `createResilientPoller`, `EventDeduplicator`, `createEventDeduplicator`.
-
-```typescript
-// Subscription plus polling fallback in a 'use client' component
-useEffect(() => {
-
-  const deduplicator = createEventDeduplicator();
-  const unsubscribe = subscribeToVoteEvents((event) => {
-    if (!deduplicator.shouldProcess(`${event.boothId}:${event.awardId}:${event.timestamp}`)) {
-      return;
-    }
-    onVoteUpdate(event);
-  });
-
-  const poller = createResilientPoller(refreshLiveTallies, { initialIntervalMs: 10000 });
-  poller.start();
-
-  return () => {
-    unsubscribe();
-    poller.stop();
-  };
-}, [onVoteUpdate, refreshLiveTallies]);
-```
+The booth scanner effect in `src/components/exhibitor/mobile-scanner.tsx` is the reference example: a server-filtered subscription, a throttled refetch, a slow fallback poll, and full cleanup on unmount.
 
 ## 5. Functions and schedules
 
 | Function | Trigger |
 |---|---|
 | `generate-bingo-pdf` | Invoked by `triggerAppwritePdfGeneration`. Renders without booth logos, unlike `src/lib/pdf/local-generator.ts`. |
-| `compute-leaderboard-snapshot` | Event `tablesdb.itech2027-core.tables.votes.rows.*.create` and `triggerLeaderboardSnapshot()`; writes `leaderboard_cache` row `latest-tally`. |
+| `compute-leaderboard-snapshot` | Manual only, with no event trigger. Writes `leaderboard_cache` row `latest-tally`, which nothing in the app reads. |
 | `cleanup-idempotency-sessions` | `.github/workflows/cleanup-idempotency.yml` |
 | `keep-warm-orchestrator` | `.github/workflows/keep-warm-scheduler.yml` |
 
@@ -94,4 +71,4 @@ useEffect(() => {
 
 ## 6. Verification
 
-`npm run test:ws` for Realtime, `npm run test:e2e:flow` for TablesDB mutations, and `npm run test:smoke` after `npm run deploy:functions` or `npm run deploy:site`.
+`npm run test:ws` for Realtime, `npm run test:perf` for call counts and caching (no database needed), `npm run test:e2e:flow` for TablesDB mutations (local or isolated Appwrite only), and `npm run test:smoke` after `npm run deploy:functions` or `npm run deploy:site`.

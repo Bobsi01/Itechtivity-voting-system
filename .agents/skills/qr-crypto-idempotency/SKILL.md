@@ -22,7 +22,7 @@ This skill is the single home for the vote and bind pipelines. The invariants th
 | `generateStubSignature(stubSerial, slotNumber, secret)` | HMAC-SHA256 of `${stubSerial}:${slotNumber}`, base64url, truncated to 24 characters. |
 | `generateStubVerificationCode(stubSerial, slotNumber, secret)` | HMAC-SHA256 of `${stubSerial}:${slotNumber}:PIN`, 8 uppercase hex characters, printed for manual entry. |
 | `encodeStubPayload(stubSerial, slotNumber, secret)` | base64url of `${stubSerial}\|${slotNumber}\|${signature}`. Never put URLs in stub QRs. |
-| `verifyStubPayload(input, secret)` | Returns `{ isValid, data?: { stubSerial, slotNumber } }`. Accepts the encoded QR payload or manual `<stubSerial>.<PIN>` / `<stubSerial>:<PIN>` (8-character PIN or 24-character signature). Every comparison is length-guarded before `timingSafeEqual`. |
+| `verifyStubPayload(input, secret)` | Returns `{ isValid, data?: { stubSerial, slotNumber } }`. Accepts the encoded QR payload or manual `<stubSerial>.<PIN>` / `<stubSerial>:<PIN>` (8-character PIN or 24-character signature). A manual serial and PIN may be typed in any letter case with one optional leading `#`; the 24-character signature stays case sensitive. Every comparison is length-guarded before `timingSafeEqual`. |
 
 ## 2. Vote redemption pipeline (`src/app/api/vote/route.ts`)
 
@@ -39,84 +39,41 @@ This skill is the single home for the vote and bind pipelines. The invariants th
 
 7. `getCurrentUser()` (live account check), then the per-booth rate limit (`vote:${boothId or clientIp}`).
 8. Scope the key with `buildScopedIdempotencyKey(boothId, rawKey)` and compute `fingerprintRequest({ boothId, stubSerial, slotNumber })`.
-9. `readIdempotencyReceipt(...)` before the transaction: a stored receipt with a matching fingerprint returns the cached response; a mismatch returns `409 IDEMPOTENCY_KEY_CONFLICT`.
-10. Inside `runTablesDbTransaction`:
-    - Read `event_config` (row `singleton`, with a `Query.limit(1)` fallback on 404); closed returns `403 VOTING_IS_CLOSED`.
-    - Find the stub by `stubSerial`: missing returns `404 TICKET_NOT_FOUND`; `REDEEMED` re-checks the receipt inside the transaction and otherwise returns `409 TICKET_ALREADY_REDEEMED`; any other non-`ACTIVATED` status returns `400 TICKET_NOT_ACTIVATED`; a slot mismatch returns `400 AWARD_SLOT_MISMATCH`.
-    - Load the parent card and require `ACTIVATED`; resolve an active award for the slot (`400 AWARD_SLOT_NOT_CONFIGURED` if none).
-    - Stage, all with `transactionId: tx.transactionId`: stub `-> REDEEMED`; `votes` row with `rowId: stub.$id`; tally increment or create; `recordAuditLog`; `stageIdempotencyReceipt`.
-11. After commit: best-effort Realtime broadcast and leaderboard trigger (failures log a warning only).
+9. Open `runTablesDbTransaction` and do all remaining work inside its callback:
+   1. **First reads, in one `Promise.all`:** the receipt, `readEventConfigRow`, the stub by `stubSerial`, and the booth.
+   2. **Replay first:** a receipt with a matching fingerprint returns the stored response; a different fingerprint throws `IdempotencyConflictError` (`409 IDEMPOTENCY_KEY_CONFLICT`).
+   3. **Preconditions:** voting closed `403 VOTING_IS_CLOSED`; no stub `404 TICKET_NOT_FOUND`; stub `REDEEMED` re-reads the receipt (a concurrent identical request may have just committed), then `409 TICKET_ALREADY_REDEEMED`; stub `VOID`, or an unactivated stub whose card is `VOID`, `400 CARD_VOIDED`; any other status than `ACTIVATED` `400 TICKET_NOT_ACTIVATED`.
+   4. **Second reads, in one `Promise.all`:** the parent card, the award from `stub.awardId`, and its tally. The card must be `ACTIVATED` (`400 CARD_VOIDED` when void, otherwise `400 TICKET_NOT_ACTIVATED`), the slot must match (`400 AWARD_SLOT_MISMATCH`), the booth must exist (`404 BOOTH_NOT_FOUND`), and the award must be active (`400 AWARD_SLOT_NOT_CONFIGURED`). Only stubs without a usable `awardId` look the award up by slot.
+   5. **One `stageOperations(tx, [...])` call for every write:** stub `-> REDEEMED`; `votes` row with `rowId: stub.$id`; tally increment or create; receipt from `buildIdempotencyReceiptRow`; audit row from `buildAuditLogRow`.
+10. After commit: `void broadcastVoteEvent(...)`. It is best-effort and not awaited, so the scanner never waits for it.
 
-```typescript
-// Condensed staged writes; see src/app/api/vote/route.ts for validation and error mapping
-const tallyRowId = deriveTallyRowId(boothId, award.$id);
+The working code is the POST handler in `src/app/api/vote/route.ts`; read it instead of copying a snippet. When changing it:
 
-const outcome = await runTablesDbTransaction(async (tx) => {
-
-  await tx.tablesDB.updateRow({
-    databaseId: tx.databaseId,
-    tableId: CORE_TABLES.TICKET_STUBS,
-    rowId: stub.$id,
-    data: { status: StubStatus.REDEEMED },
-    transactionId: tx.transactionId,
-  });
-
-  // Deterministic rowId plus UNIQUE(ticketStubId) makes a second redemption fail at commit
-  await tx.tablesDB.createRow({
-    databaseId: tx.databaseId,
-    tableId: CORE_TABLES.VOTES,
-    rowId: stub.$id,
-    data: { ticketStubId: stub.$id, boothId, awardId: award.$id, scannedByUserId: session.userId, stubSerial, cardSerial: parentCard.cardSerial, awardTitle: award.title, scannedAt },
-    transactionId: tx.transactionId,
-  });
-
-  if (existingTally) {
-    await tx.tablesDB.incrementRowColumn({
-      databaseId: tx.databaseId,
-      tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
-      rowId: tallyRowId,
-      column: 'voteCount',
-      value: 1,
-      transactionId: tx.transactionId,
-    });
-  } else {
-    await tx.tablesDB.createRow({
-      databaseId: tx.databaseId,
-      tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
-      rowId: tallyRowId,
-      data: { boothId, awardId: award.$id, voteCount: 1 },
-      transactionId: tx.transactionId,
-    });
-  }
-
-  await stageIdempotencyReceipt(tx, { scopedKey: scopedIdempotencyKey, requestFingerprint, responseStatus: 200, body: responsePayload });
-  return { kind: 'success' as const, responsePayload };
-});
-```
-
-Rules for this code:
-
-- Never hand-roll `createTransaction` retry loops; `runTablesDbTransaction` retries only on `isTransactionConflictError` (`409 transaction_conflict`), which is distinct from `isUniqueViolationError`.
-- Build the tally ID with `deriveTallyRowId`; concatenating raw IDs can exceed the 36-character `$id` limit.
+- **Keep the round trips.** Independent reads stay in `Promise.all` and writes stay in one `stageOperations` call. Awaiting rows one at a time undoes the event-day latency work; `npm run test:perf` checks the call pattern.
+- **Do not add per-vote side effects.** The leaderboard trigger and the separate audit broadcast were removed on purpose because each multiplied load on every vote.
+- **Read preconditions live.** Never serve them from `src/lib/cache/reference-data.ts`; a voting freeze must apply at once.
+- **Never hand-roll transaction retries.** `runTablesDbTransaction` retries only on `isTransactionConflictError` (`409 transaction_conflict`), which is distinct from `isUniqueViolationError`.
+- **Build tally IDs with `deriveTallyRowId`.** Concatenated raw IDs can exceed the 36-character `$id` limit.
 
 ## 3. Registration single-bind lock (`src/app/api/registration/bind/route.ts`)
 
-Same shape as voting, scoped with `buildScopedIdempotencyKey(\`reg:${session.userId}\`, rawKey)`. Inside one transaction: require registration open (`REGISTRATION_CLOSED`), require every card `GENERATED`, create `card_activations` rows with `rowId: card.$id` (the lock that stops two clerks binding one card), move cards to `ACTIVATED` and their stubs `INACTIVE -> ACTIVATED`, update `demographic_stats`, then stage the audit log and idempotency receipt.
+Same shape as voting: parallel reads, then one `stageOperations` call inside `runTablesDbTransaction`. The key is scoped with the prefix `reg:${session.userId}`.
+
+- **Preconditions:** registration open (`REGISTRATION_CLOSED`), every card found and `GENERATED`, every stub `INACTIVE`.
+- **Writes:** the `registration_transactions` row; `card_activations` rows with `$id: card.$id` (the lock that stops two clerks binding one card); cards `-> ACTIVATED`; stubs `INACTIVE -> ACTIVATED`; `demographic_stats`; the idempotency receipt; the audit row.
+- **Large sales:** read and write cards and stubs in chunks of 100 IDs, using the `bulkCreate` and `bulkUpdate` operations.
 
 ## 4. Idempotency module (`src/lib/security/idempotency.ts`)
 
-| Export | Purpose |
-|---|---|
-| `validateIdempotencyKey(raw)` | Trims and checks `^[a-zA-Z0-9:._-]{8,128}$`; returns the key or null. |
-| `buildScopedIdempotencyKey(scope, raw)` | Prefixes the key with the server-derived scope. |
-| `deriveIdempotencyRowId(scopedKey)` | 36-character lowercase SHA-256 hex row ID. |
-| `fingerprintRequest(payload)` (alias `computeRequestFingerprint`) | SHA-256 of the validated request inputs. |
-| `readIdempotencyReceipt(scopedKey, fingerprint, schema, transactionId?)` | Returns `{ body, status }` or null; throws `IdempotencyConflictError` on mismatch. |
-| `stageIdempotencyReceipt(tx, { scopedKey, requestFingerprint, responseStatus, body })` | Stages the versioned receipt inside the transaction. |
-| `isIdempotencyDuplicateCommitError(error)`, `resolveIdempotencyConflict(...)` | When a concurrent identical request commits first, re-read the winner and return its response or a 409. |
+Signatures are in the source. What to know before using them:
+
+- **Order:** `validateIdempotencyKey`, then `buildScopedIdempotencyKey` with a server-derived scope, then `fingerprintRequest` over the validated inputs only.
+- **Reading:** `readIdempotencyReceipt` returns `{ body, status }` or null, and throws `IdempotencyConflictError` when the fingerprint differs.
+- **Writing:** use `buildIdempotencyReceiptRow` and add the row to the `stageOperations` batch. `stageIdempotencyReceipt` costs an extra round trip.
+- **Losing a race:** when `isIdempotencyDuplicateCommitError(error)` is true, call `resolveIdempotencyConflict` to return the winner's response.
 
 Receipts live in `itech2027-core.idempotency_logs` and are purged by the `cleanup-idempotency-sessions` function.
 
 ## 5. Verification
 
-`npm run test:crypto`, `npm run test:e2e:flow`, `npm run test:registration-gate`, and `npm run test:audit`.
+Start with the suites that need no database: `npm run test:crypto`, `npm run test:perf` and `npm run test:audit`. Then run `npm run test:e2e:flow` and `npm run test:registration-gate` against local or isolated Appwrite; both refuse to run against the live project.

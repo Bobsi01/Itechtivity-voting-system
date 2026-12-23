@@ -36,7 +36,7 @@
   user-select: text;
 }
 .form input::placeholder { color: #8a978f; font-weight: 500; }
-.form input:focus { outline: 3px solid var(--spot); outline-offset: 2px; }
+.form input:focus { outline: 3px solid var(--ink); outline-offset: 0; box-shadow: 0 0 0 6px var(--spot); }
 
 .submit {
   display: inline-flex;

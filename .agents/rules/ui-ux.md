@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "src/app/**/*.tsx, src/components/**, **/*.css, tailwind.config.ts"
+description: "UI and UX Rules 1-14 for pages, layouts, components, and styles."
+---
+
 # UI and UX Rules
 
 This file is the single authoritative UI policy for every Itechtivity 2027 interface. Rules 1-14 override any general or external aesthetic heuristic. Skills reference these rules by number instead of restating them: [web-design](../skills/web-design/SKILL.md) (visual system), [mobile-web-ui](../skills/mobile-web-ui/SKILL.md) (handheld patterns), and [anti-slop](../skills/anti-slop/SKILL.md) (the 4-pass gate run before a UI change is done).

@@ -15,7 +15,9 @@
   border: 2px solid var(--ink);
   border-radius: 4px;
 }
-.searchField:focus-within { outline: 3px solid var(--spot); outline-offset: 2px; }
+.searchField:focus-within { outline: 3px solid var(--ink); outline-offset: 0; box-shadow: 0 0 0 6px var(--spot); }
+/* The field around the input draws the ring, so the input does not add a second one. */
+.searchField input:focus-visible { outline: none; box-shadow: none; }
 .searchField > svg { flex-shrink: 0; color: var(--ink); }
 .searchField input { width: 100%; min-width: 0; min-height: 52px; padding-right: 12px; background: transparent; font-size: 16px; color: var(--ink); outline: none; }
 .searchField input::placeholder { color: var(--muted); }

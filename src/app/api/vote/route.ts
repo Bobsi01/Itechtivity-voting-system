@@ -13,6 +13,7 @@ import {
   validateIdempotencyKey,
 } from '@/lib/security/idempotency';
 import {
+  CardStatus,
   CORE_TABLES,
   deriveTallyRowId,
   getCoreDatabaseId,
@@ -82,6 +83,13 @@ const NOT_ACTIVATED_OUTCOME: VoteTransactionOutcome = {
   kind: 'error',
   errorStatus: 'TICKET_NOT_ACTIVATED',
   message: 'Ticket stub has not been activated at the registration desk.',
+  httpCode: 400,
+};
+
+const VOIDED_OUTCOME: VoteTransactionOutcome = {
+  kind: 'error',
+  errorStatus: 'CARD_VOIDED',
+  message: 'This card was voided. Send the voter to the registration desk.',
   httpCode: 400,
 };
 
@@ -251,8 +259,14 @@ export async function POST(request: Request) {
         return { kind: 'error', errorStatus: 'TICKET_ALREADY_REDEEMED', httpCode: 409 };
       }
 
+      if (stub.status === StubStatus.VOID) {
+        return VOIDED_OUTCOME;
+      }
+
       if (stub.status !== StubStatus.ACTIVATED) {
-        return NOT_ACTIVATED_OUTCOME;
+        // An unsold stub and a stub of a voided card need different help, so check the card.
+        const parentCard = await readOptionalRow<BingoCardRow>(tx, CORE_TABLES.BINGO_CARDS, stub.bingoCardId);
+        return parentCard?.status === CardStatus.VOID ? VOIDED_OUTCOME : NOT_ACTIVATED_OUTCOME;
       }
 
       const [bingoCard, awardById, tallyForStubAward] = await Promise.all([
@@ -263,7 +277,11 @@ export async function POST(request: Request) {
           : Promise.resolve(null),
       ]);
 
-      if (!bingoCard || bingoCard.status !== 'ACTIVATED') {
+      if (bingoCard?.status === CardStatus.VOID) {
+        return VOIDED_OUTCOME;
+      }
+
+      if (!bingoCard || bingoCard.status !== CardStatus.ACTIVATED) {
         return NOT_ACTIVATED_OUTCOME;
       }
 

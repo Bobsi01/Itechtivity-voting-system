@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, Clock, Cpu, Power } from 'lucide-react';
 import { ActionMenu } from '@/components/ui/action-menu';
 import { ConfirmDialog } from '@/components/staff/staff-ui';
+import { describeApiError } from '@/lib/http/api-error';
+import { staffFetch } from '@/lib/http/staff-fetch';
 
 interface KeepWarmState {
   keepWarmEnabled: boolean;
@@ -72,7 +74,7 @@ export function KeepWarmCard() {
   const fetchStatus = useCallback(async () => {
 
     try {
-      const response = await fetch('/api/admin/keep-warm', {
+      const response = await staffFetch('/api/admin/keep-warm', {
         method: 'GET',
         cache: 'no-store',
       });
@@ -82,7 +84,7 @@ export function KeepWarmCard() {
       };
 
       if (!response.ok || !data.success) {
-        setErrorMessage(data.error || 'Unable to load Event Performance Mode status.');
+        setErrorMessage(describeApiError(response.status, data, 'Could not load the Event Performance Mode status. Try again.', response.headers.get('Retry-After')));
         return;
       }
 
@@ -130,7 +132,7 @@ export function KeepWarmCard() {
     setErrorMessage(null);
 
     try {
-      const response = await fetch('/api/admin/keep-warm', {
+      const response = await staffFetch('/api/admin/keep-warm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
@@ -143,7 +145,7 @@ export function KeepWarmCard() {
       };
 
       if (!response.ok || !data.success) {
-        setErrorMessage(data.message || data.error || 'Failed to update compute specification.');
+        setErrorMessage(describeApiError(response.status, data, 'Event Performance Mode was not changed. Try again.', response.headers.get('Retry-After')));
         return;
       }
 

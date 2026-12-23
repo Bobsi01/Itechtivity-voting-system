@@ -15,6 +15,9 @@ import {
 import { applyVoteToTally, type ScopedBoothTally } from "@/lib/scanner/apply-vote-to-tally";
 import { SimpleSelect, type SimpleSelectOption } from "@/components/ui/simple-select";
 import { playAudioFeedback, triggerHaptic } from "@/lib/scanner/feedback";
+import { createRepeatGuard } from "@/lib/scanner/repeat-guard";
+import { describeApiError } from "@/lib/http/api-error";
+import { cleanSerial } from "@/lib/registration/card-serial";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 
 export function MobileScanner() {
@@ -33,6 +36,7 @@ export function MobileScanner() {
   }, [showManualInput]);
   const [manualInputText, setManualInputText] = useState<string>("");
   const [isVotingOpen, setIsVotingOpen] = useState<boolean>(true);
+  const isVotingOpenRef = useRef(isVotingOpen);
 
   const [lastScanResult, setLastScanResult] = useState<{
     success: boolean;
@@ -43,6 +47,7 @@ export function MobileScanner() {
 
   const [scanFlash, setScanFlash] = useState<"success" | "error" | null>(null);
   const isProcessingScanRef = useRef<boolean>(false);
+  const repeatGuardRef = useRef(createRepeatGuard());
   const pendingScanRef = useRef<{ payload: string; boothId: string; key: string } | null>(null);
   const isFetchingTallyRef = useRef<boolean>(false);
   const reconcileTallyRef = useRef<TrailingThrottle | null>(null);
@@ -85,9 +90,14 @@ export function MobileScanner() {
     fetchBoothTally();
   }, [fetchBoothTally]);
 
+  useEffect(() => { isVotingOpenRef.current = isVotingOpen; }, [isVotingOpen]);
+
   useEffect(() => {
 
     const unsubscribeConfig = subscribeToSystemConfigEvents((payload) => {
+      // Every admin settings save sends this event, so only a real change is announced
+      if (payload.isVotingOpen === isVotingOpenRef.current) return;
+
       setIsVotingOpen(payload.isVotingOpen);
       if (!payload.isVotingOpen) {
         toast.error("Emergency Freeze: Voting paused by administrator");
@@ -133,7 +143,25 @@ export function MobileScanner() {
     };
   }, [boothData?.id, fetchBoothTally]);
 
-  const handleProcessScan = async (qrPayload: string) => {
+  const signalScan = (isAccepted: boolean) => {
+
+    playAudioFeedback(isAccepted);
+    triggerHaptic(isAccepted);
+    setScanFlash(isAccepted ? "success" : "error");
+    setTimeout(() => setScanFlash(null), 1200);
+  };
+
+  const handleImageError = () => {
+
+    // The scanner shows why the photo failed; an older result beside it would be misread.
+    setLastScanResult(null);
+    signalScan(false);
+  };
+
+  const handleProcessScan = async (qrPayload: string, source: "camera" | "image" | "typed") => {
+
+    const trimmedPayload = qrPayload.trim();
+    if (source === "camera" && repeatGuardRef.current.isRepeat(trimmedPayload)) return;
 
     if (!isVotingOpen || isProcessingScanRef.current || !boothData) {
       if (!isVotingOpen) {
@@ -143,8 +171,8 @@ export function MobileScanner() {
     }
     isProcessingScanRef.current = true;
     setIsSubmitting(true);
+    setLastScanResult(null);
 
-    const trimmedPayload = qrPayload.trim();
     // Construct sanitized idempotency key (<booth_id>:<stub_serial_or_prefix>:<nonce>)
     const rawPart = trimmedPayload.split(/[.:]/)[0] || trimmedPayload;
     const stubSerialPart = rawPart.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "scan";
@@ -174,13 +202,13 @@ export function MobileScanner() {
 
       const data = await res.json();
 
+      // A server error is not a final answer, so the camera may send the same stub again.
+      if (res.status < 500) repeatGuardRef.current.settle(trimmedPayload);
+
       if (res.ok && data.success) {
         // Clear pending scan state so immediate same-stub re-scans use a fresh key and trigger duplicate detection
         pendingScanRef.current = null;
-        playAudioFeedback(true);
-        triggerHaptic(true);
-        setScanFlash("success");
-        setTimeout(() => setScanFlash(null), 1200);
+        signalScan(true);
 
         setLastScanResult({
           success: true,
@@ -188,7 +216,6 @@ export function MobileScanner() {
           stubSerial: data.stubSerial,
           message: "Vote accepted.",
         });
-        toast.success(`Vote Accepted: ${data.awardTitle}`);
         setManualInputText("");
         // Show the accepted vote at once from the response, then confirm against the server.
         if (typeof data.slotNumber === "number" && typeof data.totalVotesForAward === "number") {
@@ -209,39 +236,25 @@ export function MobileScanner() {
         }
       } else {
         if (res.status < 500 && res.status !== 429) pendingScanRef.current = null;
-        playAudioFeedback(false);
-        triggerHaptic(false);
-        setScanFlash("error");
-        setTimeout(() => setScanFlash(null), 1200);
-
-        const errMessage = data.error === "TICKET_ALREADY_REDEEMED"
-          ? "Duplicate scan: Ticket already redeemed!"
-          : data.error === "TICKET_NOT_ACTIVATED"
-          ? "Unactivated: Ticket not purchased at desk!"
-          : data.error === "TAMPERED_OR_INVALID_QR_CODE"
-          ? "This QR code is invalid or damaged. Scan a valid voting stub."
-          : data.error === "VOTING_IS_CLOSED" ? "Voting is closed. Ask the event administrator before retrying."
-          : data.error === "UNAUTHENTICATED" ? "Your session ended. Sign in again."
-          : data.error === "FORBIDDEN_BOOTH_MISMATCH" ? "This account cannot record votes for that booth."
-          : "Vote could not be recorded. Please retry or ask the event desk.";
+        signalScan(false);
 
         setLastScanResult({
           success: false,
-          message: errMessage,
+          message: describeApiError(
+            res.status,
+            data,
+            "Vote could not be recorded. Please retry or ask the event desk.",
+            res.headers.get("Retry-After")
+          ),
         });
-        toast.error(errMessage);
       }
     } catch (err) {
-      playAudioFeedback(false);
-      triggerHaptic(false);
-      setScanFlash("error");
-      setTimeout(() => setScanFlash(null), 1200);
-
+      console.warn("Vote submission failed:", err);
+      signalScan(false);
       setLastScanResult({
         success: false,
-        message: "Network transmission error",
+        message: "Connection lost. Scan the stub again to check whether it was counted.",
       });
-      toast.error("Network error submitting vote");
     } finally {
       setIsSubmitting(false);
       // Brief debounce pause before allowing next camera frame read
@@ -250,6 +263,13 @@ export function MobileScanner() {
       }, 1800);
     }
   };
+
+  const awardQuery = scanSearchQuery.trim().toLowerCase();
+  const serialQuery = cleanSerial(scanSearchQuery);
+  const matchingScans = (boothData?.recentScans ?? []).filter((scan) =>
+    scan.awardTitle.toLowerCase().includes(awardQuery) ||
+    (serialQuery !== "" && scan.stubSerial?.toUpperCase().includes(serialQuery))
+  );
 
   return (
     <div className="flex-1 flex flex-col justify-between max-w-md lg:max-w-5xl mx-auto w-full space-y-4 pb-12 relative">
@@ -335,6 +355,7 @@ export function MobileScanner() {
       {isVotingOpen ? (
         <QrScanner
           onDecode={handleProcessScan}
+          onImageError={handleImageError}
           moreActions={[
             {
               label: showManualInput ? "Hide manual entry" : "Type stub serial and PIN",
@@ -356,7 +377,7 @@ export function MobileScanner() {
       {/* Visual Feedback Banner — pinned directly below scanner for immediate confirmation */}
       {lastScanResult && (
         <div
-          role="status" aria-live="polite"
+          role={lastScanResult.success ? "status" : "alert"}
           className={`p-4 border-2 rounded-lg transition-all bg-white ${
             lastScanResult.success
               ? "border-(--field)"
@@ -395,7 +416,7 @@ export function MobileScanner() {
           onSubmit={(e) => {
             e.preventDefault();
             if (isVotingOpen && manualInputText.trim()) {
-              handleProcessScan(manualInputText.trim());
+              void handleProcessScan(manualInputText, "typed");
             }
           }}
           className="border border-neutral-300 p-4 rounded-lg bg-white space-y-3"
@@ -411,6 +432,9 @@ export function MobileScanner() {
               id="manual-stub-input"
               name="manualStubToken"
               type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               aria-label="Stub Serial + PIN or QR Token"
               value={manualInputText}
               onChange={(e) => setManualInputText(e.target.value)}
@@ -522,17 +546,11 @@ export function MobileScanner() {
                 <p className="text-xs text-neutral-700 font-mono text-center py-4">
                   No verified scans recorded for this booth.
                 </p>
+              ) : matchingScans.length === 0 ? (
+                <p role="status" className="text-sm text-neutral-700 text-center py-4">No votes match that search.</p>
               ) : (
                 <div className="divide-y divide-neutral-100 max-h-72 overflow-y-auto pr-1">
-                  {boothData.recentScans
-                    .filter((s) => {
-                      if (!scanSearchQuery) return true;
-                      const q = scanSearchQuery.toLowerCase();
-                      return (
-                        s.awardTitle.toLowerCase().includes(q) ||
-                        (s.stubSerial && s.stubSerial.toLowerCase().includes(q))
-                      );
-                    })
+                  {matchingScans
                     .map((scan, idx) => (
                       <div key={`${scan.scannedAt}-${idx}`} className="py-2 flex items-center justify-between text-xs">
                         <div className="min-w-0 pr-2">

@@ -120,13 +120,12 @@ export async function POST(request: Request) {
   try {
     body = await readBoundedJson(request, 2048);
   } catch (error) {
+    const status = error instanceof RequestBodyError ? error.status : 400;
     return NextResponse.json(
-      {
-        success: false,
-        error: 'INVALID_JSON',
-        message: 'Request payload must be valid JSON.',
-      },
-      { status: error instanceof RequestBodyError ? error.status : 400 }
+      status === 413
+        ? { success: false, error: 'PAYLOAD_TOO_LARGE', message: 'That code is too long. Check it and try again.' }
+        : { success: false, error: 'INVALID_JSON', message: 'Request payload must be valid JSON.' },
+      { status }
     );
   }
 

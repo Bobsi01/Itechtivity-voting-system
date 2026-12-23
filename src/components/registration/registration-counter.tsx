@@ -5,6 +5,20 @@ import { UserCheck, QrCode, Plus, Trash2, CheckCircle2, ArrowRight, History, Ref
 import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import { QrScanner } from "@/components/ui/qr-scanner";
 import { decodeQrImage } from "@/lib/scanner/decode-image";
+import { createRepeatGuard } from "@/lib/scanner/repeat-guard";
+import { describeApiError } from "@/lib/http/api-error";
+import { cleanSerial, parseCardSerial, serialsAfterSale } from "@/lib/registration/card-serial";
+import {
+  amountDue,
+  CARD_PRICE_PESOS,
+  cashShortfall,
+  formatAmountPaid,
+  formatPaymentMethod,
+  PAYMENT_METHODS,
+  type PaymentMethod,
+  type SalesSummary,
+} from "@/lib/registration/payment";
+import { createLatestOnly } from "@/lib/ui/latest-only";
 import { toast } from "sonner";
 import { SearchableProgramPicker, type ProgramOption } from "@/components/ui/searchable-program-picker";
 import { SimpleSelect, type SimpleSelectOption } from "@/components/ui/simple-select";
@@ -44,13 +58,27 @@ interface RecentTxItem {
   yearAndSection: string | null;
   affiliation: string | null;
   quantityBought: number;
+  paymentMethod: PaymentMethod | null;
+  amountPaid: number | null;
   createdAt: string;
   cards?: Array<{ cardSerial: string }>;
+}
+
+function createRequestKey(): string {
+
+  // randomUUID is missing on pages opened over plain http, such as a phone on the local network
+  return window.crypto?.randomUUID?.() ?? `reg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+interface DeskSummary {
+  today: SalesSummary;
+  venueCardsSold: number;
 }
 
 export function RegistrationCounter() {
 
   const [isRegistrationOpen, setIsRegistrationOpen] = useState<boolean>(true);
+  const isRegistrationOpenRef = useRef(isRegistrationOpen);
   const [selectedTxDetails, setSelectedTxDetails] = useState<RecentTxItem | null>(null);
   const [buyerType, setBuyerType] = useState<"CSD_STUDENT" | "NON_CSD_STUDENT" | "VISITOR" | "ALUMNI">("CSD_STUDENT");
   const [buyerName, setBuyerName] = useState<string>("");
@@ -73,15 +101,13 @@ export function RegistrationCounter() {
   const [serialInput, setSerialInput] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [recentTransactions, setRecentTransactions] = useState<RecentTxItem[]>([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
 
-  // Cashier Financials & Shift Ledger
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "GCASH" | "COMPLIMENTARY">("CASH");
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [cashTendered, setCashTendered] = useState<string>("");
-  const [shiftCardsSold, setShiftCardsSold] = useState<number>(0);
-  const [shiftCashCollected, setShiftCashCollected] = useState<number>(0);
-  const [venueCardsBound, setVenueCardsBound] = useState<number>(0);
-  const CARD_PRICE = 50;
+  // Totals come from saved sales, so a reload or a second device shows the same numbers.
+  const [deskSummary, setDeskSummary] = useState<DeskSummary | null>(null);
   const deduplicatorRef = useRef(createEventDeduplicator(500, 60000));
 
   // Sequential Batch Range Queueing State
@@ -100,13 +126,9 @@ export function RegistrationCounter() {
 
   // History Search Query State
   const [historySearchQuery, setHistorySearchQuery] = useState<string>("");
-  const historySearchQueryRef = useRef<string>("");
+  const [submittedSearch, setSubmittedSearch] = useState<string>("");
+  const submittedSearchRef = useRef<string>("");
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
-
-  useEffect(() => {
-
-    historySearchQueryRef.current = historySearchQuery;
-  }, [historySearchQuery]);
 
   // Camera Scanner State for Registration Master QR
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
@@ -117,7 +139,7 @@ export function RegistrationCounter() {
   const isBindingRef = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
   const regFileInputRef = useRef<HTMLInputElement | null>(null);
-  const lastScannedSerialRef = useRef<string>("");
+  const repeatGuardRef = useRef(createRepeatGuard());
 
   const [lastReceipt, setLastReceipt] = useState<{
     buyerName: string;
@@ -125,46 +147,63 @@ export function RegistrationCounter() {
     cardsCount: number;
     stubsCount: number;
     transactionId: string;
+    paymentMethod: PaymentMethod;
     amountPaid: number;
   } | null>(null);
 
-  const isFetchingHistoryRef = useRef<boolean>(false);
+  // A message about the previous attempt no longer applies once the entry changes.
+  useEffect(() => {
+
+    setFormError(null);
+  }, [cardSerials, buyerType, buyerName, studentNumber, program, yearLevel, section, affiliation, contactInfo, paymentMethod, cashTendered]);
+
+  const historyRequestsRef = useRef(createLatestOnly());
+  const summaryRequestsRef = useRef(createLatestOnly());
   const isFetchingProgramsRef = useRef<boolean>(false);
 
+  // Without an argument this repeats the last submitted search, never half-typed text.
   const fetchRecentHistory = useCallback(async (searchQuery?: string) => {
 
-    if (!searchQuery && isFetchingHistoryRef.current) return;
-    isFetchingHistoryRef.current = true;
-    setIsLoadingHistory(true);
+    if (searchQuery !== undefined) {
+      submittedSearchRef.current = searchQuery.trim();
+      setSubmittedSearch(submittedSearchRef.current);
+    }
+
+    const ticket = historyRequestsRef.current.begin();
     try {
-      const q = typeof searchQuery === "string" ? searchQuery : historySearchQueryRef.current;
-      const url = q ? `/api/registration/bind?q=${encodeURIComponent(q)}` : "/api/registration/bind";
-      const res = await fetch(url);
+      const q = submittedSearchRef.current;
+      const res = await fetch(q ? `/api/registration/bind?q=${encodeURIComponent(q)}` : "/api/registration/bind");
       const data = await res.json();
+      if (!historyRequestsRef.current.isLatest(ticket)) return;
+
       if (res.ok && data.success) {
+        setHistoryError(null);
         if (typeof data.isRegistrationOpen === "boolean") {
           setIsRegistrationOpen(data.isRegistrationOpen);
         }
-        if (Array.isArray(data.transactions)) {
-          setRecentTransactions((prev) => {
-            const txMap = new Map<string, RecentTxItem>();
-            for (const tx of prev) {
-              txMap.set(tx.id, tx);
-            }
-            for (const tx of data.transactions) {
-              txMap.set(tx.id, tx);
-            }
-            return Array.from(txMap.values()).sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-          });
-        }
+        if (Array.isArray(data.transactions)) setRecentTransactions(data.transactions);
+      } else {
+        setHistoryError(describeApiError(res.status, data, "Could not load registrations. Try again.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       console.warn("Failed to load recent registration history:", err);
-    } finally {
-      isFetchingHistoryRef.current = false;
-      setIsLoadingHistory(false);
+      if (historyRequestsRef.current.isLatest(ticket)) {
+        setHistoryError("Could not load registrations. Check your connection.");
+      }
+    }
+  }, []);
+
+  const fetchDeskSummary = useCallback(async () => {
+
+    const ticket = summaryRequestsRef.current.begin();
+    try {
+      const res = await fetch("/api/registration/summary");
+      const data = await res.json();
+      if (res.ok && data.success && summaryRequestsRef.current.isLatest(ticket)) {
+        setDeskSummary({ today: data.today, venueCardsSold: data.venueCardsSold });
+      }
+    } catch (err) {
+      console.warn("Failed to load desk totals:", err);
     }
   }, []);
 
@@ -195,29 +234,34 @@ export function RegistrationCounter() {
 
     void loadPrograms();
     void fetchRecentHistory("");
+    void fetchDeskSummary();
 
-    // Every desk hears every sale; a rush of sales becomes one history read every 3 s.
-    const refreshHistory = createTrailingThrottle(() => fetchRecentHistory(), 3000);
+    // Every desk hears every sale; a rush of sales becomes one read of each every 3 s.
+    const refreshSales = createTrailingThrottle(() => {
+      void fetchRecentHistory();
+      void fetchDeskSummary();
+    }, 3000);
 
     const poller = createResilientPoller(() => fetchRecentHistory(), {
       initialIntervalMs: 10000,
       maxIntervalMs: 30000,
       backoffFactor: 1.5,
     });
+    const summaryTimer = setInterval(() => void fetchDeskSummary(), 60000);
 
     const unsubscribe = subscribeToRegistrationEvents((payload) => {
       if (!deduplicatorRef.current.shouldProcess(payload.transactionId)) {
         return;
       }
 
-      setVenueCardsBound((prev) => prev + payload.quantity);
       toast.info(`Registration Sync: ${payload.quantity} card(s) bound by ${payload.processedByRole}`);
-      refreshHistory.schedule();
+      refreshSales.schedule();
       poller.reset();
     });
 
     const unsubscribeConfig = subscribeToSystemConfigEvents((event) => {
-      if (typeof event.isRegistrationOpen === "boolean") {
+      // Every admin settings save sends this event, so only a real change is announced
+      if (typeof event.isRegistrationOpen === "boolean" && event.isRegistrationOpen !== isRegistrationOpenRef.current) {
         setIsRegistrationOpen(event.isRegistrationOpen);
         if (!event.isRegistrationOpen) {
           setIsCameraOpen(false);
@@ -234,50 +278,52 @@ export function RegistrationCounter() {
       unsubscribe();
       unsubscribeConfig();
       poller.stop();
-      refreshHistory.cancel();
+      refreshSales.cancel();
+      clearInterval(summaryTimer);
     };
-  }, [fetchRecentHistory]);
+  }, [fetchRecentHistory, fetchDeskSummary]);
 
-  const normalizeAndQueueSerial = (rawValue: string): boolean => {
+  useEffect(() => { isRegistrationOpenRef.current = isRegistrationOpen; }, [isRegistrationOpen]);
 
-    // Extract card serial even if user accidentally scanned a stub QR (B27-B01-0001-S1:1:sig)
-    const beforeColon = rawValue.trim().split(":")[0] || "";
-    const trimmed = rawValue
-      .trim()
-      .toUpperCase()
-      .replace(/^(#|MASTER:|M-)/i, "")
-      .replace(/-S[1-6](\|.*|:.*)?$/i, "")
-      .trim() || beforeColon.toUpperCase();
+  const queueCard = (rawValue: string): boolean => {
 
-    if (!trimmed) return false;
-
-    if (queuedSerialsRef.current.includes(trimmed)) {
-      if (lastScannedSerialRef.current !== trimmed) toast.info(`Card ${trimmed} is already queued.`);
-      lastScannedSerialRef.current = trimmed;
+    const serial = parseCardSerial(rawValue);
+    if (!serial) {
+      toast.error("That is not a card code. Scan the large QR on the card or type its serial.");
       return false;
     }
-    queuedSerialsRef.current = [...queuedSerialsRef.current, trimmed];
+    if (queuedSerialsRef.current.includes(serial)) {
+      toast.info(`Card ${serial} is already queued.`);
+      return true;
+    }
+
+    queuedSerialsRef.current = [...queuedSerialsRef.current, serial];
     setCardSerials(queuedSerialsRef.current);
-    toast.success(`Queued Card: ${trimmed}`);
-    lastScannedSerialRef.current = trimmed;
+    toast.success(`Queued Card: ${serial}`);
     return true;
+  };
+
+  const handleCameraRead = (rawValue: string) => {
+
+    // The camera reads a card many times while it is in view; only the first read may speak.
+    if (repeatGuardRef.current.isRepeat(rawValue)) return;
+
+    repeatGuardRef.current.settle(rawValue);
+    queueCard(rawValue);
   };
 
   const handleAddSerial = (e?: React.FormEvent) => {
 
     if (e) e.preventDefault();
     if (!serialInput.trim()) return;
-    normalizeAndQueueSerial(serialInput);
-    setSerialInput("");
+    // A refused serial stays in the field so it can be corrected
+    if (queueCard(serialInput)) setSerialInput("");
   };
 
   const handleQueueRange = () => {
 
-    const start = rangeStart.trim().toUpperCase();
-    const end = rangeEnd.trim().toUpperCase();
-
-    const startMatch = start.match(/^(B27-B\d{2}-)(\d+)$/i);
-    const endMatch = end.match(/^(B27-B\d{2}-)(\d+)$/i);
+    const startMatch = cleanSerial(rangeStart).match(/^([A-Z0-9]+-[A-Z0-9]+-)(\d{4})$/);
+    const endMatch = cleanSerial(rangeEnd).match(/^([A-Z0-9]+-[A-Z0-9]+-)(\d{4})$/);
 
     if (!startMatch || !endMatch) {
       toast.error("Range must be in format B27-B01-0001");
@@ -342,7 +388,7 @@ export function RegistrationCounter() {
 
     try {
       const decodedText = await decodeQrImage(file);
-      normalizeAndQueueSerial(decodedText);
+      queueCard(decodedText);
     } catch (err) {
       console.warn("Failed to decode Master QR from image:", err);
       const message = err instanceof Error ? err.message : "Image could not be read. Use manual entry.";
@@ -359,8 +405,10 @@ export function RegistrationCounter() {
 
     queuedSerialsRef.current = queuedSerialsRef.current.filter((_, i) => i !== index);
     setCardSerials(queuedSerialsRef.current);
-    lastScannedSerialRef.current = "";
   };
+
+  const totalDue = amountDue(paymentMethod, cardSerials.length);
+  const shortBy = cashShortfall(paymentMethod, cashTendered, totalDue);
 
   const handleBindCards = async (e: React.FormEvent) => {
 
@@ -402,9 +450,7 @@ export function RegistrationCounter() {
     });
     const idempotencyKey = pendingBindRef.current?.body === body
       ? pendingBindRef.current.key
-      : typeof window !== "undefined" && window.crypto?.randomUUID
-        ? window.crypto.randomUUID()
-        : `reg-${Date.now()}`;
+      : createRequestKey();
     pendingBindRef.current = { body, key: idempotencyKey };
 
     try {
@@ -421,7 +467,7 @@ export function RegistrationCounter() {
 
       if (!res.ok || !data.success) {
         if (res.status < 500 && res.status !== 429) pendingBindRef.current = null;
-        const message = typeof data.error === "string" ? data.error.replace(/^[A-Z_]+:\s*/, "") : "Card binding failed. Please retry.";
+        const message = describeApiError(res.status, data, "The cards were not activated. Check the entry, then try again.", res.headers.get("Retry-After"));
         setFormError(message);
         toast.error(message, { id: toastId });
         setIsSubmitting(false);
@@ -437,10 +483,6 @@ export function RegistrationCounter() {
       if (data.transactionId) {
         deduplicatorRef.current.add(data.transactionId);
       }
-      const cost = paymentMethod === "COMPLIMENTARY" ? 0 : cardSerials.length * CARD_PRICE;
-      setShiftCardsSold((prev) => prev + cardSerials.length);
-      setShiftCashCollected((prev) => prev + cost);
-      setVenueCardsBound((prev) => prev + data.cardsActivatedCount);
 
       setLastReceipt({
         buyerName,
@@ -448,19 +490,21 @@ export function RegistrationCounter() {
         cardsCount: data.cardsActivatedCount,
         stubsCount: data.stubsActivatedCount,
         transactionId: data.transactionId,
-        amountPaid: cost,
+        paymentMethod,
+        amountPaid: totalDue,
       });
 
       // Clear form for next purchaser
-      queuedSerialsRef.current = [];
-      lastScannedSerialRef.current = "";
-      setCardSerials([]);
+      queuedSerialsRef.current = serialsAfterSale(queuedSerialsRef.current, cardSerials);
+      setCardSerials(queuedSerialsRef.current);
       setAffiliation("");
       setBuyerName("");
       setStudentNumber("");
       setContactInfo("");
       setCashTendered("");
-      fetchRecentHistory();
+      setPaymentMethod("CASH");
+      void fetchRecentHistory();
+      void fetchDeskSummary();
     } catch (err) {
       setFormError("Connection lost. Your entry is preserved. Retry to check whether the card was activated.");
       toast.error("Network error during card registration", { id: toastId });
@@ -479,7 +523,9 @@ export function RegistrationCounter() {
       ? "Add at least one card to activate."
       : buyerName.trim().length < 2
         ? "Enter the buyer's name first."
-        : null;
+        : shortBy > 0
+          ? `Short by ₱${shortBy.toLocaleString()}.`
+          : null;
 
   return (
     <div className={`space-y-6 ${cardSerials.length > 0 ? "pb-28 lg:pb-0" : ""}`}>
@@ -502,16 +548,17 @@ export function RegistrationCounter() {
         </div>
       )}
 
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-neutral-300 bg-(--card) px-4 py-3 sm:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-neutral-300 bg-(--card) px-4 py-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
           { label: "Desk", value: isRegistrationOpen ? "Open" : "Paused", mono: false },
-          { label: "Card price", value: `₱${CARD_PRICE}`, mono: true },
-          { label: "Sold this shift", value: String(shiftCardsSold), mono: true },
-          { label: "Cash this shift", value: `₱${shiftCashCollected.toLocaleString()}`, mono: true },
-          { label: "Cards sold, all desks", value: String(venueCardsBound), mono: true },
+          { label: "Card price", value: `₱${CARD_PRICE_PESOS}`, mono: true },
+          { label: "Sold today", value: deskSummary ? String(deskSummary.today.cardsSold) : "...", mono: true },
+          { label: "Cash today", value: deskSummary ? formatAmountPaid(deskSummary.today.cash) : "...", mono: true },
+          { label: "GCash today", value: deskSummary ? formatAmountPaid(deskSummary.today.gcash) : "...", mono: true },
+          { label: "Cards sold, all desks", value: deskSummary ? String(deskSummary.venueCardsSold) : "...", mono: true },
         ].map((stat) => (
           <div key={stat.label} className="min-w-0">
-            <dt className="truncate text-xs text-neutral-600">{stat.label}</dt>
+            <dt className="text-xs text-neutral-600">{stat.label}</dt>
             <dd className={`select-text text-base font-bold text-neutral-900 ${stat.mono ? "font-mono tabular-nums" : ""}`}>{stat.value}</dd>
           </div>
         ))}
@@ -578,6 +625,7 @@ export function RegistrationCounter() {
               disabled={!isRegistrationOpen || isSubmitting}
               value={buyerName}
               onChange={(e) => setBuyerName(e.target.value)}
+              maxLength={150}
               placeholder="e.g. Juan Dela Cruz"
               required
               className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
@@ -653,6 +701,7 @@ export function RegistrationCounter() {
                   disabled={!isRegistrationOpen || isSubmitting}
                   value={contactInfo}
                   onChange={(e) => setContactInfo(e.target.value)}
+                  maxLength={200}
                   placeholder="e.g. 0917-000-0000 or email"
                   className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50 placeholder:text-neutral-500"
                 />
@@ -670,6 +719,7 @@ export function RegistrationCounter() {
                     disabled={!isRegistrationOpen || isSubmitting}
                     value={studentNumber}
                     onChange={(e) => setStudentNumber(e.target.value)}
+                    maxLength={64}
                     placeholder="e.g. 2023-12345"
                     className="w-full px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50 placeholder:text-neutral-500"
                   />
@@ -690,6 +740,7 @@ export function RegistrationCounter() {
                 disabled={!isRegistrationOpen || isSubmitting}
                 value={affiliation}
                 onChange={(e) => setAffiliation(e.target.value)}
+                maxLength={200}
                 placeholder="e.g. Industry Partner or Guest"
                 className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
               />
@@ -775,7 +826,7 @@ export function RegistrationCounter() {
             autoStart
             imageInput={false}
             onClose={() => setIsCameraOpen(false)}
-            onDecode={(text) => { normalizeAndQueueSerial(text); }}
+            onDecode={handleCameraRead}
           />
         )}
 
@@ -896,7 +947,7 @@ export function RegistrationCounter() {
                 Payment
               </span>
               <span className="font-mono text-xs text-neutral-700">
-                {cardSerials.length} card(s) × ₱{CARD_PRICE}
+                {cardSerials.length} {cardSerials.length === 1 ? "card" : "cards"} × ₱{CARD_PRICE_PESOS}
               </span>
             </div>
 
@@ -904,20 +955,20 @@ export function RegistrationCounter() {
               <div className="sm:col-span-2">
                 <p id="payment-method-label" className="block text-neutral-600 font-mono mb-1">Payment Method</p>
                 <div role="group" aria-labelledby="payment-method-label" className="grid grid-cols-3 gap-2">
-                  {(["CASH", "GCASH", "COMPLIMENTARY"] as const).map((method) => (
+                  {PAYMENT_METHODS.map((method) => (
                     <button
                       key={method}
                       type="button"
                       disabled={!isRegistrationOpen || isSubmitting}
                       aria-pressed={paymentMethod === method}
-                      onClick={() => setPaymentMethod(method)}
+                      onClick={() => { setPaymentMethod(method); setCashTendered(""); }}
                       className={`py-2 px-2 border rounded font-mono text-xs min-h-[44px] flex items-center justify-center disabled:opacity-50 touch-manipulation select-none ${
                         paymentMethod === method
                           ? "border-neutral-900 font-bold text-neutral-900"
                           : "border-neutral-300 text-neutral-700"
                       }`}
                     >
-                      {method === "COMPLIMENTARY" ? "Comp" : method}
+                      {method === "COMPLIMENTARY" ? "Free" : formatPaymentMethod(method)}
                     </button>
                   ))}
                 </div>
@@ -926,11 +977,11 @@ export function RegistrationCounter() {
               <div>
                 <p id="total-amount-due-label" className="block text-neutral-600 font-mono mb-1">Total Amount Due</p>
                 <div aria-labelledby="total-amount-due-label" className="font-mono font-bold text-sm text-neutral-900 border border-neutral-300 px-3 py-2 rounded min-h-[44px] flex items-center">
-                  ₱{paymentMethod === "COMPLIMENTARY" ? "0 (Free)" : (cardSerials.length * CARD_PRICE).toLocaleString()}
+                  {formatAmountPaid(totalDue)}{paymentMethod === "COMPLIMENTARY" ? " (Free)" : ""}
                 </div>
               </div>
 
-              <div>
+              {paymentMethod === "CASH" && <div>
                 <label htmlFor="cash-tendered-input" className="block text-neutral-600 font-mono mb-1">Cash Tendered</label>
                 <input
                   id="cash-tendered-input"
@@ -940,17 +991,21 @@ export function RegistrationCounter() {
                   disabled={!isRegistrationOpen || isSubmitting}
                   value={cashTendered}
                   onChange={(e) => setCashTendered(e.target.value.replace(/[^0-9.]/g, ""))}
-                  placeholder="e.g. 500"
+                  placeholder="Blank if exact"
                   className="w-full px-3 py-2 font-mono text-base border border-neutral-300 rounded min-h-[44px] focus:outline-none focus:border-neutral-900 disabled:opacity-50"
                 />
-              </div>
+              </div>}
             </div>
 
-            {paymentMethod === "CASH" && Number(cashTendered) > 0 && (
+            {paymentMethod === "GCASH" && (
+              <p className="text-sm text-neutral-800">Recorded only. Check the GCash payment yourself before activating.</p>
+            )}
+
+            {paymentMethod === "CASH" && Number(cashTendered) > 0 && shortBy === 0 && (
               <div className="text-xs font-mono pt-1 text-neutral-800 flex justify-between border-t border-neutral-100">
                 <span>Change to Return:</span>
                 <strong className="text-neutral-900 select-text">
-                  ₱{Math.max(0, Number(cashTendered) - cardSerials.length * CARD_PRICE).toLocaleString()}
+                  {formatAmountPaid(Number(cashTendered) - totalDue)}
                 </strong>
               </div>
             )}
@@ -997,6 +1052,9 @@ export function RegistrationCounter() {
               <> (<strong className="font-mono font-bold select-text">{lastReceipt.classFormat}</strong>)</>
             )}.
           </p>
+          <p className="text-xs text-neutral-800">
+            {formatPaymentMethod(lastReceipt.paymentMethod)}: <strong className="font-mono tabular-nums">{formatAmountPaid(lastReceipt.amountPaid)}</strong>
+          </p>
           <p className="text-xs font-mono tabular-nums text-neutral-700 select-text">
             Ref Tx: {lastReceipt.transactionId}
           </p>
@@ -1020,7 +1078,7 @@ export function RegistrationCounter() {
         </summary>
       {/* Recent Desk Registration Activity Logs */}
       <div className="border-t border-neutral-200 p-4 space-y-3">
-        {(recentTransactions.length > 0 || historySearchQuery) && (
+        {(recentTransactions.length > 0 || historySearchQuery || submittedSearch) && (
           <div className="flex gap-2">
             <input
               id="registration-activity-search"
@@ -1046,7 +1104,7 @@ export function RegistrationCounter() {
               <Search className="w-3.5 h-3.5" />
               <span>Search</span>
             </button>
-            {historySearchQuery && (
+            {(historySearchQuery || submittedSearch) && (
               <button
                 type="button"
                 onClick={() => {
@@ -1062,9 +1120,10 @@ export function RegistrationCounter() {
           </div>
         )}
 
+        {historyError && <p role="alert" className="text-sm text-neutral-900">{historyError}</p>}
         {recentTransactions.length === 0 ? (
-          <p className="text-xs text-neutral-700 font-mono text-center py-3">
-            {historySearchQuery ? "No registrations found matching your search." : "No registrations recorded yet."}
+          <p role="status" className="text-xs text-neutral-700 font-mono text-center py-3">
+            {historyError ? "" : submittedSearch ? "No registrations found matching your search." : "No registrations recorded yet."}
           </p>
         ) : (
           <div className="divide-y divide-neutral-200 overflow-x-auto max-h-[460px] overflow-y-auto">
@@ -1076,10 +1135,10 @@ export function RegistrationCounter() {
                 className="w-full text-left py-2.5 px-2 -mx-2 rounded hover:bg-neutral-50 flex items-center justify-between gap-3 text-xs transition-colors min-h-[44px] touch-manipulation"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-neutral-900 truncate select-text">
-                      {tx.buyerName}
-                    </span>
+                  <span className="block font-bold text-sm text-neutral-900 break-words select-text">
+                    {tx.buyerName}
+                  </span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 empty:hidden">
                     {/* Standardized Format: BSCS 1 A */}
                     {tx.program && (
                       <span className="font-mono font-bold text-neutral-900 border border-neutral-300 px-2 py-0.5 rounded text-xs select-text">
@@ -1169,8 +1228,12 @@ export function RegistrationCounter() {
                 <strong className="font-bold tabular-nums text-neutral-900">{selectedTxDetails.quantityBought} Bingo Card(s)</strong>
               </div>
               <div className="flex justify-between items-center text-xs">
-                <span>Total Amount (₱50/card):</span>
-                <strong className="font-bold tabular-nums text-neutral-900">₱{selectedTxDetails.quantityBought * 50}</strong>
+                <span>Payment Method:</span>
+                <strong className="font-bold text-neutral-900">{formatPaymentMethod(selectedTxDetails.paymentMethod)}</strong>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span>Amount Paid:</span>
+                <strong className="font-bold tabular-nums text-neutral-900">{formatAmountPaid(selectedTxDetails.amountPaid)}</strong>
               </div>
               <div className="flex justify-between items-center text-xs">
                 <span>Timestamp:</span>
@@ -1217,7 +1280,7 @@ export function RegistrationCounter() {
                 {cardSerials.length} {cardSerials.length === 1 ? "card" : "cards"} queued
               </p>
               <p className="text-xs font-mono text-neutral-700">
-                Due: {paymentMethod === "COMPLIMENTARY" ? "Free" : `₱${(cardSerials.length * CARD_PRICE).toLocaleString()}`}
+                Due: {paymentMethod === "COMPLIMENTARY" ? "Free" : formatAmountPaid(totalDue)}
               </p>
               {(activateBlocker || formError) && (
                 <p role="status" className="text-xs text-neutral-800 break-words">{activateBlocker ?? formError}</p>

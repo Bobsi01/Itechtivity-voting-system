@@ -14,6 +14,7 @@ import {
   readEventConfigRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+import { hasDuplicateTitles } from '@/lib/awards/titles';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { broadcastSystemConfigEvent, broadcastAuditEvent } from '@/lib/appwrite/server';
@@ -30,6 +31,9 @@ const UpdateConfigSchema = z.object({
         title: z.string().trim().min(2).max(60),
       })
     )
+    .refine((updates) => new Set(updates.map((update) => update.slotNumber)).size === updates.length, {
+      message: 'Each award slot can appear once.',
+    })
     .optional(),
 });
 
@@ -72,6 +76,13 @@ export async function POST(request: Request) {
         const awardBySlot = new Map<number, AwardRow>();
         for (const award of awards) {
           awardBySlot.set(award.slotNumber, award);
+        }
+
+        // Votes show under their award title, so two awards with one title look like one award
+        const finalTitles = new Map(awards.map((award) => [award.slotNumber, award.title]));
+        for (const item of awardUpdates) finalTitles.set(item.slotNumber, item.title);
+        if (hasDuplicateTitles([...finalTitles.values()])) {
+          return { kind: 'duplicate_title' as const };
         }
 
         for (const item of awardUpdates) {
@@ -206,6 +217,12 @@ export async function POST(request: Request) {
 
     if (outcome.kind === 'not_found') {
       return NextResponse.json({ success: false, error: 'CONFIG_NOT_FOUND' }, { status: 404 });
+    }
+    if (outcome.kind === 'duplicate_title') {
+      return NextResponse.json(
+        { success: false, error: 'DUPLICATE_AWARD_TITLE', message: 'Two awards cannot have the same title.' },
+        { status: 409 }
+      );
     }
     if (outcome.kind === 'locked') {
       return NextResponse.json(

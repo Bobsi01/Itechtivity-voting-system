@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -254,7 +255,7 @@ async function main() {
     await page.waitForFunction(
       () => {
         const text = document.body.innerText.toUpperCase();
-        return text.includes("ALREADY REDEEMED") || text.includes("REJECTED") || text.includes("DUPLICATE");
+        return text.includes("ALREADY USED") || text.includes("REJECTED") || text.includes("DUPLICATE");
       },
       { timeout: 15000 }
     );

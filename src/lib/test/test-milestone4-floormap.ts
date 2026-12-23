@@ -1,7 +1,10 @@
+import '@/lib/test/isolated-env';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { ID, Query } from "node-appwrite";
+import { MapSlotSchema } from "@/lib/booths/map-slot-schema";
+import { MAP_SLOTS } from "@/lib/booths/map-slots";
 import {
   type BoothRow,
   CORE_TABLES,
@@ -10,30 +13,27 @@ import {
 } from "@/lib/db/tablesdb";
 
 async function runMilestone4FloorMapTests() {
-  console.log("=== RUNNING MILESTONE 4: 40-BOX VENUE FLOOR MAP & SHOWCASE VERIFICATION ===");
+  console.log("=== RUNNING MILESTONE 4: 52-BOX VENUE FLOOR MAP & SHOWCASE VERIFICATION ===");
 
-  // 1. Verify 40-box slot generation and regex validation
-  console.log("1. Testing 40-box slot generation & regex validation...");
-  const slotRegex = /^BOX-(0[1-9]|[1-3][0-9]|40)$/;
+  // 1. Verify the shared slot list and its validation
+  console.log("1. Testing the 52 map slots and their validation...");
+  assert.equal(MAP_SLOTS.length, 52, "Must have exactly 52 slots");
 
-  const expectedSlots = Array.from({ length: 40 }, (_, i) => `BOX-${String(i + 1).padStart(2, "0")}`);
-  assert.equal(expectedSlots.length, 40, "Must have exactly 40 slots");
-
-  for (const slot of expectedSlots) {
-    assert.ok(slotRegex.test(slot), `Slot ${slot} must pass regex validation`);
+  for (const slot of MAP_SLOTS) {
+    assert.ok(MapSlotSchema.safeParse(slot).success, `Slot ${slot} must pass validation`);
   }
 
   // Verify invalid slot formats are strictly rejected
-  const invalidSlots = ["BOX-00", "BOX-41", "BOX-99", "BOX-1", "box-01", "SLOT-01", "BOX-400", ""];
+  const invalidSlots = ["BOX-00", "BOX-53", "BOX-99", "BOX-1", "box-01", "SLOT-01", "BOX-400", ""];
   for (const invalid of invalidSlots) {
-    assert.equal(slotRegex.test(invalid), false, `Invalid slot '${invalid}' must be rejected by regex`);
+    assert.equal(MapSlotSchema.safeParse(invalid).success, false, `Invalid slot '${invalid}' must be rejected`);
   }
 
   // Row distribution verification
-  const row1 = expectedSlots.slice(0, 10);
-  const row2 = expectedSlots.slice(10, 20);
-  const row3 = expectedSlots.slice(20, 30);
-  const row4 = expectedSlots.slice(30, 40);
+  const row1 = MAP_SLOTS.slice(0, 10);
+  const row2 = MAP_SLOTS.slice(10, 20);
+  const row3 = MAP_SLOTS.slice(20, 30);
+  const row4 = MAP_SLOTS.slice(30, 40);
 
   assert.equal(row1[0], "BOX-01");
   assert.equal(row1[9], "BOX-10");
@@ -43,7 +43,7 @@ async function runMilestone4FloorMapTests() {
   assert.equal(row3[9], "BOX-30");
   assert.equal(row4[0], "BOX-31");
   assert.equal(row4[9], "BOX-40");
-  console.log("   40-box geometry & regex assertions passed.");
+  console.log("   52-box geometry & validation assertions passed.");
 
   // 2. Test Database Persistence & Collision Verification
   console.log("2. Testing DB slot collision & assignment lifecycle...");

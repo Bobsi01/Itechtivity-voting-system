@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "src/app/api/**, src/middleware.ts, src/lib/auth/**, src/lib/crypto/**, src/lib/db/**, src/lib/security/**, src/lib/appwrite/**, src/lib/audit/**, functions/**, next.config.ts, appwrite.config.json"
+description: "Security and anti-fraud policy: HMAC verification, atomic redemption, idempotency, route access, database permissions, validation, and approval boundaries."
+---
+
 # Security and Anti-Fraud Rules
 
 This file is the single authoritative home for security policy. It states invariants; step-by-step procedures and code live in the [qr-crypto-idempotency](../skills/qr-crypto-idempotency/SKILL.md), [nextjs-app-router](../skills/nextjs-app-router/SKILL.md), and [appwrite-cloud](../skills/appwrite-cloud/SKILL.md) skills.

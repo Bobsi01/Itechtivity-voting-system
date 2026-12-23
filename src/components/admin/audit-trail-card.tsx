@@ -13,6 +13,8 @@ import {
   Copy,
 } from "lucide-react";
 import { staffButton } from "@/components/staff/staff-ui";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
 import { toast } from "sonner";
 import { subscribeToAuditEvents, subscribeToVoteEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
 
@@ -133,6 +135,10 @@ function getShortSummary(log: AuditLogItem): string {
       return code ? `Configured booth ${code}` : "Booth configured";
     }
 
+    // The logo is stored before the booth is saved, so the entry cannot name the booth
+    case "ADMIN_BOOTH_LOGO_UPLOAD":
+      return "Uploaded a booth logo";
+
     case "ADMIN_PROGRAM_UPSERT":
       return "Degree programs updated";
 
@@ -211,7 +217,7 @@ export function AuditTrailCard() {
         search,
       });
 
-      const res = await fetch(`/api/admin/audit-logs?${query.toString()}`);
+      const res = await staffFetch(`/api/admin/audit-logs?${query.toString()}`);
       const data = await res.json();
 
       if (res.ok && data.success) {
@@ -219,7 +225,7 @@ export function AuditTrailCard() {
         setTotalPages(data.pagination.totalPages);
         setTotalCount(data.pagination.totalCount);
       } else {
-        toast.error("Failed to load audit logs");
+        toast.error(describeApiError(res.status, data, "Could not load the audit trail. Try again.", res.headers.get("Retry-After")));
       }
     } catch {
       toast.error("Network error loading audit trail");

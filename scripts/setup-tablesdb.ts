@@ -11,6 +11,8 @@ import {
   getCoreDatabaseId,
   isNotFoundError,
 } from '../src/lib/db/tablesdb';
+import appwriteManifest from '../appwrite.config.json';
+import { assertWriteTarget, loadScriptEnv } from './lib/live-project-guard';
 
 interface ConfigColumn {
   key: string;
@@ -48,27 +50,16 @@ interface AppwriteConfig {
 const SCHEMA_POLL_INTERVAL_MS = 350;
 const SCHEMA_POLL_MAX_ATTEMPTS = 60;
 
-export function loadDotEnv(): void {
+/** Loads the script settings and stops before any client exists if the target is live without --live. */
+export function prepareWriteTarget(): void {
 
-  const envPath = path.join(process.cwd(), '.env');
-  if (!fs.existsSync(envPath)) {
-    return;
-  }
-
-  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const equalsIndex = trimmed.indexOf('=');
-    if (!trimmed || trimmed.startsWith('#') || equalsIndex === -1) {
-      continue;
-    }
-
-    const key = trimmed.slice(0, equalsIndex).trim();
-    const value = trimmed.slice(equalsIndex + 1).trim().replace(/^["']|["']$/g, '');
-    if (!process.env[key]) {
-      process.env[key] = value;
-    }
-  }
+  const allowLive = process.argv.includes('--live');
+  loadScriptEnv(allowLive);
+  assertWriteTarget({
+    projectId: process.env.APPWRITE_PROJECT_ID,
+    liveProjectId: appwriteManifest.projectId,
+    allowLive,
+  });
 }
 
 function delay(ms: number): Promise<void> {
@@ -198,7 +189,7 @@ function mapOrders(orders?: Array<'ASC' | 'DESC'>): OrderBy[] | undefined {
 
 export async function ensureCoreTablesDbSchema(): Promise<void> {
 
-  loadDotEnv();
+  prepareWriteTarget();
 
   const endpoint = process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1';
   const projectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
@@ -211,6 +202,8 @@ export async function ensureCoreTablesDbSchema(): Promise<void> {
   const configPath = path.join(process.cwd(), 'appwrite.config.json');
   const rawConfig = fs.readFileSync(configPath, 'utf8');
   const config = JSON.parse(rawConfig) as AppwriteConfig;
+
+  console.log(`[TablesDB Setup] Target project: ${projectId}`);
 
   const client = new Client()
     .setEndpoint(endpoint)

@@ -132,7 +132,9 @@
         { "key": "affiliation", "type": "string", "size": 255, "required": false, "default": null, "array": false },
         { "key": "contactInfo", "type": "string", "size": 255, "required": false, "default": null, "array": false },
         { "key": "quantityBought", "type": "integer", "required": true, "array": false },
-        { "key": "cardSerialsText", "type": "string", "size": 4000, "required": false, "default": null, "array": false }
+        { "key": "cardSerialsText", "type": "string", "size": 4000, "required": false, "default": null, "array": false },
+        { "key": "paymentMethod", "type": "enum", "elements": ["CASH", "GCASH", "COMPLIMENTARY"], "required": false, "default": null, "array": false },
+        { "key": "amountPaid", "type": "integer", "required": false, "default": null, "array": false }
       ],
       "indexes": [
         { "key": "idx_reg_tx_user_id", "type": "key", "columns": ["processedByUserId"], "orders": ["ASC"] },

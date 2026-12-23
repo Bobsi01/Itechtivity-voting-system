@@ -110,7 +110,9 @@ export function CardValidator() {
         lastValidatedCodeRef.current = trimmed;
       } else {
         const errorText =
-          data.message ||
+          response.status === 413
+            ? "That code is too long. Check it and try again."
+            : data.message ||
           (response.status === 429
             ? "Rate limit exceeded. Please wait a moment before trying again."
             : response.status === 404
@@ -208,6 +210,7 @@ export function CardValidator() {
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder="B27-B01-0001"
+                maxLength={200}
                 autoCapitalize="characters"
                 autoComplete="off"
                 spellCheck="false"

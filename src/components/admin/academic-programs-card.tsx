@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { BookOpen, ChevronDown, Plus, Trash2, Check, RefreshCw, X } from "lucide-react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { ConfirmDialog, staffButton } from "@/components/staff/staff-ui";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
 import { toast } from "sonner";
 
 interface AcademicProgramItem {
@@ -18,6 +20,7 @@ export function AcademicProgramsCard() {
 
   const [programs, setPrograms] = useState<AcademicProgramItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasLoadError, setHasLoadError] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [programToDelete, setProgramToDelete] = useState<{ id: string; code: string } | null>(null);
 
@@ -29,12 +32,16 @@ export function AcademicProgramsCard() {
 
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/programs");
+      const res = await staffFetch("/api/admin/programs");
       const data = await res.json();
       if (res.ok && data.success && Array.isArray(data.programs)) {
         setPrograms(data.programs);
+        setHasLoadError(false);
+      } else {
+        setHasLoadError(true);
       }
     } catch (err) {
+      setHasLoadError(true);
       console.warn("Failed to fetch programs:", err);
     } finally {
       setIsLoading(false);
@@ -59,7 +66,7 @@ export function AcademicProgramsCard() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch("/api/admin/programs", {
+      const res = await staffFetch("/api/admin/programs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -77,7 +84,7 @@ export function AcademicProgramsCard() {
         setNewName("");
         fetchPrograms();
       } else {
-        toast.error(data.error || "Failed to create program");
+        toast.error(describeApiError(res.status, data, "Use 2 to 15 characters for the code and 2 to 100 for the name.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       toast.error("Network error creating program");
@@ -89,7 +96,7 @@ export function AcademicProgramsCard() {
   const handleToggleActive = async (id: string, currentStatus: boolean) => {
 
     try {
-      const res = await fetch("/api/admin/programs", {
+      const res = await staffFetch("/api/admin/programs", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, isActive: !currentStatus }),
@@ -100,7 +107,7 @@ export function AcademicProgramsCard() {
         toast.success(`Program status updated`);
         fetchPrograms();
       } else {
-        toast.error("Failed to update status");
+        toast.error(describeApiError(res.status, data, "The program was not changed. Try again.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       toast.error("Network error updating program");
@@ -110,7 +117,7 @@ export function AcademicProgramsCard() {
   const handleDeleteProgram = async (id: string, code: string) => {
 
     try {
-      const res = await fetch(`/api/admin/programs?id=${id}`, {
+      const res = await staffFetch(`/api/admin/programs?id=${id}`, {
         method: "DELETE",
       });
 
@@ -119,7 +126,7 @@ export function AcademicProgramsCard() {
         toast.success(`Program ${code} deleted`);
         fetchPrograms();
       } else {
-        toast.error("Failed to delete program");
+        toast.error(describeApiError(res.status, data, "The program was not deleted. Try again.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       toast.error("Network error deleting program");
@@ -167,8 +174,12 @@ export function AcademicProgramsCard() {
                 onChange={(e) => setNewCode(e.target.value.toUpperCase())}
                 placeholder="e.g. BSCS"
                 required
+                minLength={2}
+                maxLength={15}
+                aria-describedby="academic-programs-code-hint"
                 className="w-full px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
+              <p id="academic-programs-code-hint" className="text-xs text-neutral-600">2 to 15 characters</p>
             </div>
 
             <div className="space-y-1 sm:col-span-2">
@@ -183,6 +194,8 @@ export function AcademicProgramsCard() {
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="e.g. BS in Computer Science"
                 required
+                minLength={2}
+                maxLength={100}
                 className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
             </div>
@@ -216,8 +229,10 @@ export function AcademicProgramsCard() {
           </div>
 
           {programs.length === 0 ? (
-            <div className="p-8 text-center text-sm text-neutral-700">
-              No programs yet. Add one so the desk can pick it.
+            <div role="status" className="p-8 text-center text-sm text-neutral-700">
+              {hasLoadError
+                ? "Could not load programs. Refresh to try again."
+                : isLoading ? "Loading programs..." : "No programs yet. Add one so the desk can pick it."}
             </div>
           ) : (
             <div className="divide-y divide-neutral-200">

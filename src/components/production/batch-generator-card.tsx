@@ -5,6 +5,8 @@ import { Printer, ArrowRight, Crosshair } from "lucide-react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
 
 interface BatchGeneratorCardProps {
   onBatchGenerated: () => void;
@@ -46,7 +48,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
     );
 
     try {
-      const res = await fetch("/api/production/generate", {
+      const res = await staffFetch("/api/production/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ totalCards: Number(cardCount) }),
@@ -55,7 +57,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        toast.error(data.error || "Batch generation failed", { id: toastId });
+        toast.error(describeApiError(res.status, data, "Batch generation failed", res.headers.get("Retry-After")), { id: toastId });
         setIsGenerating(false);
         return;
       }

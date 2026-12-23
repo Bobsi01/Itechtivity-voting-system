@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -533,7 +534,7 @@ async function runBrowserQaSuite() {
     await page.waitForFunction(
       () => {
         const text = document.body.innerText.toUpperCase();
-        return text.includes('ALREADY REDEEMED') || text.includes('REJECTED') || text.includes('DUPLICATE');
+        return text.includes('ALREADY USED') || text.includes('REJECTED') || text.includes('DUPLICATE');
       },
       { timeout: 10000 }
     );

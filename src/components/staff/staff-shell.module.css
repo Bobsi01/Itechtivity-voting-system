@@ -31,15 +31,16 @@
 .wordmark { font-size: 13px; color: var(--on-field); }
 
 .title {
+  display: -webkit-box;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   margin-top: 4px;
   font-family: var(--font-display), sans-serif;
   font-size: 22px;
   font-weight: 850;
   font-stretch: 72%;
   line-height: 1.05;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .actions {
@@ -99,6 +100,8 @@
   touch-action: manipulation;
 }
 .tabs a:hover { border-color: var(--card); color: var(--card); }
+/* The strip scrolls and would cut off an outer ring, so focus is drawn inside the tab. */
+.tabs a:focus-visible { outline-offset: -3px; box-shadow: inset 0 0 0 6px var(--spot); }
 .tabs a[aria-current="page"] {
   border-color: var(--paper);
   background: var(--paper);

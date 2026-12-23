@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '@/lib/test/isolated-env';
 import assert from 'node:assert';
 import { ID, Query } from 'node-appwrite';
 import {
@@ -23,6 +23,7 @@ import {
   listAllRows,
 } from '@/lib/db/tablesdb';
 import { signSession } from '@/lib/auth/session';
+import { buildScopedIdempotencyKey, deriveIdempotencyRowId } from '@/lib/security/idempotency';
 import { encodeStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-tokens';
 import { POST as postAdminConfig } from '@/app/api/admin/config/route';
 import { POST as postRegistrationBind } from '@/app/api/registration/bind/route';
@@ -679,10 +680,20 @@ async function runRegistrationLifecycleGateVerification(): Promise<void> {
       rowId: testBatch.$id,
     });
 
+    // Delete only this run's receipts: a time-based purge would also remove receipts that other
+    // clients still need for safe retries
+    const testReceiptIds = [
+      buildScopedIdempotencyKey(`reg:${regUser.id}`, `test-gate-pause-${runId}`),
+      buildScopedIdempotencyKey(`reg:${regUser.id}`, `test-gate-open-${runId}`),
+      buildScopedIdempotencyKey(boothRecord.$id, `test-vote-unsold-${runId}`),
+      buildScopedIdempotencyKey(boothRecord.$id, `test-vote-act-${runId}`),
+      buildScopedIdempotencyKey(boothRecord.$id, `test-vote-dup-${runId}`),
+    ].map(deriveIdempotencyRowId);
+
     await tablesDB.deleteRows({
       databaseId,
       tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
-      queries: [Query.greaterThanEqual('$createdAt', testStartIso)],
+      queries: [Query.equal('$id', testReceiptIds)],
     });
 
     await tablesDB.deleteRows({

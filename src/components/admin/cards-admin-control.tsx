@@ -10,6 +10,8 @@ export function CardsAdminControl() {
   const [activeInspectedSerial, setActiveInspectedSerial] = useState<string | null>(null);
   const [awards, setAwards] = useState<AwardSlotMeta[] | undefined>(undefined);
 
+  const [batchRefreshKey, setBatchRefreshKey] = useState(0);
+
   const inspectorRef = useRef<HTMLElement>(null);
 
   // On one-column screens the inspector sits above the batch list, so bring it into view.
@@ -34,6 +36,11 @@ export function CardsAdminControl() {
     setActiveInspectedSerial(serial);
   }, []);
 
+  const handleStatusChanged = useCallback(() => {
+
+    setBatchRefreshKey((key) => key + 1);
+  }, []);
+
   const handleAwardsLoaded = useCallback((loadedAwards: AwardSlotMeta[]) => {
 
     if (loadedAwards.length > 0) {
@@ -49,6 +56,7 @@ export function CardsAdminControl() {
           selectedSerial={selectedSerial}
           onClearSelectedSerial={handleClearSelectedSerial}
           onCardInspected={handleCardInspected}
+          onStatusChanged={handleStatusChanged}
           defaultAwards={awards}
         />
       </section>
@@ -57,6 +65,7 @@ export function CardsAdminControl() {
         <BatchActivationCard
           onCardSelect={handleCardSelect}
           selectedSerial={activeInspectedSerial}
+          refreshKey={batchRefreshKey}
           onAwardsLoaded={handleAwardsLoaded}
         />
       </section>
