@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadBoothLogoFromAppwrite } from '@/lib/appwrite/server';
+import type { BoothRow } from '@/lib/db/tablesdb';
 
 const MAX_LOGO_BYTES = 3 * 1024 * 1024;
 const MAX_TOTAL_LOGO_BYTES = 16 * 1024 * 1024;
@@ -124,4 +125,10 @@ export async function loadPrintableBoothLogos(booths: BoothLogoSource[]): Promis
   }
 
   return logos;
+}
+
+/** Logos for a whole batch, shared by the first render and every rebuild so both print the same card. */
+export async function loadAllPrintableBoothLogos(booths: BoothRow[]): Promise<Record<string, Buffer>> {
+
+  return loadPrintableBoothLogos(booths.filter((booth) => Boolean(booth.logoUrl)));
 }

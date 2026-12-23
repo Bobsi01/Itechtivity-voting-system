@@ -10,11 +10,13 @@ import {
   listAllRows,
   type AwardRow,
   type BingoCardRow,
+  type BoothRow,
   type PdfBatchRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { downloadBatchPdfFromAppwrite } from '@/lib/appwrite/server';
 import { generateA4BingoPdfBuffer } from '@/lib/pdf/a4-sheet-renderer';
+import { loadAllPrintableBoothLogos } from '@/lib/pdf/booth-logos';
 
 interface RouteContext {
   params: Promise<{
@@ -26,7 +28,8 @@ interface RouteContext {
  * SEC-03: Authenticated PDF file delivery route.
  * Restricts access exclusively to PRODUCTION and ADMIN roles.
  * Guards against directory traversal via strict regex validation.
- * Falls back to Appwrite Cloud Storage or deterministic HMAC regeneration when ephemeral disk is empty.
+ * Serves the PDF from Appwrite Storage, else rebuilds it from the batch record with the same HMAC
+ * signatures and booth logos. A rebuild is never written to disk.
  */
 export async function GET(request: Request, context: RouteContext) {
 
@@ -91,41 +94,33 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ success: false, error: 'BATCH_NOT_READY' }, { status: 409 });
   }
 
-  if (fs.existsSync(resolvedPath)) {
+  // Storage holds the PDF rendered for this batch. A local file with the same name can be left over
+  // from an earlier database, so it only counts for a development batch that was never uploaded.
+  if (batchRecord.fileId) {
+    fileBuffer = await downloadBatchPdfFromAppwrite(batchRecord.fileId);
+  } else if (process.env.NODE_ENV === 'development' && fs.existsSync(resolvedPath)) {
     fileBuffer = fs.readFileSync(resolvedPath);
-  } else {
-    // Fallback 1: Appwrite Cloud Storage if local ephemeral disk was cleared
-    if (batchRecord.fileId) {
-      fileBuffer = await downloadBatchPdfFromAppwrite(batchRecord.fileId);
-    }
+  }
 
-    // Fallback 2: Deterministic vector PDF regeneration from database batch parameters
-    if (!fileBuffer && process.env.EVENT_HMAC_SECRET) {
-      const awards = await listAllRows<AwardRow>(CORE_TABLES.AWARDS, [
-        Query.orderAsc('slotNumber'),
-      ]);
+  if (!fileBuffer && process.env.EVENT_HMAC_SECRET) {
+    // Deterministic vector PDF regeneration from database batch parameters
+    const [awards, booths] = await Promise.all([
+      listAllRows<AwardRow>(CORE_TABLES.AWARDS, [Query.orderAsc('slotNumber')]),
+      listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')]),
+    ]);
 
-      const rendered = await generateA4BingoPdfBuffer({
-        batchNumber: batchRecord.batchNumber,
-        startCardNumber: 1,
-        totalCards: batchRecord.totalCards,
-        awardsList: awards
-          .slice(0, 6)
-          .map((a) => ({ slotNumber: a.slotNumber, title: a.title })),
-        secretKey: process.env.EVENT_HMAC_SECRET,
-      });
+    const rendered = await generateA4BingoPdfBuffer({
+      batchNumber: batchRecord.batchNumber,
+      startCardNumber: 1,
+      totalCards: batchRecord.totalCards,
+      awardsList: awards
+        .slice(0, 6)
+        .map((a) => ({ slotNumber: a.slotNumber, title: a.title })),
+      secretKey: process.env.EVENT_HMAC_SECRET,
+      boothLogos: await loadAllPrintableBoothLogos(booths),
+    });
 
-      fileBuffer = rendered.buffer;
-
-      try {
-        if (!fs.existsSync(storageDir)) {
-          fs.mkdirSync(storageDir, { recursive: true });
-        }
-        fs.writeFileSync(resolvedPath, fileBuffer);
-      } catch (cacheErr) {
-        console.warn('PDF cache write skipped on stateless container:', cacheErr);
-      }
-    }
+    fileBuffer = rendered.buffer;
   }
 
   if (!fileBuffer) {
