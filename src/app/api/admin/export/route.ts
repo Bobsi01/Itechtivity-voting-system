@@ -2,13 +2,17 @@ import { NextResponse } from 'next/server';
 import { Query } from 'node-appwrite';
 import { z } from 'zod';
 import {
+  CardStatus,
   CORE_TABLES,
   listAllRows,
+  StubStatus,
   type AuditLogRow,
   type AwardRow,
+  type BingoCardRow,
   type BoothAwardTallyRow,
   type BoothRow,
   type RegistrationTransactionRow,
+  type TicketStubRow,
   type UserRow,
   type VoteRow,
 } from '@/lib/db/tablesdb';
@@ -17,6 +21,7 @@ import { rankByVotes } from '@/lib/awards/standings';
 import { buildCsv } from '@/lib/export/csv';
 import { formatPaymentMethod } from '@/lib/registration/payment';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { formatFileTimestamp } from '@/lib/export/file-timestamp';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
 
 export async function GET(request: Request) {
@@ -43,7 +48,7 @@ export async function GET(request: Request) {
   if (!z.enum(['standings', 'votes', 'registrations', 'audit']).safeParse(type).success) {
     return NextResponse.json({ success: false, error: 'INVALID_EXPORT_TYPE' }, { status: 400 });
   }
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const timestamp = formatFileTimestamp(new Date());
   await recordAuditLog({
     userId: session.userId,
     actorName: session.fullName,
@@ -128,8 +133,9 @@ export async function GET(request: Request) {
   }
 
   if (type === 'votes') {
-    const [votes, booths, awards, users] = await Promise.all([
+    const [votes, voidedStubs, booths, awards, users] = await Promise.all([
       listAllRows<VoteRow>(CORE_TABLES.VOTES, [Query.orderAsc('scannedAt')]),
+      listAllRows<TicketStubRow>(CORE_TABLES.TICKET_STUBS, [Query.equal('status', StubStatus.VOID), Query.select(['$id'])]),
       listAllRows<BoothRow>(CORE_TABLES.BOOTHS),
       listAllRows<AwardRow>(CORE_TABLES.AWARDS),
       listAllRows<UserRow>(CORE_TABLES.USERS),
@@ -138,6 +144,7 @@ export async function GET(request: Request) {
     const boothMap = new Map(booths.map((b) => [b.$id, b]));
     const awardMap = new Map(awards.map((a) => [a.$id, a]));
     const userMap = new Map(users.map((u) => [u.$id, u]));
+    const voidedStubIds = new Set(voidedStubs.map((stub) => stub.$id));
 
     const headerRow = [
       'Vote ID',
@@ -149,6 +156,7 @@ export async function GET(request: Request) {
       'Award Slot',
       'Award Title',
       'Scanned By User',
+      'Counted',
     ];
 
     const rows = votes.map((v) => {
@@ -166,6 +174,7 @@ export async function GET(request: Request) {
         award?.slotNumber ?? '',
         v.awardTitle || award?.title || '',
         scanner?.fullName || '',
+        voidedStubIds.has(v.ticketStubId) ? 'No, card voided' : 'Yes',
       ];
     });
 
@@ -181,14 +190,23 @@ export async function GET(request: Request) {
   }
 
   if (type === 'registrations') {
-    const [transactions, users] = await Promise.all([
+    const [transactions, users, voidedCards] = await Promise.all([
       listAllRows<RegistrationTransactionRow>(CORE_TABLES.REGISTRATION_TRANSACTIONS, [
         Query.orderDesc('$createdAt'),
       ]),
       listAllRows<UserRow>(CORE_TABLES.USERS),
+      listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [
+        Query.equal('status', CardStatus.VOID),
+        Query.select(['$id', 'cardSerial', 'transactionId']),
+      ]),
     ]);
 
     const userMap = new Map(users.map((u) => [u.$id, u]));
+    const voidedSerialsBySale = new Map<string, string[]>();
+    for (const card of voidedCards) {
+      if (!card.transactionId) continue;
+      voidedSerialsBySale.set(card.transactionId, [...(voidedSerialsBySale.get(card.transactionId) ?? []), card.cardSerial]);
+    }
 
     const headerRow = [
       'Transaction ID',
@@ -205,6 +223,7 @@ export async function GET(request: Request) {
       'Processed By Desk Officer',
       'Payment Method',
       'Amount Paid (PHP)',
+      'Voided Card Serials',
     ];
 
     const rows = transactions.map((t) => {
@@ -225,6 +244,7 @@ export async function GET(request: Request) {
         clerk?.fullName || '',
         formatPaymentMethod(t.paymentMethod),
         t.amountPaid ?? 'Not recorded',
+        voidedSerialsBySale.get(t.$id)?.sort().join(', ') ?? '',
       ];
     });
 
@@ -245,7 +265,7 @@ export async function GET(request: Request) {
     ]);
 
     const headerRow = [
-      'Timestamp',
+      'Timestamp (UTC)',
       'Action',
       'Resource',
       'Actor Name',

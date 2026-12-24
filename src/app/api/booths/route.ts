@@ -15,6 +15,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { getAwardsCached } from '@/lib/cache/reference-data';
+import { dropVoidedVotes } from '@/lib/cards/voided-votes';
 
 const BoothIdSchema = z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/);
 
@@ -82,6 +83,8 @@ async function buildDetailedBoothTally(boothId: string) {
   }
 
   awardTallies.sort((a, b) => a.slotNumber - b.slotNumber);
+  // Votes of voided cards are out of the tallies, so they leave the history too.
+  const countedVotes = await dropVoidedVotes(recentVotesResult.rows);
 
   return {
     id: booth.$id,
@@ -92,7 +95,7 @@ async function buildDetailedBoothTally(boothId: string) {
     logoUrl: booth.logoUrl,
     totalVotes,
     awardTallies,
-    recentScans: recentVotesResult.rows.map((v) => {
+    recentScans: countedVotes.map((v) => {
       const award = awardsMap.get(v.awardId);
       return {
         stubSerial: v.stubSerial || 'N/A',

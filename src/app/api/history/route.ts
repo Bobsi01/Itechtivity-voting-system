@@ -16,6 +16,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 import { getAwardsCached } from '@/lib/cache/reference-data';
+import { dropVoidedVotes } from '@/lib/cards/voided-votes';
 
 async function getBatchSerialRange(batchId: string): Promise<string> {
 
@@ -48,7 +49,7 @@ async function getBatchSerialRange(batchId: string): Promise<string> {
   const firstSerial = firstResult.rows[0]?.cardSerial;
   const lastSerial = lastResult.rows[0]?.cardSerial;
 
-  return firstSerial && lastSerial ? `${firstSerial} — ${lastSerial}` : 'N/A';
+  return firstSerial && lastSerial ? `${firstSerial} - ${lastSerial}` : 'N/A';
 }
 
 export async function GET(request: Request) {
@@ -163,10 +164,11 @@ export async function GET(request: Request) {
           ...voteFilterQueries,
           Query.orderDesc('scannedAt'),
         ]);
-        displayedVotes = allMatchingVotes.slice(0, 200);
-        totalVotesScanned = allMatchingVotes.length;
+        const countedVotes = await dropVoidedVotes(allMatchingVotes);
+        displayedVotes = countedVotes.slice(0, 200);
+        totalVotesScanned = countedVotes.length;
 
-        for (const v of allMatchingVotes) {
+        for (const v of countedVotes) {
           const title = v.awardTitle || awardMap.get(v.awardId)?.title || 'Unknown Award';
           awardCounts[title] = (awardCounts[title] || 0) + 1;
         }
@@ -198,6 +200,7 @@ export async function GET(request: Request) {
           });
           displayedVotes.push(...secondPage.rows);
         }
+        displayedVotes = await dropVoidedVotes(displayedVotes);
 
         for (const tally of tallies) {
           if (tally.voteCount > 0) {
