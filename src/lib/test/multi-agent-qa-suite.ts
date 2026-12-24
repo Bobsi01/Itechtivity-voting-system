@@ -603,6 +603,12 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       );
       preset?.click();
     });
+    // The button stays off until the batch history says whether another batch is being made.
+    await waitForUiCondition(page, () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).some(
+        (button) => (button.textContent || "").includes("Generate PDF") && !button.disabled
+      )
+    );
     await clickButtonByText(page, "Generate PDF", true);
 
     console.log("  Rendering 4-card vector PDF batch...");
@@ -777,7 +783,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       page,
       () => {
         const pageText = document.body.innerText.toUpperCase();
-        return pageText.includes("NOT A VALID VOTE STUB");
+        return pageText.includes("SCAN REJECTED") && pageText.includes("B27-B01-9999-S1");
       },
       10000
     );
