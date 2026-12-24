@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useId } from "react";
 import { ChevronDown, Search, Check, X } from "lucide-react";
+import { matchesSearch } from "@/lib/ui/search";
 
 export interface ProgramOption {
   code: string;
