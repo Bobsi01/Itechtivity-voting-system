@@ -25,10 +25,91 @@ export interface VersionRelease {
 
 export const SYSTEM_RELEASES: VersionRelease[] = [
   {
+    version: "V1.0.139",
+    releaseDate: "December 24, 2026",
+    title: "Voided Cards, Safer Scanning & Booth Accounts",
+    isLatest: true,
+    majorHighlights: [
+      "Votes from a voided card no longer count. Restoring the card brings them back.",
+      "The booth camera waits until one stub is alone in view, so it does not pick a neighbour.",
+      "Administrators can remove a teammate's booth account.",
+      "An ended session no longer loses what a booth or sales desk typed.",
+    ],
+    minorChanges: [
+      {
+        description: "Votes from a voided card no longer count, and restoring the card brings them back",
+        points: 4,
+        type: "fix",
+      },
+      {
+        description: "Administrators can remove a teammate's booth account, which signs that person out at once",
+        points: 3,
+        type: "feature",
+      },
+      {
+        description: "Booth logos must be real PNG or JPEG files, and a failed upload is reported instead of saved",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "The booth camera reads only the square on screen and accepts a stub only when it is the only code in view",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Booth and desk entries survive an ended session, and a refused stub says why and what to do next",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Production warns about logos that will not print and asks before starting a second batch",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Unsaved booth details survive switching tabs, leaving the page asks first, and duplicate program names are refused",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "The card checker says when all six stubs are used or voting is closed",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "The awards screen warns while voting is open and is easier to read from a distance",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Audit entries name what changed, and phone lists show whole serial ranges and names",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Too many wrong passwords now lock sign-in for 2 minutes instead of 5",
+        points: 1,
+        type: "feature",
+      },
+      {
+        description: "Keyboard focus returns to an event switch after it saves",
+        points: 1,
+        type: "fix",
+      },
+    ],
+    contributors: [
+      {
+        name: "Daniel",
+        githubUsername: "ItsMeYourNightmare",
+        role: "Repository Owner & Lead Systems Architect",
+      },
+    ],
+  },
+  {
     version: "V1.0.111",
     releaseDate: "December 23, 2026",
     title: "Clear Results, Payments & Scanning",
-    isLatest: true,
+    isLatest: false,
     majorHighlights: [
       "Tied booths share a place on the awards screen, so the organizers can see the tie and decide.",
       "Every card sale records cash, GCash or free, and the desk totals survive a reload.",
