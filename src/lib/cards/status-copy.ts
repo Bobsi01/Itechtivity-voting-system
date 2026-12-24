@@ -13,7 +13,7 @@ export function describeCardStatus(
 ): CardStatusCopy {
 
   if (status === 'VOID') {
-    return { label: 'Void', detail: 'Event staff cancelled this card. None of its stubs can be used.' };
+    return { label: 'Void', detail: 'Event staff cancelled this card. None of its stubs can be used. Ask at the registration counter.' };
   }
 
   if (status === 'GENERATED') {

@@ -417,51 +417,54 @@ export function AuditTrailCard() {
           {selectedLog ? (
             <div className="border border-neutral-300 rounded-lg p-4 sm:p-5 bg-white flex flex-col justify-between">
               {/* Header */}
-              <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3 flex-shrink-0">
-                <div className="min-w-0 space-y-1">
-                  {/* Mobile Back Button */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLog(null)}
-                    className="lg:hidden flex items-center gap-1 text-xs font-semibold text-neutral-700 hover:text-neutral-900 pb-1 touch-manipulation min-h-[44px]"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Back to list</span>
-                  </button>
+              <div className="space-y-1 border-b border-neutral-200 pb-3 flex-shrink-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    {/* Mobile Back Button */}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLog(null)}
+                      className="lg:hidden flex items-center gap-1 text-xs font-semibold text-neutral-700 hover:text-neutral-900 pb-1 touch-manipulation min-h-[44px]"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>Back to list</span>
+                    </button>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900 select-text">
-                      {selectedLog.action}
-                    </span>
-                    <span className="font-mono text-xs border border-neutral-300 px-2 py-0.5 rounded text-neutral-700">
-                      {getResourceLabel(selectedLog.resource)}
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900 select-text">
+                        {selectedLog.action}
+                      </span>
+                      <span className="font-mono text-xs border border-neutral-300 px-2 py-0.5 rounded text-neutral-700">
+                        {getResourceLabel(selectedLog.resource)}
+                      </span>
+                    </div>
                   </div>
-                  <h3 ref={detailHeadingRef} tabIndex={-1} className="break-words text-base font-semibold text-neutral-900 focus:outline-none">
-                    {getShortSummary(selectedLog)}
-                  </h3>
-                </div>
 
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCopyJson}
-                    className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
-                    title="Copy payload JSON"
-                    aria-label="Copy payload JSON"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLog(null)}
-                    className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
-                    title="Close details"
-                    aria-label="Close details"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleCopyJson}
+                      className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
+                      title="Copy payload JSON"
+                      aria-label="Copy payload JSON"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLog(null)}
+                      className="p-2 border border-neutral-300 hover:border-neutral-900 rounded text-neutral-700 hover:text-neutral-900 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors touch-manipulation select-none"
+                      title="Close details"
+                      aria-label="Close details"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
+                {/* Full width, so an account email fits on one line on a phone */}
+                <h3 ref={detailHeadingRef} tabIndex={-1} className="break-words text-base font-semibold text-neutral-900 focus:outline-none">
+                  {getShortSummary(selectedLog)}
+                </h3>
               </div>
 
               {/* Inspector Body */}

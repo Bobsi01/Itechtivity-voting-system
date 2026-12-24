@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, AlertCircle, ChevronDown, Eye, EyeOff, Loader2 }
 import { toast } from "sonner";
 import { z } from "zod";
 import { AccountRoleSchema, getLoginDestination, isOtherRolePortal } from "@/lib/auth/redirect";
-import { describeApiError } from "@/lib/http/api-error";
+import { describeSignInError } from "@/lib/http/api-error";
 import { Wordmark } from "@/components/public/wordmark";
 import theme from "@/components/public/public-theme.module.css";
 import { EVENT_DETAILS } from "@/lib/event/details";
@@ -142,10 +142,7 @@ function LoginForm() {
       const body: unknown = await res.json().catch(() => null);
       const result = LoginResponseSchema.safeParse(body);
       if (!res.ok || !result.success) {
-        // A 401 here means wrong credentials, not an ended session.
-        setError(res.status === 401
-          ? "Email or password is incorrect."
-          : describeApiError(res.status, body, "Unable to sign in. Check your entry and try again.", res.headers.get("Retry-After")));
+        setError(describeSignInError(res.status, body, res.headers.get("Retry-After")));
         return;
       }
       toast.success(`Welcome, ${result.data.user.fullName}`);

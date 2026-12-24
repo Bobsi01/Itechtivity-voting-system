@@ -86,6 +86,15 @@ export function describeApiError(
   return error.replace(CODE_PREFIX, '');
 }
 
+/** Sign-in has its own wording: a 401 means a wrong password, and a server fault is not the person's entry. */
+export function describeSignInError(status: number, body: unknown, retryAfter?: string | null): string {
+
+  if (status === 401) return 'Email or password is incorrect.';
+  if (status >= 500) return 'Sign-in is not working right now. Wait a moment, then try the same password again.';
+
+  return describeApiError(status, body, 'Unable to sign in. Check your entry and try again.', retryAfter);
+}
+
 /**
  * Whether a request's idempotency key must be sent again with the same entry. A server error, a rate
  * limit or a refused sign-in says nothing about an earlier attempt that may already be saved.

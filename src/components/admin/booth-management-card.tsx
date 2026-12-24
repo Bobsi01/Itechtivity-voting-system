@@ -347,7 +347,7 @@ export function BoothManagementCard() {
                       booth.mapSlot ? `Slot ${booth.mapSlot}` : "No floor slot",
                     ].join(", ")}
                   </p>
-                  <p className="break-all select-text text-xs text-neutral-600">
+                  <p className="break-words select-text text-xs text-neutral-600">
                     {scannerEmails ? `Scanner: ${scannerEmails}` : "No scanner account"}
                   </p>
                 </div>

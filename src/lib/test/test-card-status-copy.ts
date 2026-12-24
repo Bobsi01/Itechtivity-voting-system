@@ -24,7 +24,7 @@ assert.ok(describeCardStatus('GENERATED', unused, true).detail.includes('registr
 for (const isVotingOpen of [true, false]) {
   const copy = describeCardStatus('VOID', full, isVotingOpen);
   assert.equal(copy.label, 'Void');
-  assert.equal(copy.detail, 'Event staff cancelled this card. None of its stubs can be used.');
+  assert.equal(copy.detail, 'Event staff cancelled this card. None of its stubs can be used. Ask at the registration counter.');
 }
 
 // check-3: only a sold card has an owner to show, and a voided card keeps its sale

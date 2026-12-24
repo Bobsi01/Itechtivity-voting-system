@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describeApiError, needsSignIn } from '@/lib/http/api-error';
+import { describeApiError, describeSignInError, needsSignIn } from '@/lib/http/api-error';
 import { staffFetch } from '@/lib/http/staff-fetch';
 
 assert.equal(describeApiError(401, { error: 'UNAUTHENTICATED' }, 'x'), 'Your session ended. Sign in again.');
@@ -21,6 +21,10 @@ assert.equal(
 );
 for (const body of [null, undefined, 'text', [], { error: { nested: true } }]) {
   assert.equal(describeApiError(500, body, 'x'), 'x');
+  assert.equal(describeSignInError(500, body), 'Sign-in is not working right now. Wait a moment, then try the same password again.');
+  assert.equal(describeSignInError(401, body), 'Email or password is incorrect.');
+  assert.equal(describeSignInError(400, body), 'Unable to sign in. Check your entry and try again.');
+  assert.equal(describeSignInError(429, body, '120'), 'Too many attempts. Try again in 2 minutes.');
 }
 
 // A paused desk and a frozen booth also answer 403, and signing in again would not help them.
