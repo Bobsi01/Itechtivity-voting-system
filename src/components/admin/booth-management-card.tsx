@@ -10,6 +10,7 @@ import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
 import { LOGO_FORMAT_MESSAGE } from "@/lib/booths/image-signature";
 import { describeApiError } from "@/lib/http/api-error";
 import { matchesSearch } from "@/lib/ui/search";
+import { useBrokenImages } from "@/lib/ui/use-broken-images";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 import { Panel, staffButton } from "@/components/staff/staff-ui";
@@ -61,6 +62,8 @@ export function BoothManagementCard() {
   const [exhibitorEmail, setExhibitorEmail] = useState<string>("");
   const [exhibitorName, setExhibitorName] = useState<string>("");
   const [exhibitorPassword, setExhibitorPassword] = useState<string>("");
+  const { usableImage, markBroken } = useBrokenImages();
+  const previewLogo = usableImage(logoUrl);
 
   const fetchBooths = async () => {
 
@@ -321,18 +324,19 @@ export function BoothManagementCard() {
         <ul className="divide-y divide-neutral-200 border-t border-neutral-200">
           {filteredBooths.slice(page * pageSize, (page + 1) * pageSize).map((booth) => {
             const scannerEmails = booth.exhibitors.map((user) => user.email).join(", ");
+            const logo = usableImage(booth.logoUrl);
             return (
               <li key={booth.id} className="flex items-center gap-3 px-3 py-3 sm:px-4">
-                {booth.logoUrl ? (
+                {logo ? (
                   <span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-neutral-300 bg-(--card) p-1">
-                    <Image src={booth.logoUrl} alt="" width={40} height={40} unoptimized className="size-full object-contain" />
+                    <Image src={logo} alt="" width={40} height={40} unoptimized onError={() => markBroken(logo)} className="size-full object-contain" />
                   </span>
                 ) : (
                   <BoothSticker code={booth.code} />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 break-words select-text text-sm font-semibold text-neutral-900">
-                    {booth.logoUrl && <span className="mr-1.5 font-mono">{booth.code}</span>}
+                    {logo && <span className="mr-1.5 font-mono">{booth.code}</span>}
                     {booth.projectTitle}
                   </p>
                   <p className="break-words select-text text-xs text-neutral-600">
@@ -441,19 +445,24 @@ export function BoothManagementCard() {
 
                 {logoUrl ? (
                   <div className="flex items-center gap-3.5">
-                    <div className="w-16 h-16 rounded border border-neutral-300 p-1 flex items-center justify-center bg-white flex-shrink-0">
-                      <Image
-                        src={logoUrl}
-                        alt="Booth logo preview"
-                        width={64}
-                        height={64}
-                        unoptimized
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
+                    {previewLogo ? (
+                      <div className="w-16 h-16 rounded border border-neutral-300 p-1 flex items-center justify-center bg-white flex-shrink-0">
+                        <Image
+                          src={previewLogo}
+                          alt="Booth logo preview"
+                          width={64}
+                          height={64}
+                          unoptimized
+                          onError={() => markBroken(previewLogo)}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <BoothSticker code={code} size="regular" />
+                    )}
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <p className="text-xs font-mono text-neutral-700 truncate select-text">
-                        Logo attached
+                        {previewLogo ? "Logo attached" : "Logo cannot be shown"}
                       </p>
                       <div className="flex items-center gap-2 flex-wrap">
                         <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-900 transition-colors min-h-[44px] touch-manipulation">

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { MAP_SLOTS } from "@/lib/booths/map-slots";
 import { toSafeWebUrl } from "@/lib/utils/format";
 import { useModalFocus } from "@/lib/ui/use-modal-focus";
+import { useBrokenImages } from "@/lib/ui/use-broken-images";
 import {
   ExternalLink,
   Users,
@@ -50,6 +51,8 @@ export function VenueFloorMap({
   const [inspectedBooth, setInspectedBooth] = useState<VenueFloorMapBooth | null>(null);
   const modalTitleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const { usableImage, markBroken } = useBrokenImages();
+  const inspectedCover = usableImage(inspectedBooth?.coverUrl);
 
   useModalFocus(inspectedBooth !== null, dialogRef, () => setInspectedBooth(null));
 
@@ -307,13 +310,14 @@ export function VenueFloorMap({
             </div>
 
             {/* Optional Cover Banner */}
-            {inspectedBooth.coverUrl && (
+            {inspectedCover && (
               <div className="w-full h-36 rounded border border-neutral-300 overflow-hidden relative">
                 <Image
-                  src={inspectedBooth.coverUrl}
+                  src={inspectedCover}
                   alt={`${inspectedBooth.projectTitle} cover banner`}
                   fill
                   unoptimized
+                  onError={() => markBroken(inspectedCover)}
                   className="object-cover"
                 />
               </div>
