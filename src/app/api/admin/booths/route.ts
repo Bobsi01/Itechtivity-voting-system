@@ -48,6 +48,27 @@ const SaveBoothSchema = z.object({
   exhibitorPassword: z.string().min(6).max(100).optional().or(z.literal('')),
 });
 
+/** A warning, not a refusal: two booths may share a table on purpose. */
+async function describeSharedTable(code: string, tableNumber: string | null): Promise<string | undefined> {
+
+  const table = tableNumber?.trim().toLowerCase();
+  if (!table) return undefined;
+
+  try {
+    const booths = await listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')], getCoreDatabaseId());
+    const others = booths
+      .filter((booth) => booth.code !== code && booth.tableNumber?.trim().toLowerCase() === table)
+      .map((booth) => booth.code);
+    if (others.length === 0) return undefined;
+
+    return `${others.join(', ')} also ${others.length === 1 ? 'uses' : 'use'} table ${tableNumber}.`;
+  } catch (error) {
+    // The booth is already saved, so a failed check must not report the save as failed
+    console.warn('Shared table check skipped after saving a booth:', error);
+    return undefined;
+  }
+}
+
 export async function GET() {
 
   const session = await getCurrentUser();
@@ -348,6 +369,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       booth: outcome.booth,
+      warning: await describeSharedTable(code, outcome.booth.tableNumber),
     });
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : '';

@@ -229,7 +229,11 @@ export function BoothManagementCard() {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        toast.success(`Booth ${data.booth.code} saved.`);
+        if (typeof data.warning === "string") {
+          toast.warning(`Saved. ${data.warning}`, { duration: 10000 });
+        } else {
+          toast.success(`Booth ${data.booth.code} saved.`);
+        }
         handleCloseModal();
         fetchBooths();
       } else {

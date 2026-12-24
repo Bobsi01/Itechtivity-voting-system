@@ -11,6 +11,7 @@ const { getTablesDB, CORE_TABLES } = require('../db/tablesdb') as typeof import(
 const { signSession } = require('../auth/session') as typeof import('../auth/session');
 const { POST: saveBooth } = require('../../app/api/admin/booths/route') as typeof import('../../app/api/admin/booths/route');
 const { POST: saveConfig } = require('../../app/api/admin/config/route') as typeof import('../../app/api/admin/config/route');
+const { POST: addProgram, PATCH: editProgram } = require('../../app/api/admin/programs/route') as typeof import('../../app/api/admin/programs/route');
 
 const account = {
   $id: 'user-admin-writes',
@@ -45,13 +46,22 @@ interface Write {
   data: Record<string, unknown>;
 }
 
+const programs = [
+  { $id: 'program-cs', code: 'BSCS', name: 'BS in Computer Science', isActive: true, order: 1 },
+  { $id: 'program-it', code: 'BSIT', name: 'BS in Information Technology', isActive: true, order: 2 },
+];
+
 let writes: Write[] = [];
 let boothCreateError: unknown = null;
 
 function listFor(tableId: string, queries: string[]): Array<Record<string, unknown>> {
 
   if (tableId === CORE_TABLES.AWARDS) return awards;
-  if (tableId === CORE_TABLES.BOOTHS && queries.some((query) => query.includes('"QA-99"'))) return [existingBooth];
+  const isFiltered = queries.some((query) => query.includes('"equal"'));
+  if (tableId === CORE_TABLES.BOOTHS) {
+    return !isFiltered || queries.some((query) => query.includes('"QA-99"')) ? [existingBooth] : [];
+  }
+  if (tableId === CORE_TABLES.ACADEMIC_PROGRAMS && !isFiltered) return programs;
   return [];
 }
 
@@ -138,6 +148,44 @@ async function testBooths(): Promise<void> {
   console.log('PASS booth saves: add never replaces, edit needs an existing booth, 52 slots.');
 }
 
+async function testSharedTable(): Promise<void> {
+
+  const shared = await post(saveBooth, boothBody({ intent: 'create', code: 'QA-50', tableNumber: ' booth-99 ' }));
+  assert.equal(shared.status, 200, 'sharing a table is allowed');
+  assert.equal(shared.body.warning, 'QA-99 also uses table booth-99.');
+  assert.equal(boothWrites().length, 1);
+
+  const ownTable = await post(saveBooth, boothBody({ intent: 'update', code: 'QA-99', tableNumber: 'Booth-99' }));
+  assert.equal(ownTable.status, 200);
+  assert.equal(ownTable.body.warning, undefined, 'a booth does not share a table with itself');
+
+  const free = await post(saveBooth, boothBody({ intent: 'create', code: 'QA-50', tableNumber: 'Booth-50' }));
+  assert.equal(free.body.warning, undefined);
+
+  console.log('PASS booth saves: a shared table number is saved with a warning.');
+}
+
+async function testProgramNames(): Promise<void> {
+
+  const added = await post(addProgram, { code: 'QAT', name: '  bs in computer science ' });
+  assert.equal(added.status, 400);
+  assert.equal(added.body.error, 'PROGRAM_NAME_ALREADY_EXISTS');
+  assert.equal(writes.length, 0, 'a refused program writes nothing');
+
+  const renamed = await post(editProgram, { id: 'program-it', name: 'BS IN COMPUTER SCIENCE' });
+  assert.equal(renamed.status, 400);
+  assert.equal(renamed.body.error, 'PROGRAM_NAME_ALREADY_EXISTS');
+  assert.equal(writes.length, 0, 'a refused rename writes nothing');
+
+  const recased = await post(editProgram, { id: 'program-cs', name: 'BS in computer science' });
+  assert.equal(recased.status, 200, 'a program may keep its own name');
+
+  const unique = await post(addProgram, { code: 'QAT', name: 'BS in Quality Assurance' });
+  assert.equal(unique.status, 200);
+
+  console.log('PASS programs: a repeated name is refused on add and rename.');
+}
+
 async function testAwardTitles(): Promise<void> {
 
   const duplicate = await post(saveConfig, { awardUpdates: [{ slotNumber: 2, title: ' award  1 ' }] });
@@ -156,6 +204,8 @@ async function testAwardTitles(): Promise<void> {
 }
 
 testBooths()
+  .then(testSharedTable)
+  .then(testProgramNames)
   .then(testAwardTitles)
   .then(() => process.exit(0))
   .catch((error: unknown) => {

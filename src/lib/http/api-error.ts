@@ -7,6 +7,7 @@ const MESSAGES: Record<string, string> = {
   BOOTH_NOT_FOUND: 'That booth no longer exists. Refresh the list.',
   BOOTH_CODE_EXISTS: 'That booth code already exists. Edit it from the list instead.',
   PROGRAM_CODE_ALREADY_EXISTS: 'That program code already exists.',
+  PROGRAM_NAME_ALREADY_EXISTS: 'A program with that name already exists.',
   PROGRAM_NOT_FOUND: 'That program no longer exists. Refresh the list.',
   EMAIL_ALREADY_EXISTS: 'That email already has an account.',
   CANNOT_REASSIGN_PRIVILEGED_USER: 'That email belongs to a staff account and cannot be assigned to a booth.',

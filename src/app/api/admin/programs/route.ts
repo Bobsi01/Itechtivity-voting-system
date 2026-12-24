@@ -8,6 +8,7 @@ import {
   isNotFoundError,
   isUniqueViolationError,
   listAllRows,
+  runTablesDbTransaction,
   type AcademicProgramRow,
 } from '@/lib/db/tablesdb';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
@@ -43,6 +44,21 @@ function formatProgramRow(row: AcademicProgramRow) {
     createdAt: row.$createdAt,
     updatedAt: row.$updatedAt,
   };
+}
+
+const normalizeName = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The desk picks a program by name, so two rows with one name cannot be told apart there. */
+async function isProgramNameTaken(name: string, ownId?: string): Promise<boolean> {
+
+  const programs = await listAllRows<AcademicProgramRow>(CORE_TABLES.ACADEMIC_PROGRAMS);
+  const wanted = normalizeName(name);
+  return programs.some((program) => program.$id !== ownId && normalizeName(program.name) === wanted);
+}
+
+function refuseDuplicateName(): NextResponse {
+
+  return NextResponse.json({ success: false, error: 'PROGRAM_NAME_ALREADY_EXISTS' }, { status: 400 });
 }
 
 export async function GET() {
@@ -104,16 +120,33 @@ export async function POST(request: Request) {
       );
     }
 
-    const created = await tablesDB.createRow<AcademicProgramRow>({
+    const programId = ID.unique();
+    const isStored = await runTablesDbTransaction(async (tx) => {
+
+      if (await isProgramNameTaken(name)) return false;
+
+      await tx.tablesDB.createRow<AcademicProgramRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+        rowId: programId,
+        data: {
+          code,
+          name,
+          order,
+          isActive: true,
+        },
+        transactionId: tx.transactionId,
+      });
+      return true;
+    });
+    if (!isStored) {
+      return refuseDuplicateName();
+    }
+
+    const created = await tablesDB.getRow<AcademicProgramRow>({
       databaseId,
       tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
-      rowId: ID.unique(),
-      data: {
-        code,
-        name,
-        order,
-        isActive: true,
-      },
+      rowId: programId,
     });
 
     const clientIp = getClientIp(request);
@@ -190,11 +223,27 @@ export async function PATCH(request: Request) {
 
     const tablesDB = getTablesDB();
     const databaseId = getCoreDatabaseId();
-    const updated = await tablesDB.updateRow<AcademicProgramRow>({
+    const isStored = await runTablesDbTransaction(async (tx) => {
+
+      if (name !== undefined && await isProgramNameTaken(name, id)) return false;
+
+      await tx.tablesDB.updateRow<AcademicProgramRow>({
+        databaseId: tx.databaseId,
+        tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
+        rowId: id,
+        data: updateData,
+        transactionId: tx.transactionId,
+      });
+      return true;
+    });
+    if (!isStored) {
+      return refuseDuplicateName();
+    }
+
+    const updated = await tablesDB.getRow<AcademicProgramRow>({
       databaseId,
       tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
       rowId: id,
-      data: updateData,
     });
 
     const clientIp = getClientIp(request);
