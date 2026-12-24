@@ -124,7 +124,6 @@
 }
 
 .slot {
-  grid-row: span 2;
   font-family: var(--font-display), sans-serif;
   font-size: 44px;
   font-weight: 900;
@@ -135,7 +134,8 @@
 
 .stubState { align-self: center; justify-self: start; padding: 2px 8px; border-radius: 999px; background: var(--spot); font-size: 12px; font-weight: 700; color: var(--ink); }
 
-.award { font-size: 14px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+/* The title takes the full stub width: beside the slot number "Demonstration" did not fit at 360px. */
+.award { grid-column: 1 / -1; font-size: 14px; font-weight: 700; line-height: 1.25; overflow-wrap: break-word; }
 .voted { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; color: var(--ink); }
 .stubSerial { grid-column: 1 / -1; align-self: end; margin-top: 6px; font-family: var(--font-code), monospace; font-size: 11px; color: var(--muted); user-select: text; overflow-wrap: anywhere; }
 
@@ -152,7 +152,7 @@
 .owner dt { color: var(--muted); }
 .owner dd { font-weight: 600; overflow-wrap: anywhere; }
 .private { font-size: 15px; line-height: 1.5; color: var(--muted); }
-.batch { margin-top: 10px; font-family: var(--font-code), monospace; font-size: 12px; color: var(--muted); }
+.batch { font-family: var(--font-code), monospace; font-size: 12px; color: var(--muted); }
 
 .reset {
   display: inline-flex;

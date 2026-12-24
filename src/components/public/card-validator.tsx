@@ -4,6 +4,7 @@ import { useState, useCallback, useRef } from "react";
 import { AlertCircle, Camera, Keyboard, Loader2, RotateCcw, Search } from "lucide-react";
 import { QrScanner } from "@/components/ui/qr-scanner";
 import { playAudioFeedback, triggerHaptic } from "@/lib/scanner/feedback";
+import { describeCardStatus, wasCardSold } from "@/lib/cards/status-copy";
 import styles from "./card-validator.module.css";
 
 interface VotedBooth {
@@ -51,6 +52,7 @@ interface StubsSummary {
 
 interface ValidationApiResponse {
   success: boolean;
+  isVotingOpen?: boolean;
   card?: ValidatedCardData;
   demographics?: ValidatedDemographics | null;
   stubsSummary?: StubsSummary;
@@ -58,12 +60,6 @@ interface ValidationApiResponse {
   error?: string;
   message?: string;
 }
-
-const CARD_STATUS_COPY: Record<ValidatedCardData["status"], { label: string; detail: string }> = {
-  ACTIVATED: { label: "Activated", detail: "This card is registered and can vote. Each unused stub below is still good for one vote." },
-  GENERATED: { label: "Not activated", detail: "This card was printed but not registered. Take it to the registration counter before you vote." },
-  VOID: { label: "Void", detail: "Event staff cancelled this card. None of its stubs can be used." },
-};
 
 const STUB_STATUS_COPY: Record<ValidatedStub["status"], string> = {
   ACTIVATED: "Unused",
@@ -116,7 +112,7 @@ export function CardValidator() {
           (response.status === 429
             ? "Rate limit exceeded. Please wait a moment before trying again."
             : response.status === 404
-              ? "No bingo card found matching the provided code."
+              ? "No card found with that code. Check the code on your card, or go to the registration counter."
               : response.status === 400
                 ? "Invalid serial format or QR code. Enter a card serial like B27-B01-0001 or scan a valid QR code."
                 : "Unable to validate card. Please try again.");
@@ -161,7 +157,9 @@ export function CardValidator() {
   };
 
   const card = result?.card;
-  const cardCopy = card ? CARD_STATUS_COPY[card.status] : null;
+  const cardCopy = card
+    ? describeCardStatus(card.status, result?.stubsSummary, result?.isVotingOpen !== false)
+    : null;
 
   return (
     <div className={styles.validator}>
@@ -196,8 +194,12 @@ export function CardValidator() {
 
           {activeTab === "camera" && (
             <div className={styles.scanArea}>
-              <QrScanner autoStart={false} imageInput hint="Show one QR code at a time." onDecode={handleQrDecode} />
-              <p className={styles.hint}>Point the camera at the large QR on your card, or at any stub.</p>
+              <QrScanner
+                autoStart={false}
+                imageInput
+                hint="Show one QR code at a time: the large one on your card, or any stub."
+                onDecode={handleQrDecode}
+              />
             </div>
           )}
 
@@ -274,42 +276,45 @@ export function CardValidator() {
             </section>
           )}
 
-          <section className={styles.owner} aria-labelledby="owner-result-title">
-            <h2 id="owner-result-title" className={styles.sectionTitle}>Registered to</h2>
-            {result.demographics ? (
-              <dl>
-                <div>
-                  <dt>Name</dt>
-                  <dd className="select-text">{result.demographics.buyerName}</dd>
-                </div>
-                <div>
-                  <dt>Attendee type</dt>
-                  <dd>{result.demographics.buyerTypeLabel}</dd>
-                </div>
-                {result.demographics.academicAffiliation && (
+          {wasCardSold(card) && (
+            <section className={styles.owner} aria-labelledby="owner-result-title">
+              <h2 id="owner-result-title" className={styles.sectionTitle}>Registered to</h2>
+              {result.demographics ? (
+                <dl>
                   <div>
-                    <dt>Affiliation</dt>
-                    <dd>{result.demographics.academicAffiliation}</dd>
+                    <dt>Name</dt>
+                    <dd className="select-text">{result.demographics.buyerName}</dd>
                   </div>
-                )}
-                {result.demographics.studentNumber && (
                   <div>
-                    <dt>Student ID</dt>
-                    <dd className="select-text">{result.demographics.studentNumber}</dd>
+                    <dt>Attendee type</dt>
+                    <dd>{result.demographics.buyerTypeLabel}</dd>
                   </div>
-                )}
-                {result.demographics.registeredAt && (
-                  <div>
-                    <dt>Registered</dt>
-                    <dd>{new Date(result.demographics.registeredAt).toLocaleString()}</dd>
-                  </div>
-                )}
-              </dl>
-            ) : (
-              <p className={styles.private}>Attendee details are private. Ask the registration counter if something looks wrong.</p>
-            )}
-            {card.batchNumber !== null && <p className={styles.batch}>Print batch {card.batchNumber}</p>}
-          </section>
+                  {result.demographics.academicAffiliation && (
+                    <div>
+                      <dt>Affiliation</dt>
+                      <dd>{result.demographics.academicAffiliation}</dd>
+                    </div>
+                  )}
+                  {result.demographics.studentNumber && (
+                    <div>
+                      <dt>Student ID</dt>
+                      <dd className="select-text">{result.demographics.studentNumber}</dd>
+                    </div>
+                  )}
+                  {result.demographics.registeredAt && (
+                    <div>
+                      <dt>Registered</dt>
+                      <dd>{new Date(result.demographics.registeredAt).toLocaleString()}</dd>
+                    </div>
+                  )}
+                </dl>
+              ) : (
+                <p className={styles.private}>Attendee details are private. Ask the registration counter if something looks wrong.</p>
+              )}
+            </section>
+          )}
+
+          {card.batchNumber !== null && <p className={styles.batch}>Print batch {card.batchNumber}</p>}
 
           <button type="button" onClick={handleReset} className={styles.reset}>
             <RotateCcw size={18} aria-hidden="true" />
