@@ -233,29 +233,29 @@ export function BatchActivationCard({
                   aria-expanded={hasNoCards ? undefined : isExpanded}
                   className="w-full px-3 py-3 flex items-center justify-between gap-2 text-left hover:bg-neutral-50 transition-colors min-h-[48px] touch-manipulation select-none"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-xs font-bold text-neutral-900 flex-shrink-0 whitespace-nowrap">
+                  {/* The range gets its own line: beside the count it was cut off at 360px */}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <span className="font-mono text-xs font-bold text-neutral-900 whitespace-nowrap">
                         Batch #{batch.batchNumber}
                       </span>
-                      {batch.firstSerial && batch.lastSerial && (
-                        <span className="font-mono tabular-nums text-xs text-neutral-700 truncate select-text">
-                          {batch.firstSerial} – {batch.lastSerial}
-                        </span>
-                      )}
+                      <span className="font-mono tabular-nums text-xs font-semibold text-neutral-800 border border-neutral-300 px-2 py-0.5 rounded">
+                        {hasNoCards ? "Failed, no cards" : `${batch.counts.activated}/${batch.totalCards} Active`}
+                      </span>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="font-mono tabular-nums text-xs font-semibold text-neutral-800 border border-neutral-300 px-2 py-0.5 rounded">
-                      {hasNoCards ? "Failed, no cards" : `${batch.counts.activated}/${batch.totalCards} Active`}
-                    </span>
-                    {hasNoCards ? null : isExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-neutral-700" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-neutral-700" />
+                    {batch.firstSerial && batch.lastSerial && (
+                      <p className="font-mono tabular-nums text-xs text-neutral-700 select-text">
+                        <span className="whitespace-nowrap">{batch.firstSerial} to</span>{" "}
+                        <span className="whitespace-nowrap">{batch.lastSerial}</span>
+                      </p>
                     )}
                   </div>
+
+                  {hasNoCards ? null : isExpanded ? (
+                    <ChevronUp className="w-4 h-4 flex-shrink-0 text-neutral-700" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 flex-shrink-0 text-neutral-700" />
+                  )}
                 </button>
 
                 {/* Compact Card Rows Inside Batch */}
@@ -276,17 +276,17 @@ export function BatchActivationCard({
                               : "bg-white text-neutral-900 hover:bg-neutral-100"
                           }`}
                         >
-                          <div className="min-w-0 flex items-center gap-2">
+                          <div className="min-w-0 flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
                             <span className="font-mono text-xs font-bold flex-shrink-0">
                               {card.cardSerial}
                             </span>
                             {card.buyerName && (
                               <span
-                                className={`text-xs truncate ${
+                                className={`text-xs [overflow-wrap:anywhere] ${
                                   isSelected ? "text-neutral-200" : "text-neutral-600"
                                 }`}
                               >
-                               {card.buyerName}
+                                {card.buyerName}
                               </span>
                             )}
                           </div>
