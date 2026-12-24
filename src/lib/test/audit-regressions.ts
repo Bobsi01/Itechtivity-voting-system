@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { getBoothCode } from '../pdf/booth-grid';
 import { generateA4BingoPdfBuffer } from '../pdf/a4-sheet-renderer';
-import { getLoginDestination } from '../auth/redirect';
+import { getLoginDestination, isOtherRolePortal } from '../auth/redirect';
+import { BoothImageUrlSchema } from '../booths/image-url';
 import { RegistrationBindSchema } from '../registration/demographics';
 import { getAllReleases } from '../version/releases';
 import { config as middlewareConfig } from '../../middleware';
@@ -23,6 +24,25 @@ async function main() {
     assert.equal(getLoginDestination('PRODUCTION', destination), '/production');
   }
   assert.equal(getLoginDestination('ADMIN', '/admin?section=cards'), '/admin?section=cards');
+  assert.equal(getLoginDestination('ADMIN', '/presentation'), '/presentation');
+  assert.equal(getLoginDestination('PRODUCTION', '/presentation'), '/production');
+
+  assert.equal(isOtherRolePortal('REGISTRATION', '/exhibitor'), true);
+  assert.equal(isOtherRolePortal('PRODUCTION', '/presentation'), true);
+  assert.equal(isOtherRolePortal('EXHIBITOR', '/admin?section=cards'), true);
+  assert.equal(isOtherRolePortal('ADMIN', '/exhibitor'), false);
+  assert.equal(isOtherRolePortal('REGISTRATION', '/registration'), false);
+  for (const destination of [null, '/', '/login', '//example.com/admin', 'https://example.com/admin', '/\\example.com']) {
+    assert.equal(isOtherRolePortal('REGISTRATION', destination), false);
+  }
+
+  for (const url of ['', 'https://example.com/logo.png', 'http://example.com/a.jpg', '/uploads/booths/logo-1.png', 'data:image/png;base64,iVBORw0KGgo=']) {
+    assert.equal(BoothImageUrlSchema.safeParse(url).success, true, `Image URL must be accepted: ${url}`);
+  }
+  for (const url of ['not a url', 'javascript:alert(1)', '//evil.example/a.png', '/uploads/../x', '/uploads/%2e%2e/x', '/uploads/..%2fx', '/uploads\\..\\x', '/uploads/.\t./x', '/admin', 'data:text/html,hi', 'https://', 'ftp://example.com/a.png']) {
+    assert.equal(BoothImageUrlSchema.safeParse(url).success, false, `Image URL must be refused: ${url}`);
+  }
+  assert.equal(BoothImageUrlSchema.safeParse(`https://example.com/${'a'.repeat(2000000)}`).success, false);
 
   for (const buyerType of ['CSD_STUDENT', 'NON_CSD_STUDENT', 'VISITOR', 'ALUMNI'] as const) {
     const data = RegistrationBindSchema.parse({

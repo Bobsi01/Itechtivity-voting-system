@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, FlipHorizontal, ImageUp, AlertCircle, Loader2 } from 'lucide-react';
 import { decodeQrImage, loadJsQR } from '@/lib/scanner/decode-image';
+import { coverCrop, createSteadyReader, readSoleQr } from '@/lib/scanner/frame';
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/action-menu';
 
 interface QrScannerProps {
-  onDecode: (text: string) => void | Promise<void>;
+  /** `camera` reads repeat while a code stays in view; an `image` is one deliberate choice. */
+  onDecode: (text: string, source: 'camera' | 'image') => void | Promise<void>;
+  onImageError?: (message: string) => void;
   autoStart?: boolean;
   imageInput?: boolean;
   onClose?: () => void;
@@ -15,9 +18,25 @@ interface QrScannerProps {
    * "More ways to scan" menu beside the camera button instead of stacking below it.
    */
   moreActions?: ActionMenuItem[];
+  /** One line under the preview saying which code to show. */
+  hint?: string;
+  /** Shown when a photo gives no single code. */
+  unreadPhotoMessage?: string;
+  /** Raise it when an entry is submitted elsewhere, so an older camera or photo error goes away. */
+  entryCount?: number;
 }
 
-export function QrScanner({ onDecode, autoStart = false, imageInput = true, onClose, moreActions }: QrScannerProps) {
+export function QrScanner({
+  onDecode,
+  onImageError,
+  autoStart = false,
+  imageInput = true,
+  onClose,
+  moreActions,
+  hint,
+  unreadPhotoMessage,
+  entryCount = 0,
+}: QrScannerProps) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -32,6 +51,8 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
   const [activeCameraId, setActiveCameraId] = useState('');
 
   useEffect(() => { decodeRef.current = onDecode; }, [onDecode]);
+
+  useEffect(() => { setError(null); }, [entryCount]);
 
   const stop = useCallback(() => {
 
@@ -101,19 +122,21 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
     let busy = false;
+    const readSteadily = createSteadyReader();
     const interval = setInterval(async () => {
       const video = videoRef.current;
       if (busy || !video?.videoWidth || video.readyState < 2 || !context) return;
       busy = true;
       try {
-        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-        canvas.width = Math.round(video.videoWidth * scale);
-        canvas.height = Math.round(video.videoHeight * scale);
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const crop = coverCrop(video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight);
+        const scale = Math.min(1, 640 / Math.max(crop.width, crop.height));
+        canvas.width = Math.round(crop.width * scale);
+        canvas.height = Math.round(crop.height * scale);
+        context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
         const jsQR = await loadJsQR();
-        const code = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' });
-        if (code) await decodeRef.current(code.data);
+        const code = readSteadily((trusted) => readSoleQr(jsQR, pixels, { inversionAttempts: 'dontInvert' }, trusted));
+        if (code !== null) await decodeRef.current(code, 'camera');
       } catch (cause) {
         console.warn('Camera QR processing failed:', cause);
         stop();
@@ -145,6 +168,7 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
           </div>
         )}
       </div>
+      {hint && <p className="text-center text-sm font-semibold text-neutral-800">{hint}</p>}
       {status === 'active' && cameras.length > 1 && (
         <button
           type="button"
@@ -237,8 +261,12 @@ export function QrScanner({ onDecode, autoStart = false, imageInput = true, onCl
               if (!file) return;
               setReadingImage(true);
               setError(null);
-              try { await decodeRef.current(await decodeQrImage(file)); }
-              catch (cause) { setError(cause instanceof Error ? cause.message : 'Image could not be read. Use manual entry.'); }
+              try { await decodeRef.current(await decodeQrImage(file, unreadPhotoMessage), 'image'); }
+              catch (cause) {
+                const message = cause instanceof Error ? cause.message : 'Image could not be read. Use manual entry.';
+                setError(message);
+                onImageError?.(message);
+              }
               finally { setReadingImage(false); }
             }}
           />

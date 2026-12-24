@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, LogOut } from "lucide-react";
 import { Wordmark } from "@/components/public/wordmark";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { PortalNotice } from "./portal-notice";
 import styles from "./staff-shell.module.css";
 
 export interface StaffMastheadTab {
@@ -57,6 +58,8 @@ export function StaffMasthead({
             )}
           </div>
         </div>
+
+        <PortalNotice />
 
         {hasTabs && (
           <nav aria-label={`${title} views`} className={styles.tabs}>

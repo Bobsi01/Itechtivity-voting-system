@@ -14,6 +14,8 @@ export interface PdfFileItem {
   previewUrl: string;
   status?: string;
   serialRange?: string;
+  firstSerial?: string;
+  lastSerial?: string;
 }
 
 export function formatFileSize(bytes: number): string {

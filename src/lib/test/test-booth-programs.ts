@@ -1,4 +1,4 @@
-import "dotenv/config";
+import '@/lib/test/isolated-env';
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Query } from "node-appwrite";

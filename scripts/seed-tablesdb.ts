@@ -15,7 +15,7 @@ import {
   type SequenceCounterRow,
   type UserRow,
 } from '../src/lib/db/tablesdb';
-import { ensureCoreTablesDbSchema, loadDotEnv } from './setup-tablesdb';
+import { ensureCoreTablesDbSchema, prepareWriteTarget } from './setup-tablesdb';
 
 async function seedEventConfig(): Promise<void> {
 
@@ -400,7 +400,7 @@ async function seedDemographicStats(): Promise<void> {
 
 async function main(): Promise<void> {
 
-  loadDotEnv();
+  prepareWriteTarget();
   console.log('[Seed] Starting Itechtivity 2027 TablesDB provisioning & seeding...');
 
   await ensureCoreTablesDbSchema();

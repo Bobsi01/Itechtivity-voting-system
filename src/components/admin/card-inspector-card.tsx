@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   CircleDashed,
   AlertCircle,
+  Banknote,
   Maximize2,
   X,
 } from "lucide-react";
@@ -24,7 +25,20 @@ import {
   CARD_HEIGHT_PT,
   getCardInternalLayout,
 } from "@/lib/pdf/a4-geometry";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
+import {
+  countCardVotes,
+  describeBoothStamp,
+  describeRestoreWarning,
+  describeStatusChange,
+  describeStillCounted,
+  describeStudentNumber,
+  describeVoidWarning,
+  getRefundOffer,
+} from "@/lib/cards/card-inspector-view";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
+import { formatAmountPaid, formatPaymentMethod, type PaymentMethod } from "@/lib/registration/payment";
 import { formatBuyerType, formatProgramYearSection } from "@/lib/utils/format";
 
 interface InspectedStubRecord {
@@ -56,12 +70,13 @@ interface InspectedStubRecord {
 interface InspectedCardRecord {
   id: string;
   cardSerial: string;
-  masterQrHash: string;
   status: "GENERATED" | "ACTIVATED" | "VOID";
   activatedAt: string | null;
+  refundedAmount: number | null;
   createdAt: string;
   transaction: {
     id: string;
+    quantityBought: number;
     buyerName: string;
     buyerType: string;
     studentNumber: string | null;
@@ -69,6 +84,8 @@ interface InspectedCardRecord {
     yearAndSection: string | null;
     affiliation?: string | null;
     contactInfo?: string | null;
+    paymentMethod?: PaymentMethod | null;
+    amountPaid?: number | null;
     createdAt: string;
     processedByUser?: {
       id: string;
@@ -93,6 +110,7 @@ interface CardInspectorCardProps {
   selectedSerial?: string | null;
   onClearSelectedSerial?: () => void;
   onCardInspected?: (serial: string) => void;
+  onStatusChanged?: () => void;
   defaultAwards?: AwardSlotMeta[];
 }
 
@@ -204,11 +222,12 @@ function SingleBingoCardTemplatePreview({
   }, [card]);
 
   const votedBoothMap = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, number[]>();
     if (!card) return map;
     for (const stub of card.stubs) {
       if (stub.status === "REDEEMED" && stub.vote?.booth?.code) {
-        map.set(stub.vote.booth.code.toUpperCase(), stub.slotNumber);
+        const code = stub.vote.booth.code.toUpperCase();
+        map.set(code, [...(map.get(code) ?? []), stub.slotNumber]);
       }
     }
     return map;
@@ -395,7 +414,8 @@ function SingleBingoCardTemplatePreview({
 
             const boothCode = getBoothCode(r, c);
             if (!boothCode) return null;
-            const votedSlot = votedBoothMap.get(boothCode.toUpperCase());
+            const votedSlots = votedBoothMap.get(boothCode.toUpperCase());
+            const stampLines = votedSlots ? describeBoothStamp(votedSlots) : ["STAMP"];
 
             return (
               <g key={`cell-${r}-${c}`}>
@@ -425,20 +445,23 @@ function SingleBingoCardTemplatePreview({
                   width={cellW - 6}
                   height={cellH - 12.5}
                   fill="none"
-                  stroke={votedSlot ? "#000000" : "#bbbbbb"}
-                  strokeWidth={votedSlot ? 0.6 : 0.25}
+                  stroke={votedSlots ? "#000000" : "#bbbbbb"}
+                  strokeWidth={votedSlots ? 0.6 : 0.25}
                 />
-                <text
-                  x={cx + cellW / 2}
-                  y={cy + 19.5}
-                  textAnchor="middle"
-                  fill={votedSlot ? "#000000" : "#666666"}
-                  fontSize={votedSlot ? 4.8 : 4.5}
-                  fontWeight={votedSlot ? 700 : 400}
-                  fontFamily="Helvetica, Arial, sans-serif"
-                >
-                  {votedSlot ? `S${votedSlot} VOTED` : "STAMP"}
-                </text>
+                {stampLines.map((line, lineIndex) => (
+                  <text
+                    key={line}
+                    x={cx + cellW / 2}
+                    y={cy + 19.5 + (lineIndex - (stampLines.length - 1) / 2) * 5.4}
+                    textAnchor="middle"
+                    fill={votedSlots ? "#000000" : "#666666"}
+                    fontSize={votedSlots ? 4.8 : 4.5}
+                    fontWeight={votedSlots ? 700 : 400}
+                    fontFamily="Helvetica, Arial, sans-serif"
+                  >
+                    {line}
+                  </text>
+                ))}
               </g>
             );
           })
@@ -599,6 +622,9 @@ function SingleBingoCardTemplatePreview({
           );
         })}
       </svg>
+      <p className="mt-2 text-center text-sm text-neutral-700">
+        Preview only. Logos and vote codes are not shown as printed.
+      </p>
     </div>
   );
 }
@@ -607,6 +633,7 @@ export function CardInspectorCard({
   selectedSerial,
   onClearSelectedSerial,
   onCardInspected,
+  onStatusChanged,
   defaultAwards = DEFAULT_AWARD_SLOTS,
 }: CardInspectorCardProps) {
 
@@ -617,6 +644,7 @@ export function CardInspectorCard({
   const [isMutating, setIsMutating] = useState<boolean>(false);
   const [showVoidConfirm, setShowVoidConfirm] = useState<boolean>(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState<boolean>(false);
+  const [showRefundConfirm, setShowRefundConfirm] = useState<boolean>(false);
   const [isPreviewExpandedModalOpen, setIsPreviewExpandedModalOpen] = useState<boolean>(false);
 
   const fetchCardBySerial = useCallback(async (targetSerial: string) => {
@@ -632,7 +660,7 @@ export function CardInspectorCard({
     setIsSearching(true);
 
     try {
-      const res = await fetch(`/api/admin/cards?serial=${encodeURIComponent(trimmed)}`);
+      const res = await staffFetch(`/api/admin/cards?serial=${encodeURIComponent(trimmed)}`);
       const data = await res.json();
 
       if (res.ok && data.success) {
@@ -644,12 +672,10 @@ export function CardInspectorCard({
         const errorMsg =
           data.error === "CARD_NOT_FOUND"
             ? "Card serial not found. Check the printed serial number and retry."
-            : "Card inspection failed. Please retry.";
+            : describeApiError(res.status, data, "Card inspection failed. Try again.", res.headers.get("Retry-After"));
         setLookupError(errorMsg);
         setInspectedCard(null);
-        toast.error(
-          data.error === "CARD_NOT_FOUND" ? "Card serial not found." : data.error || "Lookup failed."
-        );
+        toast.error(errorMsg);
       }
     } catch (err) {
       console.warn("Failed to inspect card serial:", err);
@@ -687,13 +713,27 @@ export function CardInspectorCard({
     fetchCardBySerial(query);
   };
 
+  // A voter may have used a stub since this card was opened, so the dialog's vote count is reread.
+  const rereadInspectedCard = async () => {
+
+    if (!inspectedCard) return;
+
+    try {
+      const res = await staffFetch(`/api/admin/cards?serial=${encodeURIComponent(inspectedCard.cardSerial)}`);
+      const data = await res.json();
+      if (res.ok && data.success) setInspectedCard(data.card);
+    } catch (err) {
+      console.warn("Failed to reread the card before confirming:", err);
+    }
+  };
+
   const handleToggleCardVoidStatus = async (action: "VOID" | "RESTORE") => {
 
     if (!inspectedCard) return;
     setIsMutating(true);
 
     try {
-      const res = await fetch("/api/admin/cards", {
+      const res = await staffFetch("/api/admin/cards", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -704,14 +744,11 @@ export function CardInspectorCard({
       const data = await res.json();
 
       if (res.ok && data.success) {
-        toast.success(
-          action === "VOID"
-            ? `Card ${inspectedCard.cardSerial} marked as VOID. Unredeemed stubs deactivated.`
-            : `Card ${inspectedCard.cardSerial} restored to ${data.card.status}.`
-        );
+        toast.success(describeStatusChange(inspectedCard.cardSerial, action, data.changed, data.voteCount));
+        onStatusChanged?.();
         await fetchCardBySerial(inspectedCard.cardSerial);
       } else {
-        toast.error(data.error || "Failed to update card status.");
+        toast.error(describeApiError(res.status, data, "The card was not changed. Try again.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       console.warn("Failed to mutate card status:", err);
@@ -721,9 +758,41 @@ export function CardInspectorCard({
     }
   };
 
-  const redeemedCount = inspectedCard
-    ? inspectedCard.stubs.filter((s) => s.status === "REDEEMED").length
-    : 0;
+  const handleRefund = async () => {
+
+    if (!inspectedCard) return;
+    setIsMutating(true);
+
+    try {
+      const res = await staffFetch("/api/admin/cards/refund", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardId: inspectedCard.id }),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        toast.success(data.changed
+          ? `Refund of ${formatAmountPaid(data.amount)} recorded for card ${inspectedCard.cardSerial}.`
+          : `Card ${inspectedCard.cardSerial} was already refunded.`);
+        onStatusChanged?.();
+      } else {
+        toast.error(describeApiError(res.status, data, "The refund was not recorded. Try again.", res.headers.get("Retry-After")));
+      }
+      await fetchCardBySerial(inspectedCard.cardSerial);
+    } catch (err) {
+      console.warn("Failed to refund a card:", err);
+      toast.error("No connection. Inspect the card again to see if the refund was recorded.");
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const refundOffer = inspectedCard ? getRefundOffer(inspectedCard) : 0;
+  const refundMethod = inspectedCard?.transaction?.paymentMethod === "GCASH" ? "GCash" : "cash";
+  const voteCounts = countCardVotes(inspectedCard?.stubs ?? []);
+  const isCardVoid = inspectedCard?.status === "VOID";
+  const hasSetAsideVotes = voteCounts.setAside > 0;
 
   return (
     <div className="border border-neutral-300 rounded-lg p-5 space-y-5 bg-white">
@@ -806,29 +875,54 @@ export function CardInspectorCard({
                 </span>
               )}
               <span className="font-mono text-xs font-semibold text-neutral-800 border border-neutral-300 px-2 py-0.5 rounded">
-                {redeemedCount} / 6 Voted
+                {hasSetAsideVotes ? `${voteCounts.setAside} voted, not counted` : `${voteCounts.counted} / 6 Voted`}
               </span>
             </div>
-            <p className="text-xs font-mono text-neutral-600 truncate">
-              Hash: {inspectedCard.masterQrHash}
-            </p>
+            {isCardVoid && voteCounts.counted > 0 && (
+              <p className="text-sm text-neutral-900">{describeStillCounted(voteCounts.counted)}</p>
+            )}
+            {inspectedCard.refundedAmount ? (
+              <p className="text-sm text-neutral-900">
+                Refunded {formatAmountPaid(inspectedCard.refundedAmount)}. This card cannot be restored.
+              </p>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            {refundOffer > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRefundConfirm(true);
+                  void rereadInspectedCard();
+                }}
+                disabled={isMutating}
+                className={staffButton.secondary}
+              >
+                <Banknote aria-hidden="true" />
+                <span>Refund {formatAmountPaid(refundOffer)}</span>
+              </button>
+            )}
             {inspectedCard.status !== "VOID" ? (
               <button
                 type="button"
-                onClick={() => setShowVoidConfirm(true)}
+                onClick={() => {
+                  setShowVoidConfirm(true);
+                  void rereadInspectedCard();
+                }}
                 disabled={isMutating}
                 className={staffButton.secondary}
               >
                 <ShieldAlert aria-hidden="true" />
                 <span>Void card</span>
               </button>
-            ) : (
+            ) : !inspectedCard.refundedAmount && (
               <button
                 type="button"
-                onClick={() => setShowRestoreConfirm(true)}
+                onClick={() => {
+                  setShowRestoreConfirm(true);
+                  void rereadInspectedCard();
+                }}
                 disabled={isMutating}
                 className={staffButton.secondary}
               >
@@ -892,7 +986,7 @@ export function CardInspectorCard({
                     Student Number
                   </span>
                   <span className="font-mono text-neutral-900 select-text">
-                    {inspectedCard.transaction.studentNumber || "N/A (Non-student or guest)"}
+                    {describeStudentNumber(inspectedCard.transaction.buyerType, inspectedCard.transaction.studentNumber)}
                   </span>
                 </div>
 
@@ -928,6 +1022,17 @@ export function CardInspectorCard({
 
                 <div>
                   <span className="text-neutral-500 uppercase tracking-wider block font-mono">
+                    Payment for the whole sale
+                  </span>
+                  <span className="font-mono text-neutral-900 select-text">
+                    {inspectedCard.transaction.paymentMethod
+                      ? `${formatPaymentMethod(inspectedCard.transaction.paymentMethod)}, ${formatAmountPaid(inspectedCard.transaction.amountPaid)}`
+                      : "Not recorded"}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-neutral-500 uppercase tracking-wider block font-mono">
                     Registered / Bound At
                   </span>
                   <span className="font-mono text-neutral-900 select-text">
@@ -938,7 +1043,7 @@ export function CardInspectorCard({
             ) : (
               <div className="border border-dashed border-neutral-300 p-3 rounded text-center">
                 <p className="text-xs font-mono text-neutral-600">
-                  Unsold / Unbound Card — Has not been registered or bound to a buyer yet.
+                  Unsold card. It has not been registered to a buyer yet.
                 </p>
               </div>
             )}
@@ -994,7 +1099,7 @@ export function CardInspectorCard({
             ) : (
               <div className="border border-dashed border-neutral-300 p-3 rounded text-center">
                 <p className="text-xs font-mono text-neutral-600">
-                  Unissued — Card has not been sold or processed by any desk clerk.
+                  Not sold yet by any desk clerk.
                 </p>
               </div>
             )}
@@ -1010,14 +1115,15 @@ export function CardInspectorCard({
                 </h3>
               </div>
               <span className="font-mono text-xs font-bold border border-neutral-900 px-2 py-0.5 rounded text-neutral-900">
-                {redeemedCount} of 6 Redeemed
+                {hasSetAsideVotes ? `${voteCounts.setAside} of 6 not counted` : `${voteCounts.counted} of 6 Redeemed`}
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {inspectedCard.stubs.map((stub) => {
                 const isRedeemed = stub.status === "REDEEMED";
-                const isActivated = stub.status === "ACTIVATED";
+                const isActivated = !isCardVoid && stub.status === "ACTIVATED";
+                const isVoid = stub.status === "VOID" || (isCardVoid && !isRedeemed);
 
                 return (
                   <div
@@ -1036,7 +1142,7 @@ export function CardInspectorCard({
                         </span>
                       </div>
                       <span className="font-mono text-xs font-bold uppercase border border-neutral-300 px-1.5 py-0.5 rounded text-neutral-800 select-text">
-                        {isRedeemed ? "VOTED" : isActivated ? "READY TO VOTE" : "INACTIVE"}
+                        {isRedeemed ? "VOTED" : isVoid ? "VOID" : isActivated ? "READY TO VOTE" : "INACTIVE"}
                       </span>
                     </div>
 
@@ -1049,8 +1155,11 @@ export function CardInspectorCard({
                       </p>
                     </div>
 
-                    {isRedeemed && stub.vote ? (
+                    {stub.vote ? (
                       <div className="border-t border-neutral-200 pt-2 space-y-1 text-xs">
+                        {isVoid && (
+                          <p className="font-bold text-neutral-900">Not counted: this card is void.</p>
+                        )}
                         <div className="font-mono text-neutral-900 select-text">
                           <span className="font-bold text-neutral-900">Voted For: </span>
                           <span className="font-bold border border-neutral-900 px-1 py-0.2 rounded mr-1">
@@ -1065,7 +1174,7 @@ export function CardInspectorCard({
                         )}
                         <p className="font-mono tabular-nums text-neutral-700 select-text">
                           Scanned: {new Date(stub.vote.scannedAt).toLocaleString()}
-                          {stub.vote.scannedByUser && ` by ${stub.vote.scannedByUser.fullName}`}
+                          {` by ${stub.vote.scannedByUser?.fullName ?? "a removed account"}`}
                         </p>
                       </div>
                     ) : isActivated ? (
@@ -1074,7 +1183,7 @@ export function CardInspectorCard({
                       </p>
                     ) : (
                       <p className="text-xs font-mono text-neutral-700 border-t border-neutral-100 pt-1.5">
-                        Inactive (Card unactivated or marked void)
+                        {isVoid ? "Void. This stub cannot vote." : "Inactive (card not activated)"}
                       </p>
                     )}
                   </div>
@@ -1103,11 +1212,11 @@ export function CardInspectorCard({
             <div className="p-3 sm:p-4 border-b border-neutral-300 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-(family-name:--font-display) text-lg font-extrabold leading-tight text-neutral-900">
-                  Bingo Card Print Preview
+                  Bingo Card Preview
                 </h3>
                 <p className="text-xs font-mono text-neutral-600">
                   {inspectedCard
-                    ? `Card #${inspectedCard.cardSerial} — ${
+                    ? `Card #${inspectedCard.cardSerial}, ${
                         inspectedCard.transaction?.buyerName || "Unbound"
                       }`
                     : "1-Card A4 Quadrant Print Template"}
@@ -1140,8 +1249,8 @@ export function CardInspectorCard({
         title="Restore this card?"
         body={
           <>
-            Card <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong> goes back to
-            its status before it was voided, and its unused stubs can vote again.
+            Card <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong>{" "}
+            {describeRestoreWarning(voteCounts.setAside)}
           </>
         }
         confirmLabel="Restore card"
@@ -1153,12 +1262,30 @@ export function CardInspectorCard({
         }}
       />
       <ConfirmDialog
+        isOpen={showRefundConfirm && refundOffer > 0}
+        title={`Refund ${formatAmountPaid(refundOffer)}?`}
+        body={
+          <>
+            Give the buyer {formatAmountPaid(refundOffer)} in {refundMethod} yourself. This only records it for card{" "}
+            <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong> and takes it out of the desk total.
+            It cannot be undone, and the card can no longer be restored.
+          </>
+        }
+        confirmLabel="Record refund"
+        isBusy={isMutating}
+        onCancel={() => setShowRefundConfirm(false)}
+        onConfirm={() => {
+          setShowRefundConfirm(false);
+          void handleRefund();
+        }}
+      />
+      <ConfirmDialog
         isOpen={showVoidConfirm && inspectedCard !== null}
         title="Void this card?"
         body={
           <>
-            Card <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong> and
-            its unused stubs stop working right away. You can restore it later.
+            Card <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong>{" "}
+            {describeVoidWarning(voteCounts.counted, Boolean(inspectedCard?.transaction))}
           </>
         }
         confirmLabel="Void card"

@@ -3,16 +3,20 @@ import { Query } from 'node-appwrite';
 import { z } from 'zod';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import {
+  buildCardClaimOperation,
   CardStatus,
   CORE_TABLES,
+  deriveTallyRowId,
   getCoreDatabaseId,
   getTablesDB,
   isNotFoundError,
+  LIST_PAGE_SIZE,
   listAllRows,
   runTablesDbTransaction,
-  StubStatus,
+  stageOperations,
   type AwardRow,
   type BingoCardRow,
+  type BoothAwardTallyRow,
   type BoothRow,
   type PdfBatchRow,
   type RegistrationTransactionRow,
@@ -21,7 +25,8 @@ import {
   type VoteRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
-import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { buildAuditLogRow, createHumanReadableSummary } from '@/lib/audit/log';
+import { planStubRestore, planStubVoid, planTallyChange } from '@/lib/cards/card-status-change';
 import { broadcastAuditEvent } from '@/lib/appwrite/server';
 import { getClientIp } from '@/lib/security/rate-limiter';
 
@@ -228,6 +233,7 @@ export async function GET(request: Request) {
         status: card.status,
         pdfBatchId: card.pdfBatchId,
         activatedAt: card.activatedAt,
+        refundedAmount: card.refundedAmount ?? null,
         createdAt: card.$createdAt,
         updatedAt: card.$updatedAt,
         transaction: transactionRow
@@ -240,6 +246,9 @@ export async function GET(request: Request) {
               yearAndSection: transactionRow.yearAndSection,
               affiliation: transactionRow.affiliation,
               contactInfo: transactionRow.contactInfo,
+              quantityBought: transactionRow.quantityBought,
+              paymentMethod: transactionRow.paymentMethod,
+              amountPaid: transactionRow.amountPaid,
               createdAt: transactionRow.$createdAt,
               processedByUser: processedByUser
                 ? {
@@ -291,113 +300,70 @@ export async function PATCH(request: Request) {
     const clientIp = getClientIp(request);
     const actionName = action === 'VOID' ? 'ADMIN_VOID_CARD' : 'ADMIN_RESTORE_CARD';
 
-    // Atomically transition card status and cascade unredeemed stub states inside an OCC transaction
+    // Card, stubs, tallies and audit entry change together, so the results never show part of a void.
     const outcome = await runTablesDbTransaction(async (tx) => {
 
-      let currentCard: BingoCardRow;
-      try {
-        currentCard = await tx.tablesDB.getRow<BingoCardRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BINGO_CARDS,
-          rowId: cardId,
-        });
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          return { kind: 'not_found' as const };
-        }
-        throw error;
-      }
-
-      if (action === 'VOID') {
-        await tx.tablesDB.updateRow<BingoCardRow>({
-          databaseId: tx.databaseId,
-          tableId: CORE_TABLES.BINGO_CARDS,
-          rowId: cardId,
-          data: { status: CardStatus.VOID },
-          transactionId: tx.transactionId,
-        });
-
-        // Transition unredeemed stubs to VOID status to prevent unauthorized voting attempts
-        await tx.tablesDB.updateRows<TicketStubRow>({
+      const [currentCard, stubList] = await Promise.all([
+        tx.tablesDB
+          .getRow<BingoCardRow>({ databaseId: tx.databaseId, tableId: CORE_TABLES.BINGO_CARDS, rowId: cardId })
+          .catch((error: unknown) => (isNotFoundError(error) ? null : Promise.reject(error))),
+        tx.tablesDB.listRows<TicketStubRow>({
+          total: false,
           databaseId: tx.databaseId,
           tableId: CORE_TABLES.TICKET_STUBS,
-          data: { status: StubStatus.VOID },
-          queries: [
-            Query.equal('bingoCardId', cardId),
-            Query.equal('status', [StubStatus.ACTIVATED, StubStatus.INACTIVE]),
-          ],
-          transactionId: tx.transactionId,
-        });
+          queries: [Query.equal('bingoCardId', cardId), Query.limit(LIST_PAGE_SIZE)],
+        }),
+      ]);
 
-        await recordAuditLog({
-          userId: session.userId,
-          actorName: session.fullName,
-          actorEmail: session.email,
-          actorRole: session.role,
-          action: actionName,
-          resource: 'CARDS',
-          summary: createHumanReadableSummary(actionName, {
-            actorName: session.fullName,
-            actorRole: session.role,
-            cardSerial: currentCard.cardSerial,
-            reason: 'Damaged / Voided by Admin',
-          }),
-          details: {
-            cardId,
-            cardSerial: currentCard.cardSerial,
-            previousStatus: currentCard.status,
-            newStatus: CardStatus.VOID,
-          },
-          ipAddress: clientIp,
-          transactionId: tx.transactionId,
-        });
+      if (!currentCard) {
+        return { kind: 'not_found' as const };
+      }
 
+      // A repeated void or restore changes nothing and writes no second audit entry.
+      const isAlreadyDone = action === 'VOID'
+        ? currentCard.status === CardStatus.VOID
+        : currentCard.status !== CardStatus.VOID;
+      if (isAlreadyDone) {
         return {
-          kind: 'updated' as const,
-          card: {
-            ...currentCard,
-            id: currentCard.$id,
-            status: CardStatus.VOID,
-          },
+          kind: 'unchanged' as const,
+          card: { ...currentCard, id: currentCard.$id },
         };
       }
 
-      // Restore card to ACTIVATED if bound to a buyer transaction, otherwise GENERATED
-      if (currentCard.status !== CardStatus.VOID) {
-        return {
-          kind: 'updated' as const,
-          card: {
-            ...currentCard,
-            id: currentCard.$id,
-          },
-        };
+      // The buyer has the money back, so the card must not work again.
+      if (action === 'RESTORE' && currentCard.refundedAmount) {
+        return { kind: 'refunded' as const };
       }
 
-      const restoredStatus = currentCard.transactionId ? CardStatus.ACTIVATED : CardStatus.GENERATED;
+      const stubs = stubList.rows;
+      const voteList = stubs.length > 0
+        ? await tx.tablesDB.listRows<VoteRow>({
+            total: false,
+            databaseId: tx.databaseId,
+            tableId: CORE_TABLES.VOTES,
+            queries: [Query.equal('ticketStubId', stubs.map((stub) => stub.$id)), Query.limit(LIST_PAGE_SIZE)],
+          })
+        : null;
+      const votes = voteList?.rows ?? [];
 
-      await tx.tablesDB.updateRow<BingoCardRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.BINGO_CARDS,
-        rowId: cardId,
-        data: { status: restoredStatus },
-        transactionId: tx.transactionId,
-      });
+      const isSold = Boolean(currentCard.transactionId);
+      const newStatus = action === 'VOID'
+        ? CardStatus.VOID
+        : isSold ? CardStatus.ACTIVATED : CardStatus.GENERATED;
+      const plan = action === 'VOID' ? planStubVoid(stubs, votes) : planStubRestore(stubs, votes, isSold);
 
-      // Restore previously voided stubs back to their appropriate pre-void state
-      await tx.tablesDB.updateRows<TicketStubRow>({
-        databaseId: tx.databaseId,
-        tableId: CORE_TABLES.TICKET_STUBS,
-        data: {
-          status: restoredStatus === CardStatus.ACTIVATED ? StubStatus.ACTIVATED : StubStatus.INACTIVE,
-        },
-        queries: [
-          Query.equal('bingoCardId', cardId),
-          Query.equal('status', StubStatus.VOID),
-        ],
-        transactionId: tx.transactionId,
-      });
+      const tallyIds = [...new Set(plan.movedVotes.map((vote) => deriveTallyRowId(vote.boothId, vote.awardId)))];
+      const tallyList = tallyIds.length > 0
+        ? await tx.tablesDB.listRows<BoothAwardTallyRow>({
+            total: false,
+            databaseId: tx.databaseId,
+            tableId: CORE_TABLES.BOOTH_AWARD_TALLIES,
+            queries: [Query.equal('$id', tallyIds), Query.limit(LIST_PAGE_SIZE)],
+          })
+        : null;
 
-      await recordAuditLog({
+      const voteCount = plan.movedVotes.length;
+      const auditRow = buildAuditLogRow({
         userId: session.userId,
         actorName: session.fullName,
         actorEmail: session.email,
@@ -408,25 +374,31 @@ export async function PATCH(request: Request) {
           actorName: session.fullName,
           actorRole: session.role,
           cardSerial: currentCard.cardSerial,
-          reason: 'Restored by Admin',
+          voteCount,
         }),
         details: {
           cardId,
           cardSerial: currentCard.cardSerial,
           previousStatus: currentCard.status,
-          newStatus: restoredStatus,
+          newStatus,
+          voteCount,
         },
         ipAddress: clientIp,
-        transactionId: tx.transactionId,
       });
+
+      await stageOperations(tx, [
+        ...plan.operations,
+        // A repeated void that read the card early and its stubs late has no stub left to claim.
+        buildCardClaimOperation(currentCard),
+        { action: 'update', tableId: CORE_TABLES.BINGO_CARDS, rowId: cardId, data: { status: newStatus } },
+        ...planTallyChange(plan.movedVotes, tallyList?.rows ?? [], action === 'VOID' ? 'remove' : 'putBack'),
+        { action: 'create', tableId: CORE_TABLES.AUDIT_LOGS, rowId: auditRow.rowId, data: auditRow.data },
+      ]);
 
       return {
         kind: 'updated' as const,
-        card: {
-          ...currentCard,
-          id: currentCard.$id,
-          status: restoredStatus,
-        },
+        card: { ...currentCard, id: currentCard.$id, status: newStatus },
+        voteCount,
       };
     });
 
@@ -437,16 +409,28 @@ export async function PATCH(request: Request) {
       );
     }
 
-    void broadcastAuditEvent({
-      eventType: 'AUDIT_EVENT',
-      action: actionName,
-      resource: 'CARDS',
-      timestamp: new Date().toISOString(),
-    });
+    if (outcome.kind === 'refunded') {
+      return NextResponse.json(
+        { success: false, error: 'CARD_REFUNDED', message: 'This card was refunded, so it cannot be restored. Sell the buyer another card.' },
+        { status: 409 }
+      );
+    }
+
+    // Standings, booth screens and the presentation reread their totals on this signal.
+    if (outcome.kind === 'updated') {
+      void broadcastAuditEvent({
+        eventType: 'AUDIT_EVENT',
+        action: actionName,
+        resource: 'CARDS',
+        timestamp: new Date().toISOString(),
+      });
+    }
 
     return NextResponse.json({
       success: true,
       card: outcome.card,
+      changed: outcome.kind === 'updated',
+      voteCount: outcome.kind === 'updated' ? outcome.voteCount : 0,
     });
   } catch (error) {
     console.error('Failed to update bingo card status:', error);

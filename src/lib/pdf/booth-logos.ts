@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadBoothLogoFromAppwrite } from '@/lib/appwrite/server';
+import type { BoothRow } from '@/lib/db/tablesdb';
+import { detectPrintableImage } from '@/lib/booths/image-signature';
 
 const MAX_LOGO_BYTES = 3 * 1024 * 1024;
 const MAX_TOTAL_LOGO_BYTES = 16 * 1024 * 1024;
@@ -9,12 +11,6 @@ const MAX_LOGO_LOOKUPS = 100;
 interface BoothLogoSource {
   code: string;
   logoUrl: string | null;
-}
-
-function isPrintableImage(buffer: Buffer): boolean {
-
-  return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    || (buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255);
 }
 
 const ALLOWED_PREVIEW_PARAMS = new Set(['project', 'output', 'width', 'height', 'quality']);
@@ -106,7 +102,7 @@ export async function loadPrintableBoothLogos(booths: BoothLogoSource[]): Promis
 
     try {
       const buffer = await readBoothLogo(booth.logoUrl);
-      if (!buffer || buffer.length > MAX_LOGO_BYTES || !isPrintableImage(buffer)) {
+      if (!buffer || buffer.length > MAX_LOGO_BYTES || !detectPrintableImage(buffer)) {
         console.warn('PDF logo skipped: only bounded PNG/JPEG images from managed storage or local uploads are supported.');
         continue;
       }
@@ -124,4 +120,16 @@ export async function loadPrintableBoothLogos(booths: BoothLogoSource[]): Promis
   }
 
   return logos;
+}
+
+/** Booth codes that have a logo on file which the cards will not show, so production can be told. */
+export function findUnprintedLogoCodes(booths: BoothLogoSource[], logos: Record<string, Buffer>): string[] {
+
+  return booths.filter((booth) => booth.logoUrl && !logos[booth.code]).map((booth) => booth.code);
+}
+
+/** Logos for a whole batch, shared by the first render and every rebuild so both print the same card. */
+export async function loadAllPrintableBoothLogos(booths: BoothRow[]): Promise<Record<string, Buffer>> {
+
+  return loadPrintableBoothLogos(booths.filter((booth) => Boolean(booth.logoUrl)));
 }

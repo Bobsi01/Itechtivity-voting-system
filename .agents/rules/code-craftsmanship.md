@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.mjs"
+description: "Strict typing, abstraction limits, and error-handling policy for all TypeScript and JavaScript."
+---
+
 # Code Craftsmanship Rules
 
 This file owns typing, abstraction, and error-handling policy. Naming, formatting, and comment style belong to [code-quality](code-quality.md). The review procedure is the [anti-slop](../skills/anti-slop/SKILL.md) skill.

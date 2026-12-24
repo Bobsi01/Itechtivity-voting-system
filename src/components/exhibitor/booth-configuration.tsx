@@ -18,6 +18,8 @@ import {
 import { staffButton } from "@/components/staff/staff-ui";
 import { toSafeWebUrl } from "@/lib/utils/format";
 import { toast } from "sonner";
+import { describeApiError } from "@/lib/http/api-error";
+import { keepDraft, readDraft, settleDraft, type BoothProfileFields } from "@/lib/booths/profile-draft";
 import { VenueFloorMap } from "@/components/public/venue-floor-map";
 
 export interface BoothProfile {
@@ -45,6 +47,18 @@ export interface CoExhibitorMember {
   boothId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+function toProfileFields(booth: BoothProfile): BoothProfileFields {
+
+  return {
+    projectTitle: booth.projectTitle || "",
+    description: booth.description || "",
+    websiteUrl: booth.websiteUrl || "",
+    teamMembers: booth.teamMembers || "",
+    logoUrl: booth.logoUrl || "",
+    coverUrl: booth.coverUrl || "",
+  };
 }
 
 export function BoothConfiguration() {
@@ -90,15 +104,16 @@ export function BoothConfiguration() {
       if (boothRes.ok && boothData.success && boothData.booth) {
         const b = boothData.booth as BoothProfile;
         setBooth(b);
-        setProjectTitle(b.projectTitle || "");
-        setDescription(b.description || "");
-        setWebsiteUrl(b.websiteUrl || "");
-        setTeamMembers(b.teamMembers || "");
-        setLogoUrl(b.logoUrl || "");
+        const fields = { ...toProfileFields(b), ...readDraft(b.id) };
+        setProjectTitle(fields.projectTitle);
+        setDescription(fields.description);
+        setWebsiteUrl(fields.websiteUrl);
+        setTeamMembers(fields.teamMembers);
+        setLogoUrl(fields.logoUrl);
         setLogoLoadError(false);
-        setCoverUrl(b.coverUrl || "");
+        setCoverUrl(fields.coverUrl);
       } else {
-        setErrorMessage(boothData.message || boothData.error || "Failed to load booth details.");
+        setErrorMessage(describeApiError(boothRes.status, boothData, "Could not load your booth. Try again.", boothRes.headers.get("Retry-After")));
       }
 
       if (membersRes.ok && membersData.success && Array.isArray(membersData.members)) {
@@ -115,6 +130,13 @@ export function BoothConfiguration() {
   useEffect(() => {
     loadBoothData();
   }, [loadBoothData]);
+
+  // Switching tabs unmounts this form, so typed changes are held outside it until they are saved
+  useEffect(() => {
+
+    if (!booth) return;
+    keepDraft(booth.id, { projectTitle, description, websiteUrl, teamMembers, logoUrl, coverUrl }, toProfileFields(booth));
+  }, [booth, projectTitle, description, websiteUrl, teamMembers, logoUrl, coverUrl]);
 
   const handleSaveMetadata = async (e: React.FormEvent<HTMLFormElement>) => {
 
@@ -142,9 +164,10 @@ export function BoothConfiguration() {
       const data = await res.json();
       if (res.ok && data.success && data.booth) {
         setBooth(data.booth);
+        settleDraft(data.booth.id, toProfileFields(data.booth));
         toast.success("Booth configuration updated successfully.");
       } else {
-        toast.error(data.message || data.error || "Failed to update booth.");
+        toast.error(describeApiError(res.status, data, "Your booth was not saved. Try again.", res.headers.get("Retry-After")));
       }
     } catch {
       toast.error("Network error occurred while saving booth configuration.");
@@ -186,7 +209,7 @@ export function BoothConfiguration() {
         setNewMemberPassword("");
         toast.success(`Co-exhibitor account created for ${data.member.email}.`);
       } else {
-        toast.error(data.message || data.error || "Failed to create co-exhibitor.");
+        toast.error(describeApiError(res.status, data, "The account was not created. Try again.", res.headers.get("Retry-After")));
       }
     } catch {
       toast.error("Network error occurred while creating co-exhibitor account.");
@@ -247,7 +270,7 @@ export function BoothConfiguration() {
             { label: "Floor slot", value: booth.mapSlot || "Not assigned", mono: true },
             { label: "Table", value: booth.tableNumber || "Not assigned", mono: false },
             { label: "Program", value: booth.programCode || "General CSD", mono: false },
-            { label: "Award category", value: booth.capstoneCategory, mono: false },
+            { label: "Category", value: booth.capstoneCategory, mono: false },
           ].map((item) => (
             <div key={item.label} className="min-w-0 border-l-2 border-neutral-300 pl-3">
               <dt className="text-xs text-neutral-600">{item.label}</dt>
@@ -420,9 +443,12 @@ export function BoothConfiguration() {
                   setLogoUrl(e.target.value);
                   setLogoLoadError(false);
                 }}
-                placeholder="https://example.com/logo.png"
+                aria-describedby="booth-logo-url-hint"
                 className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
+              <p id="booth-logo-url-hint" className="text-xs font-mono text-neutral-700">
+                Pictures from other websites will not show or print. Ask the event admin to upload a PNG or JPEG.
+              </p>
               {logoUrl.trim() && (
                 <div className="border border-neutral-200 rounded p-2 flex items-center gap-2">
                   {logoLoadError ? (
@@ -453,9 +479,12 @@ export function BoothConfiguration() {
                 type="text"
                 value={coverUrl}
                 onChange={(e) => setCoverUrl(e.target.value)}
-                placeholder="https://example.com/banner.jpg"
+                aria-describedby="booth-cover-url-hint"
                 className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
+              <p id="booth-cover-url-hint" className="text-xs font-mono text-neutral-700">
+                Pictures from other websites will not show.
+              </p>
               {coverUrl.trim() && (
                 <div className="border border-neutral-200 rounded p-2 flex items-center gap-2">
                   <ImageIcon className="w-4 h-4 text-neutral-700 flex-shrink-0" />
@@ -501,7 +530,7 @@ export function BoothConfiguration() {
                 Teammate Scanner Accounts
               </h2>
               <p className="text-xs text-neutral-600">
-                Teammates authorized to sign in and scan voting stubs for Booth {booth.code}
+                Teammates who can sign in and scan stubs for Booth {booth.code}. An event admin can remove an account.
               </p>
             </div>
           </div>

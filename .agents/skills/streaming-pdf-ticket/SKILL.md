@@ -53,7 +53,7 @@ const { buffer, totalSheets, totalCards } = await generateA4BingoPdfBuffer({
 1. Validate the request: a multiple of 4, between 4 and `MAX_BATCH_CARDS`.
 2. Reserve `batchNumber` with `incrementRowColumn` on `sequence_counters`.
 3. Create the `pdf_batches` row with status `GENERATING`.
-4. Download raw booth logos (`downloadBoothLogoFromAppwrite`) and render with `generateA4BingoPdfBuffer`.
+4. Download raw booth logos (`downloadBoothLogoFromAppwrite`) and render with `generateA4BingoPdfBuffer`. Only PNG and JPEG print (`detectPrintableImage`); the result lists the other booths with a logo in `unprintedLogoCodes`, and the production page warns about them without failing the batch.
 5. Upload with `uploadBatchPdfToAppwrite` (required outside `NODE_ENV === 'development'`).
 6. In one `runTablesDbTransaction`, bulk `createRows` for `bingo_cards` and `ticket_stubs` and mark the batch `COMPLETED`; on failure mark it `FAILED`.
 
@@ -63,7 +63,7 @@ const { buffer, totalSheets, totalCards } = await generateA4BingoPdfBuffer({
 
 1. Require `PRODUCTION` or `ADMIN` and a safe filename.
 2. Integrity gate: batch status `COMPLETED` and persisted card count equal to `totalCards`, else `409 BATCH_NOT_READY`.
-3. Deliver from the local cache (`storage/private-pdfs`), else Appwrite Storage, else regenerate deterministically from the `pdf_batches` parameters (best-effort cache write).
+3. Deliver from Appwrite Storage by `fileId`. In development only, a batch with no `fileId` uses its file in `storage/private-pdfs`. Otherwise rebuild from the `pdf_batches` parameters with booth logos (`loadAllPrintableBoothLogos`); a rebuild is never written to disk, because a leftover file with the same name can belong to another database.
 4. Set the framing exception from [security 6](../../rules/security.md#6-sessions-headers-and-secrets) on the response so the in-app preview can embed it.
 
 ## 5. Verification

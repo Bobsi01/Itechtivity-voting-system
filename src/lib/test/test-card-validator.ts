@@ -1,3 +1,4 @@
+import '@/lib/test/isolated-env';
 import assert from 'node:assert';
 import { Query } from 'node-appwrite';
 import { POST } from '@/app/api/cards/validate/route';

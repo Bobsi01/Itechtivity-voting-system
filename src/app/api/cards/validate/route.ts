@@ -7,6 +7,7 @@ import {
   getTablesDB,
   isNotFoundError,
   listAllRows,
+  readEventConfigRow,
   type AwardRow,
   type BingoCardRow,
   type PdfBatchRow,
@@ -120,13 +121,12 @@ export async function POST(request: Request) {
   try {
     body = await readBoundedJson(request, 2048);
   } catch (error) {
+    const status = error instanceof RequestBodyError ? error.status : 400;
     return NextResponse.json(
-      {
-        success: false,
-        error: 'INVALID_JSON',
-        message: 'Request payload must be valid JSON.',
-      },
-      { status: error instanceof RequestBodyError ? error.status : 400 }
+      status === 413
+        ? { success: false, error: 'PAYLOAD_TOO_LARGE', message: 'That code is too long. Check it and try again.' }
+        : { success: false, error: 'INVALID_JSON', message: 'Request payload must be valid JSON.' },
+      { status }
     );
   }
 
@@ -233,13 +233,14 @@ export async function POST(request: Request) {
       {
         success: false,
         error: 'CARD_NOT_FOUND',
-        message: 'No bingo card found matching the provided serial number or QR code.',
+        message: 'No card found with that code. Check the code on your card, or go to the registration counter.',
       },
       { status: 404 }
     );
   }
 
-  const [stubs, awards, pdfBatch] = await Promise.all([
+  const [config, stubs, awards, pdfBatch] = await Promise.all([
+    readEventConfigRow(tablesDB, databaseId),
     listAllRows<TicketStubRow>(CORE_TABLES.TICKET_STUBS, [
       Query.equal('bingoCardId', card.$id),
       Query.orderAsc('slotNumber'),
@@ -317,6 +318,8 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     success: true,
+    // The only event setting the public checker reveals
+    isVotingOpen: config?.isVotingOpen ?? false,
     card: {
       cardSerial: card.cardSerial,
       masterQrHash: card.masterQrHash,

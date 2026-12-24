@@ -40,7 +40,9 @@
 }
 
 .stickerA { --size: 48px; top: 116px; right: -10px; }
-.stickerB { --size: 38px; --depth: 0.7; top: 296px; right: 38px; filter: blur(0.4px); }
+/* On phones it sits beside the year: the header and title rows grow with the title size,
+   so the offset follows it and stays above the subtitle. */
+.stickerB { --size: 38px; --depth: 0.7; top: calc(104px + 2 * min(22.2vw, 104px)); right: 38px; filter: blur(0.4px); }
 .stickerC { --size: 52px; bottom: 170px; left: -14px; }
 .stickerD { --size: 34px; --depth: 0.6; bottom: 74px; right: 18px; filter: blur(0.6px); }
 

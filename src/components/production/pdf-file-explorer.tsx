@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Eye, Download, RefreshCw, FileText, Calendar, Layers, Search, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { staffButton } from "@/components/staff/staff-ui";
 import { type PdfFileItem, formatFileSize } from "@/lib/utils/format";
+import { matchesBatchSearch } from "@/lib/production/batch-search";
 
 export type { PdfFileItem };
 
@@ -39,16 +40,7 @@ export function PdfFileExplorer({
     });
   };
 
-  const filteredFiles = files.filter((file) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      file.fileName.toLowerCase().includes(q) ||
-      `batch #${file.batchNumber}`.toLowerCase().includes(q) ||
-      `batch ${file.batchNumber}`.toLowerCase().includes(q) ||
-      (file.serialRange && file.serialRange.toLowerCase().includes(q))
-    );
-  });
+  const filteredFiles = files.filter((file) => matchesBatchSearch(file, searchQuery));
 
   const totalPages = Math.max(1, Math.ceil(filteredFiles.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);

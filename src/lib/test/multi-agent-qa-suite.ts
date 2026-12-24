@@ -1,3 +1,4 @@
+import "@/lib/test/isolated-env";
 import fs from "node:fs";
 import path from "node:path";
 import puppeteer, { type Browser, type EvaluateFunc, type HTTPResponse, type Page } from "puppeteer-core";
@@ -602,7 +603,18 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       );
       preset?.click();
     });
+    // The button stays off until the batch history says whether another batch is being made.
+    await waitForUiCondition(page, () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).some(
+        (button) => (button.textContent || "").includes("Generate PDF") && !button.disabled
+      )
+    );
     await clickButtonByText(page, "Generate PDF", true);
+    // A batch left unfinished by a stopped server makes the page ask first, as it does for an operator.
+    const asksFirst = await waitForUiCondition(page, () => document.querySelector('[role="alertdialog"]') !== null, 1500);
+    if (asksFirst) {
+      await clickButtonByText(page, "Make another batch", true);
+    }
 
     console.log("  Rendering 4-card vector PDF batch...");
     // Batch numbers are allocated server-side and may skip numbers left by earlier runs, so accept any newer batch.
@@ -776,7 +788,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       page,
       () => {
         const pageText = document.body.innerText.toUpperCase();
-        return pageText.includes("INVALID OR DAMAGED") || pageText.includes("TAMPERED");
+        return pageText.includes("SCAN REJECTED") && pageText.includes("B27-B01-9999-S1");
       },
       10000
     );
@@ -821,7 +833,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       page,
       () => {
         const pageText = document.body.innerText.toUpperCase();
-        return pageText.includes("ALREADY REDEEMED") || pageText.includes("DUPLICATE SCAN");
+        return pageText.includes("ALREADY USED");
       },
       5000
     );
@@ -839,7 +851,7 @@ export async function runMultiAgentQaSuite(): Promise<void> {
     await clickButtonByText(page, "Record vote", true);
     const freshDuplicateRejected = await waitForUiCondition(
       page,
-      () => document.body.innerText.toUpperCase().includes("ALREADY REDEEMED"),
+      () => document.body.innerText.toUpperCase().includes("ALREADY USED"),
       10000
     );
     const stubVoteList = await tablesDB.listRows({
@@ -848,7 +860,8 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       queries: [Query.equal("ticketStubId", stubSlot1.$id), Query.limit(1)],
     });
     const stubVoteCount = stubVoteList.total;
-    assert(freshDuplicateRejected && stubVoteCount === 1, "Database single-redemption guard prevents duplicate Vote rows");
+    assert(freshDuplicateRejected, "A repeated stub is refused after a page reload");
+    assert(stubVoteCount === 1, "Database single-redemption guard prevents duplicate Vote rows");
 
     // 4.4 Desktop 1080p: Exhibitor View
     await setViewportProfile(page, "1080p-desktop");

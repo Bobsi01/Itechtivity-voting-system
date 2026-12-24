@@ -456,6 +456,19 @@ export function subscribeToAuditEvents(
   );
 }
 
+/**
+ * Fires when an admin voids or restores a card, which changes vote totals without a vote event.
+ * It reuses the audit signal, so nothing new is published.
+ */
+export function subscribeToCardStatusEvents(onCardStatusChange: () => void): () => void {
+
+  return subscribeToAuditEvents((payload) => {
+    if (payload.action === 'ADMIN_VOID_CARD' || payload.action === 'ADMIN_RESTORE_CARD') {
+      onCardStatusChange();
+    }
+  });
+}
+
 export interface ResilientPollerOptions {
   initialIntervalMs?: number;
   maxIntervalMs?: number;

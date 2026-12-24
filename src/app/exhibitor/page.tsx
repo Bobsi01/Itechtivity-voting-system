@@ -19,6 +19,7 @@ export default async function ExhibitorPage({ searchParams }: ExhibitorPageProps
 
   const resolvedParams = searchParams ? await searchParams : undefined;
   const currentTab = resolvedParams?.tab === "config" ? "config" : "scanner";
+  const canRecordVotes = user.role === "EXHIBITOR";
 
   return (
     <div className={`${publicFontVariables} ${theme.theme} flex flex-col`}>
@@ -26,13 +27,13 @@ export default async function ExhibitorPage({ searchParams }: ExhibitorPageProps
         title="Booth portal"
         widthClassName="max-w-md lg:max-w-5xl"
         tabs={[
-          { href: "/exhibitor?tab=scanner", label: "Scanner and tally", isCurrent: currentTab === "scanner" },
+          { href: "/exhibitor?tab=scanner", label: canRecordVotes ? "Scanner and tally" : "Booth tally", isCurrent: currentTab === "scanner" },
           { href: "/exhibitor?tab=config", label: "Booth setup", isCurrent: currentTab === "config" },
         ]}
       />
 
       <main className="flex-1 max-w-md lg:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 flex flex-col">
-        {currentTab === "scanner" ? <MobileScanner /> : <BoothConfiguration />}
+        {currentTab === "scanner" ? <MobileScanner canRecordVotes={canRecordVotes} /> : <BoothConfiguration />}
       </main>
     </div>
   );

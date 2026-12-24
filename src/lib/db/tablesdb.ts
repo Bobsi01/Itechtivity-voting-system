@@ -6,6 +6,7 @@ import {
   Query,
   TablesDB,
 } from 'node-appwrite';
+import type { PaymentMethod } from '@/lib/registration/payment';
 
 export const CORE_DATABASE_ID =
   process.env.APPWRITE_CORE_DATABASE_ID || 'itech2027-core';
@@ -141,6 +142,10 @@ export interface RegistrationTransactionRow extends Models.Row {
   contactInfo: string | null;
   quantityBought: number;
   cardSerialsText: string | null;
+  /** Null on sales made before payments were stored. */
+  paymentMethod: PaymentMethod | null;
+  /** Whole pesos. */
+  amountPaid: number | null;
 }
 
 export interface BingoCardRow extends Models.Row {
@@ -150,6 +155,8 @@ export interface BingoCardRow extends Models.Row {
   status: CardStatus;
   pdfBatchId: string | null;
   activatedAt: string | null;
+  /** Whole pesos given back for this voided card. Missing until the column is set up. */
+  refundedAmount?: number | null;
 }
 
 export interface CardActivationRow extends Models.Row {
@@ -385,6 +392,7 @@ export type StagedOperation =
   | { action: 'create'; tableId: string; rowId: string; data: Record<string, unknown> }
   | { action: 'update'; tableId: string; rowId: string; data: Record<string, unknown> }
   | { action: 'increment'; tableId: string; rowId: string; data: { column: string; value: number } }
+  | { action: 'decrement'; tableId: string; rowId: string; data: { column: string; value: number; min: number } }
   | { action: 'bulkCreate'; tableId: string; data: Array<Record<string, unknown>> }
   | { action: 'bulkUpdate'; tableId: string; data: { queries: string[]; data: Record<string, unknown> } };
 
@@ -414,6 +422,42 @@ export async function stageOperations(
     transactionId: tx.transactionId,
     operations: operations.map((operation) => ({ ...operation, databaseId: tx.databaseId })),
   });
+}
+
+/**
+ * A vote, void or restore creates this row along with its stub write. Two writers that read the
+ * same stub version ask for the same row ID, so only one commits even if Appwrite's timestamp
+ * check misses a write that was still landing when the other transaction began.
+ * Only claim a row that the same transaction really changes: an unchanged row keeps its $updatedAt,
+ * and the leftover claim would then refuse every later writer.
+ */
+export function buildStubClaimOperation(stub: Pick<TicketStubRow, '$id' | '$updatedAt'>): StagedOperation {
+
+  return buildRowClaimOperation('stub-claim', stub);
+}
+
+/** The same guard for an account, between removing it and the booth form moving it to another booth. */
+export function buildUserClaimOperation(user: Pick<UserRow, '$id' | '$updatedAt'>): StagedOperation {
+
+  return buildRowClaimOperation('user-claim', user);
+}
+
+/** The same guard for a voided card, between refunding it and restoring it. */
+export function buildCardClaimOperation(card: Pick<BingoCardRow, '$id' | '$updatedAt'>): StagedOperation {
+
+  return buildRowClaimOperation('card-claim', card);
+}
+
+function buildRowClaimOperation(scope: string, row: { $id: string; $updatedAt: string }): StagedOperation {
+
+  const rowId = createHash('sha256').update(`${scope}:${row.$id}:${row.$updatedAt}`).digest('hex').slice(0, 36);
+
+  return {
+    action: 'create',
+    tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+    rowId,
+    data: { idempotencyKey: `${scope}:${rowId}`, responseStatus: 200, responseBody: '{}' },
+  };
 }
 
 /**

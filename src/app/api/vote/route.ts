@@ -13,6 +13,8 @@ import {
   validateIdempotencyKey,
 } from '@/lib/security/idempotency';
 import {
+  buildStubClaimOperation,
+  CardStatus,
   CORE_TABLES,
   deriveTallyRowId,
   getCoreDatabaseId,
@@ -85,6 +87,13 @@ const NOT_ACTIVATED_OUTCOME: VoteTransactionOutcome = {
   httpCode: 400,
 };
 
+const VOIDED_OUTCOME: VoteTransactionOutcome = {
+  kind: 'error',
+  errorStatus: 'CARD_VOIDED',
+  message: 'This card was voided. Send the voter to the registration desk.',
+  httpCode: 400,
+};
+
 // Missing rows are a normal outcome for these lookups (unknown booth, first vote for a tally),
 // so 404 becomes null while every other database error still aborts the transaction.
 async function readOptionalRow<T extends TicketStubRow | BingoCardRow | BoothRow | AwardRow | BoothAwardTallyRow>(
@@ -105,7 +114,8 @@ async function readOptionalRow<T extends TicketStubRow | BingoCardRow | BoothRow
 
 export async function POST(request: Request) {
 
-  // Step 1: Enforce authentication and strict role boundary (EXHIBITOR or ADMIN only)
+  // Step 1: Enforce authentication and the role boundary. Only a booth account records votes;
+  // an administrator changes them only by voiding or restoring a card.
   const session = await getVerifiedSessionClaims();
   if (!session) {
     return NextResponse.json(
@@ -114,7 +124,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (session.role !== 'EXHIBITOR' && session.role !== 'ADMIN') {
+  if (session.role !== 'EXHIBITOR') {
     return NextResponse.json(
       { success: false, error: 'FORBIDDEN_ROLE' },
       { status: 403 }
@@ -167,7 +177,7 @@ export async function POST(request: Request) {
     const { qrPayload, boothId } = parsed.data;
 
     // Exhibitors can only submit votes for their assigned booth
-    if (session.role === 'EXHIBITOR' && session.boothId !== boothId) {
+    if (session.boothId !== boothId) {
       return NextResponse.json(
         { success: false, error: 'FORBIDDEN_BOOTH_MISMATCH' },
         { status: 403 }
@@ -195,7 +205,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });
     }
 
-    const boothRateCheck = rateLimiter.check(`vote:${session.boothId || clientIp}`, 45, 60 * 1000);
+    const boothRateCheck = rateLimiter.check(`vote:${boothId}`, 45, 60 * 1000);
     if (!boothRateCheck.allowed) {
       return NextResponse.json({ success: false, error: 'RATE_LIMIT_EXCEEDED' }, {
         status: 429,
@@ -251,8 +261,14 @@ export async function POST(request: Request) {
         return { kind: 'error', errorStatus: 'TICKET_ALREADY_REDEEMED', httpCode: 409 };
       }
 
+      if (stub.status === StubStatus.VOID) {
+        return VOIDED_OUTCOME;
+      }
+
       if (stub.status !== StubStatus.ACTIVATED) {
-        return NOT_ACTIVATED_OUTCOME;
+        // An unsold stub and a stub of a voided card need different help, so check the card.
+        const parentCard = await readOptionalRow<BingoCardRow>(tx, CORE_TABLES.BINGO_CARDS, stub.bingoCardId);
+        return parentCard?.status === CardStatus.VOID ? VOIDED_OUTCOME : NOT_ACTIVATED_OUTCOME;
       }
 
       const [bingoCard, awardById, tallyForStubAward] = await Promise.all([
@@ -263,7 +279,11 @@ export async function POST(request: Request) {
           : Promise.resolve(null),
       ]);
 
-      if (!bingoCard || bingoCard.status !== 'ACTIVATED') {
+      if (bingoCard?.status === CardStatus.VOID) {
+        return VOIDED_OUTCOME;
+      }
+
+      if (!bingoCard || bingoCard.status !== CardStatus.ACTIVATED) {
         return NOT_ACTIVATED_OUTCOME;
       }
 
@@ -349,6 +369,8 @@ export async function POST(request: Request) {
       // The vote row ID is the stub ID and the receipt ID is derived from the key, so a racing
       // duplicate scan or retry fails this whole commit rather than recording a second vote.
       await stageOperations(tx, [
+        // Stops a void that read this stub at the same time from committing as well.
+        buildStubClaimOperation(stub),
         { action: 'update', tableId: CORE_TABLES.TICKET_STUBS, rowId: stub.$id, data: { status: StubStatus.REDEEMED } },
         {
           action: 'create',

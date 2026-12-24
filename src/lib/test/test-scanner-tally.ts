@@ -94,6 +94,17 @@ function testApplyVoteToTally(): void {
   assert.deepEqual(newAward.awardTallies.map((tally) => tally.slotNumber), [1, 2], 'a first vote for an award adds it in slot order');
   assert.equal(newAward.totalVotes, 4);
 
+  // A refetch that landed before the vote answer already lists this stub.
+  const again = applyVoteToTally(newAward, {
+    awardTitle: 'Dream Team',
+    slotNumber: 2,
+    stubSerial: 'S-NEW-2',
+    scannedAt: '2026-12-10T01:01:00.000Z',
+    totalVotesForAward: 1,
+  });
+  assert.equal(again.recentScans.length, newAward.recentScans.length, 'a vote is listed once');
+  assert.equal(again.totalVotes, 4);
+
   // The server reconcile replaces local state, so the scanner ends on the server's numbers.
   const serverTally: ScopedBoothTally = { ...baseTally(), totalVotes: 4 };
   const reconciled = serverTally;

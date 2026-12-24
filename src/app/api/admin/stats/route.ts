@@ -31,6 +31,7 @@ export async function GET() {
       config,
       totalCardsResult,
       activatedCardsResult,
+      voidedSoldCardsResult,
       demographicsRaw,
       awards,
       booths,
@@ -47,6 +48,12 @@ export async function GET() {
         databaseId,
         tableId: CORE_TABLES.BINGO_CARDS,
         queries: [Query.equal('status', 'ACTIVATED'), Query.limit(1)],
+      }),
+      // Attendance keeps these cards while "Cards sold" leaves them out
+      tablesDB.listRows<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.equal('status', 'VOID'), Query.isNotNull('transactionId'), Query.limit(1)],
       }),
       listAllRows<DemographicStatRow>(CORE_TABLES.DEMOGRAPHIC_STATS),
       getAwardsCached(),
@@ -69,11 +76,6 @@ export async function GET() {
       transactionsCount: d.transactionCount,
     }));
 
-    const awardTitleMap = new Map<string, string>();
-    for (const award of awards) {
-      awardTitleMap.set(award.$id, award.title);
-    }
-
     let totalVotes = 0;
     const awardVoteCounts = new Map<string, number>();
     const boothVoteTotals = new Map<string, number>();
@@ -95,8 +97,7 @@ export async function GET() {
         boothCounts = {};
         boothAwardCountsMap.set(tally.boothId, boothCounts);
       }
-      const awardTitle = awardTitleMap.get(tally.awardId) || 'Unknown Award';
-      boothCounts[awardTitle] = (boothCounts[awardTitle] || 0) + tally.voteCount;
+      boothCounts[tally.awardId] = (boothCounts[tally.awardId] || 0) + tally.voteCount;
     }
 
     const leaderboard = booths
@@ -139,6 +140,7 @@ export async function GET() {
         totalCards,
         activatedCards,
         totalVotes,
+        voidedSoldCards: voidedSoldCardsResult.total,
       },
       demographics,
       leaderboard,

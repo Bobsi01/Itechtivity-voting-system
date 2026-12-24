@@ -3,7 +3,7 @@ import { Toaster } from "sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Itechtivity 2027 — Capstone Awards & Bingo Voting",
+  title: "Itechtivity 2027: Capstone Awards & Bingo Voting",
   description: "Secure, fraud-proof university capstone awards voting and digital bingo system.",
 };
 

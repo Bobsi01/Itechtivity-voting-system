@@ -5,30 +5,35 @@ import { BatchGeneratorCard } from "@/components/production/batch-generator-card
 import { PdfFileExplorer } from "@/components/production/pdf-file-explorer";
 import { PdfPreviewModal } from "@/components/production/pdf-preview-modal";
 import { type PdfFileItem } from "@/lib/utils/format";
+import { hasBatchInProgress } from "@/lib/production/batch-progress";
 import { subscribeToBatchEvents, createResilientPoller } from "@/lib/appwrite/client";
+import { describeApiError } from "@/lib/http/api-error";
+import { staffFetch } from "@/lib/http/staff-fetch";
 import { toast } from "sonner";
 
 export function ProductionWorkspace() {
 
   const [files, setFiles] = useState<PdfFileItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasLoaded, setHasLoaded] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<PdfFileItem | null>(null);
   const isFetchingRef = useRef<boolean>(false);
 
-  const fetchFiles = useCallback(async () => {
+  // Background polls stay silent so the page does not jump; only a manual refresh shows as busy.
+  const fetchFiles = useCallback(async (showBusy = false) => {
 
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
-    setIsLoading(true);
+    if (showBusy) setIsLoading(true);
     try {
-      const res = await fetch("/api/production/files");
+      const res = await staffFetch("/api/production/files");
       const data = await res.json();
       if (res.ok && data.success) {
         setFiles(data.files || []);
         setLoadError(null);
       } else {
-        setLoadError("Could not load print batches. Use Refresh to retry.");
+        setLoadError(describeApiError(res.status, data, "Could not load print batches. Use Refresh to retry.", res.headers.get("Retry-After")));
         toast.error("Failed to load generated files list");
       }
     } catch {
@@ -37,6 +42,7 @@ export function ProductionWorkspace() {
     } finally {
       isFetchingRef.current = false;
       setIsLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
@@ -82,7 +88,7 @@ export function ProductionWorkspace() {
 
   return (
     <div className="space-y-6">
-      {!isLoading && !loadError && (
+      {hasLoaded && !loadError && (
         <div role="status" className="text-sm font-mono tabular-nums text-neutral-700">
           <p>{completedFiles.length} {completedFiles.length === 1 ? "completed batch" : "completed batches"}, {totalCardsGenerated} {totalCardsGenerated === 1 ? "card" : "cards"}, {totalSheetsGenerated} A4 {totalSheetsGenerated === 1 ? "sheet" : "sheets"}
             {files.some((file) => file.status !== "COMPLETED") && (
@@ -95,7 +101,11 @@ export function ProductionWorkspace() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Column 1: Batch Generator Control */}
         <div>
-          <BatchGeneratorCard onBatchGenerated={fetchFiles} />
+          <BatchGeneratorCard
+            onBatchGenerated={() => void fetchFiles()}
+            isBatchInProgress={hasBatchInProgress(files)}
+            isHistoryLoading={!hasLoaded}
+          />
         </div>
 
         {/* Column 2: File Explorer with Built-In Modal Preview */}
@@ -104,7 +114,7 @@ export function ProductionWorkspace() {
             files={files}
             isLoading={isLoading}
             error={loadError}
-            onRefresh={fetchFiles}
+            onRefresh={() => void fetchFiles(true)}
             onPreview={(file) => setPreviewFile(file)}
           />
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useRef, type ReactNode, type RefObject } from "react";
 import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import type { LucideIcon } from "lucide-react";
 
@@ -62,15 +62,17 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   isBusy?: boolean;
+  /** Where focus starts; Cancel when left out. */
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /** Modal confirmation for event-wide or irreversible actions. Escape and the backdrop cancel. */
-export function ConfirmDialog({ isOpen, title, body, confirmLabel, onConfirm, onCancel, isBusy = false }: ConfirmDialogProps) {
+export function ConfirmDialog({ isOpen, title, body, confirmLabel, onConfirm, onCancel, isBusy = false, initialFocusRef }: ConfirmDialogProps) {
 
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useModalFocus(isOpen, dialogRef, onCancel, cancelRef);
+  useModalFocus(isOpen, dialogRef, onCancel, initialFocusRef ?? cancelRef);
 
   if (!isOpen) return null;
 

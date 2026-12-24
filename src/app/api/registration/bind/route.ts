@@ -12,7 +12,9 @@ import {
   buildIdempotencyReceiptRow,
   validateIdempotencyKey,
 } from '@/lib/security/idempotency';
+import { cleanSerial } from '@/lib/registration/card-serial';
 import { RegistrationBindSchema } from '@/lib/registration/demographics';
+import { amountDue, sumRefundsBySale } from '@/lib/registration/payment';
 import {
   CardStatus,
   CORE_TABLES,
@@ -148,17 +150,8 @@ export async function POST(request: Request) {
     } = parsed.data;
 
     // Normalize serial numbers (strips whitespace, #, MASTER:, or M- prefixes) and deduplicate
-    const normalizedSerials = Array.from(
-      new Set(
-        cardSerials.map((serial) =>
-          serial
-            .trim()
-            .toUpperCase()
-            .replace(/^(#|MASTER:|M-)/i, '')
-            .trim()
-        )
-      )
-    );
+    const normalizedSerials = Array.from(new Set(cardSerials.map(cleanSerial)));
+    const amountPaid = amountDue(paymentMethod, normalizedSerials.length);
 
     requestFingerprint = fingerprintRequest({
       buyerType,
@@ -202,6 +195,13 @@ export async function POST(request: Request) {
         const foundSerials = new Set(existingCards.map((card) => card.cardSerial));
         const missing = normalizedSerials.filter((serial) => !foundSerials.has(serial));
         throw new Error(`MISSING_CARDS: Cards not found: ${missing.join(', ')}`);
+      }
+
+      const voided = existingCards.filter((card) => card.status === CardStatus.VOID);
+      if (voided.length > 0) {
+        throw new Error(
+          `VOIDED_CARDS: Voided cards cannot be sold: ${voided.map((card) => card.cardSerial).join(', ')}`
+        );
       }
 
       const alreadyActive = existingCards.filter((card) => card.status !== CardStatus.GENERATED);
@@ -267,7 +267,7 @@ export async function POST(request: Request) {
           cardCount: normalizedSerials.length,
           serials: normalizedSerials,
           paymentMethod,
-          amount: paymentMethod === 'COMPLIMENTARY' ? 0 : normalizedSerials.length * 50,
+          amount: amountPaid,
         }),
         details: {
           transactionId,
@@ -281,7 +281,7 @@ export async function POST(request: Request) {
           quantity: normalizedSerials.length,
           serials: normalizedSerials,
           paymentMethod,
-          amountPaid: paymentMethod === 'COMPLIMENTARY' ? 0 : normalizedSerials.length * 50,
+          amountPaid,
           stubsActivatedCount: existingStubs.length,
         },
         ipAddress: clientIp,
@@ -319,6 +319,8 @@ export async function POST(request: Request) {
             contactInfo: contactInfo || null,
             quantityBought: normalizedSerials.length,
             cardSerialsText: normalizedSerials.join(', '),
+            paymentMethod,
+            amountPaid,
           },
         },
         ...chunkArray(existingCards, 100).map((cardChunk): StagedOperation => ({
@@ -417,6 +419,7 @@ export async function POST(request: Request) {
     // SEC-11: Sanitize errors to prevent leaking internal database stack traces or query state
     if (
       rawMessage.startsWith('MISSING_CARDS:') ||
+      rawMessage.startsWith('VOIDED_CARDS:') ||
       rawMessage.startsWith('ALREADY_ACTIVE:') ||
       rawMessage.startsWith('CONCURRENCY_CONFLICT:')
     ) {
@@ -461,7 +464,7 @@ export async function GET(request: Request) {
         Query.or([
           Query.contains('buyerName', searchQuery),
           Query.contains('studentNumber', searchQuery),
-          Query.contains('cardSerialsText', searchQuery.toUpperCase()),
+          Query.contains('cardSerialsText', cleanSerial(searchQuery) || searchQuery),
         ])
       );
     }
@@ -476,6 +479,14 @@ export async function GET(request: Request) {
       }),
     ]);
 
+    const refundedCards = txList.rows.length > 0
+      ? await listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [
+          Query.equal('transactionId', txList.rows.map((row) => row.$id)),
+          Query.equal('status', CardStatus.VOID),
+        ])
+      : [];
+    const refundsBySale = sumRefundsBySale(refundedCards);
+
     const transactions = txList.rows.map((row) => ({
       id: row.$id,
       buyerName: row.buyerName,
@@ -485,6 +496,9 @@ export async function GET(request: Request) {
       yearAndSection: row.yearAndSection,
       affiliation: row.affiliation,
       quantityBought: row.quantityBought,
+      paymentMethod: row.paymentMethod,
+      amountPaid: row.amountPaid,
+      amountRefunded: refundsBySale.get(row.$id) ?? 0,
       createdAt: row.$createdAt,
       cards: (row.cardSerialsText ?? '')
         .split(',')

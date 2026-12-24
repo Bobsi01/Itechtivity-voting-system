@@ -35,6 +35,8 @@ const account = {
 interface Scenario {
   isVotingOpen: boolean;
   receiptBody: string | null;
+  stubStatus?: string;
+  cardStatus?: string;
 }
 
 let scenario: Scenario = { isVotingOpen: true, receiptBody: null };
@@ -74,7 +76,7 @@ function rowFor(tableId: string, rowId: string): Record<string, unknown> {
     case CORE_TABLES.EVENT_CONFIG:
       return { $id: 'singleton', isVotingOpen: scenario.isVotingOpen };
     case CORE_TABLES.BINGO_CARDS:
-      return { $id: rowId, cardSerial: 'B27-RT01-0001', status: 'ACTIVATED' };
+      return { $id: rowId, cardSerial: 'B27-RT01-0001', status: scenario.cardStatus ?? 'ACTIVATED' };
     case CORE_TABLES.BOOTHS:
       return { $id: rowId, code: 'CS-01', projectTitle: 'Round Trip Project' };
     case CORE_TABLES.AWARDS:
@@ -98,7 +100,7 @@ const spies = [
     tracked('listRows', params.tableId, () => ({
       total: 0,
       rows: params.tableId === CORE_TABLES.TICKET_STUBS
-        ? [{ $id: 'stub-roundtrip-01', bingoCardId: 'card-roundtrip-01', slotNumber: 1, awardId: AWARD_ID, stubSerial: STUB_SERIAL, status: 'ACTIVATED' }]
+        ? [{ $id: 'stub-roundtrip-01', bingoCardId: 'card-roundtrip-01', slotNumber: 1, awardId: AWARD_ID, stubSerial: STUB_SERIAL, status: scenario.stubStatus ?? 'ACTIVATED' }]
         : [],
     }))),
   mock.method(tablesDB, 'createTransaction', () => tracked('createTransaction', undefined, () => ({ $id: 'tx-roundtrip' }))),
@@ -170,6 +172,8 @@ async function main(): Promise<void> {
   const actionsByTable = stagedOperations.map((operation) => `${operation.action}:${operation.tableId}`).sort();
   assert.deepEqual(actionsByTable, [
     `create:${CORE_TABLES.AUDIT_LOGS}`,
+    // The receipt and the stub claim.
+    `create:${CORE_TABLES.IDEMPOTENCY_LOGS}`,
     `create:${CORE_TABLES.IDEMPOTENCY_LOGS}`,
     `create:${CORE_TABLES.VOTES}`,
     `increment:${CORE_TABLES.BOOTH_AWARD_TALLIES}`,
@@ -212,6 +216,21 @@ async function main(): Promise<void> {
   assert.equal((await conflict.json() as { error: string }).error, 'IDEMPOTENCY_KEY_CONFLICT');
   assert.equal(stagedOperations.length, 0, '(f) conflict stages nothing');
   console.log('PASS (f) mismatched receipt returns IDEMPOTENCY_KEY_CONFLICT.');
+
+  // (j): a voided card is named as voided, an unsold card is not.
+  for (const [stubStatus, cardStatus, error] of [
+    ['VOID', 'VOID', 'CARD_VOIDED'],
+    ['INACTIVE', 'VOID', 'CARD_VOIDED'],
+    ['ACTIVATED', 'VOID', 'CARD_VOIDED'],
+    ['INACTIVE', 'GENERATED', 'TICKET_NOT_ACTIVATED'],
+  ]) {
+    resetTracking({ isVotingOpen: true, receiptBody: null, stubStatus, cardStatus });
+    const refused = await submit(validQr());
+    assert.equal(refused.status, 400);
+    assert.equal((await refused.json() as { error: string }).error, error, `(j) stub ${stubStatus}, card ${cardStatus}`);
+    assert.equal(stagedOperations.length, 0, '(j) nothing staged');
+  }
+  console.log('PASS (j) voided and unsold cards give different errors.');
 }
 
 main().catch((error: unknown) => {

@@ -25,10 +25,188 @@ export interface VersionRelease {
 
 export const SYSTEM_RELEASES: VersionRelease[] = [
   {
+    version: "V1.0.152",
+    releaseDate: "December 24, 2026",
+    title: "Voided Cards, Refunds & Booth Accounts",
+    isLatest: true,
+    majorHighlights: [
+      "Votes from a voided card no longer count. Restoring the card brings them back.",
+      "The booth camera waits until one stub is alone in view, so it does not pick a neighbour.",
+      "Administrators can refund a voided card, and the desk totals follow.",
+      "Administrators can correct a booth account's email or remove a teammate's account.",
+      "An ended session no longer loses what a booth or sales desk typed.",
+    ],
+    minorChanges: [
+      {
+        description: "Votes from a voided card no longer count, and restoring the card brings them back",
+        points: 4,
+        type: "fix",
+      },
+      {
+        description: "Only booth accounts can record votes; administrators see booth tallies without the scanner",
+        points: 3,
+        type: "security",
+      },
+      {
+        description: "Administrators can remove a teammate's booth account, which signs that person out at once",
+        points: 3,
+        type: "feature",
+      },
+      {
+        description: "Administrators can record a refund for a voided card, which lowers the desk totals and keeps the card void",
+        points: 3,
+        type: "feature",
+      },
+      {
+        description: "Administrators can change a booth account's sign-in email, the lead's included, without touching its votes",
+        points: 3,
+        type: "feature",
+      },
+      {
+        description: "Booth logos must be real PNG or JPEG files, and a failed upload is reported instead of saved",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "The booth camera reads only the square on screen and accepts a stub only when it is the only code in view",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Booth and desk entries survive an ended session, and a refused stub says why and what to do next",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Production warns about logos that will not print and asks before starting a second batch",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Unsaved booth details survive switching tabs, leaving the page asks first, and duplicate program names are refused",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "The card checker says when all six stubs are used or voting is closed",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "The awards screen warns while voting is open and is easier to read from a distance",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "The winner and the vote counts fit on one screen on hall projectors",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Sign-in says when the service itself is down, and long emails show whole on phones",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Audit entries name what changed, and phone lists show whole serial ranges and names",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Too many wrong passwords now lock sign-in for 2 minutes instead of 5",
+        points: 1,
+        type: "feature",
+      },
+      {
+        description: "Keyboard focus returns to an event switch after it saves",
+        points: 1,
+        type: "fix",
+      },
+    ],
+    contributors: [
+      {
+        name: "Daniel",
+        githubUsername: "ItsMeYourNightmare",
+        role: "Repository Owner & Lead Systems Architect",
+      },
+    ],
+  },
+  {
+    version: "V1.0.111",
+    releaseDate: "December 23, 2026",
+    title: "Clear Results, Payments & Scanning",
+    isLatest: false,
+    majorHighlights: [
+      "Tied booths share a place on the awards screen, so the organizers can see the tie and decide.",
+      "Every card sale records cash, GCash or free, and the desk totals survive a reload.",
+      "Holding a stub in front of the camera counts it once and keeps the accepted result on screen.",
+      "Adding a booth can no longer replace one that already exists.",
+    ],
+    minorChanges: [
+      {
+        description: "Award titles must be different from each other, and equal vote counts now share a place on the presentation, the leaderboard and the exports",
+        points: 4,
+        type: "fix",
+      },
+      {
+        description: "Each sale stores its payment method and amount, and desk totals for the day come from saved sales",
+        points: 4,
+        type: "feature",
+      },
+      {
+        description: "The booth camera no longer resubmits a stub that is still in view, so an accepted vote stays on screen",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Failed staff actions show what went wrong, and an ended session leads to sign-in",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Add booth refuses a code that is already used instead of replacing that booth",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Registration search shows only matching sales, and scanned stubs queue their own card",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Stub serials can be typed in any letter case, and voided cards are named as voided",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Saved print batches always open their own PDF with booth logos, and any serial finds its batch",
+        points: 3,
+        type: "fix",
+      },
+      {
+        description: "Database setup and seeding refuse the live project unless told otherwise",
+        points: 2,
+        type: "security",
+      },
+      {
+        description: "Added a page for wrong addresses, clearer keyboard focus and tidier phone headers",
+        points: 2,
+        type: "fix",
+      },
+    ],
+    contributors: [
+      {
+        name: "Daniel",
+        githubUsername: "ItsMeYourNightmare",
+        role: "Repository Owner & Lead Systems Architect",
+      },
+    ],
+  },
+  {
     version: "V1.0.81",
     releaseDate: "December 11, 2026",
     title: "Event-Day Speed & Capacity",
-    isLatest: true,
+    isLatest: false,
     majorHighlights: [
       "Votes and card sales now finish in about a third of the database round trips, so scanners and registration desks respond faster at peak.",
       "Booth scanners update their tally the moment a vote is accepted and only receive their own booth's live votes.",

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import { staffFetch } from '@/lib/http/staff-fetch';
 
 interface SavedPdfPageProps {
   url: string;
@@ -41,7 +42,7 @@ export function SavedPdfPage({ url, pageNumber }: SavedPdfPageProps) {
         const viewer = await import('pdfjs-dist/legacy/build/pdf.mjs');
         if (cancelled) return;
         viewer.GlobalWorkerOptions.workerSrc = '/pdf-viewer/pdf.worker.min.mjs';
-        const res = await fetch(url, { credentials: 'same-origin' });
+        const res = await staffFetch(url, { credentials: 'same-origin' });
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }

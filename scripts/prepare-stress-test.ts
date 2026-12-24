@@ -74,7 +74,8 @@ async function main() {
   const regCookie = makeCookie(regUser);
 
   const boothMap = new Map(booths.map((b) => [b.$id, b]));
-  const exhibitorAccounts = users
+  // Only booth accounts record votes; any other session would have every scan refused.
+  const scanners = users
     .filter((u) => u.role === 'EXHIBITOR' && u.boothId && boothMap.has(u.boothId))
     .map((u) => ({
       cookie: makeCookie(u),
@@ -82,18 +83,8 @@ async function main() {
       boothCode: boothMap.get(u.boothId as string)?.code ?? 'BOOTH',
     }));
 
-  // If no exhibitor accounts exist, fall back to ADMIN cookie across available booths
-  const scanners =
-    exhibitorAccounts.length > 0
-      ? exhibitorAccounts
-      : booths.map((b) => ({
-          cookie: adminCookie,
-          boothId: b.$id,
-          boothCode: b.code,
-        }));
-
   if (scanners.length === 0) {
-    throw new Error('No booths found in CORE_TABLES.BOOTHS. Run tablesdb:seed first.');
+    throw new Error('No booth account found in CORE_TABLES.USERS. Run tablesdb:seed first.');
   }
 
   const activeSlots = awards.length > 0 ? awards : [1, 2, 3, 4, 5, 6].map((slotNumber) => ({ $id: null, slotNumber }));

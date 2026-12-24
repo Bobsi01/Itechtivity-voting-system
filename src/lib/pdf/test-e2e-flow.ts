@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '@/lib/test/isolated-env';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ID, Query } from 'node-appwrite';

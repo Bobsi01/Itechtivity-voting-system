@@ -12,7 +12,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
 
-async function getBatchSerialRange(batchId: string): Promise<string | undefined> {
+async function getBatchSerials(batchId: string): Promise<{ firstSerial?: string; lastSerial?: string }> {
 
   const tablesDB = getTablesDB();
   const databaseId = getCoreDatabaseId();
@@ -40,10 +40,10 @@ async function getBatchSerialRange(batchId: string): Promise<string | undefined>
     }),
   ]);
 
-  const firstSerial = firstResult.rows[0]?.cardSerial;
-  const lastSerial = lastResult.rows[0]?.cardSerial;
-
-  return firstSerial && lastSerial ? `${firstSerial} — ${lastSerial}` : undefined;
+  return {
+    firstSerial: firstResult.rows[0]?.cardSerial,
+    lastSerial: lastResult.rows[0]?.cardSerial,
+  };
 }
 
 export async function GET() {
@@ -61,8 +61,8 @@ export async function GET() {
       Query.orderDesc('batchNumber'),
     ]);
 
-    const serialRanges = await Promise.all(
-      batches.map((batch) => getBatchSerialRange(batch.$id))
+    const batchSerials = await Promise.all(
+      batches.map((batch) => getBatchSerials(batch.$id))
     );
 
     // SEC-03: Private storage directory outside public/
@@ -77,6 +77,8 @@ export async function GET() {
         calculatedSize = fs.statSync(localPath).size;
       }
 
+      const { firstSerial, lastSerial } = batchSerials[index];
+
       return {
         id: batch.$id,
         batchNumber: batch.batchNumber,
@@ -85,7 +87,9 @@ export async function GET() {
         totalSheets: batch.totalSheets,
         fileSizeBytes: calculatedSize,
         status: batch.status,
-        serialRange: serialRanges[index],
+        firstSerial,
+        lastSerial,
+        serialRange: firstSerial && lastSerial ? `${firstSerial} to ${lastSerial}` : undefined,
         createdAt: batch.$createdAt,
         downloadUrl: `/api/production/files/${batch.fileName}?download=1`,
         previewUrl: `/api/production/files/${batch.fileName}`,

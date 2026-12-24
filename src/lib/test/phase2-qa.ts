@@ -44,7 +44,7 @@ async function runPhase2Verification() {
 
   const regCounter = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'registration', 'registration-counter.tsx'), 'utf8');
   assert.ok(regCounter.includes('handleQueueRange'), 'Registration counter must include handleQueueRange function');
-  assert.ok(regCounter.includes('shiftCashCollected'), 'Registration counter must track shift cash collected');
+  assert.ok(regCounter.includes('/api/registration/summary'), 'Registration counter must load saved desk totals');
   console.log('   [PASS] Registration desk financials, range queueing, and search verified');
 
   // Test 6: Verify Strict No Emoji Policy in newly added files

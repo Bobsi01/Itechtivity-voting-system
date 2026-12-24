@@ -73,6 +73,8 @@ All fields use `text-base` (desktop may step down with `sm:text-sm`).
 ## 5. Camera scanner and feedback (Rule 8)
 
 - Scanning uses native `getUserMedia` plus `jsQR` in `src/components/ui/qr-scanner.tsx`, with photo-upload decoding and manual `<stubSerial>.<PIN>` entry (`src/components/exhibitor/mobile-scanner.tsx`). Do not use `html5-qrcode` in `src/`; it is still declared in `package.json` but unused (see [OI-8](../../README.md#open-issues)).
+- The camera reads a code again every 250 ms while it is in view. Pass camera reads through `createRepeatGuard` (`src/lib/scanner/repeat-guard.ts`) and settle a code only on a final answer (status below 500), so a held stub is submitted once and a network failure still retries. Typed entries and photos skip the guard, and only a running request holds them back (`gateScan` in `src/lib/scanner/scan-gate.ts`); say so when it does.
+- Decode only the square the person sees, and only a code found alone (`coverCrop` and `readSoleQr` in `src/lib/scanner/frame.ts`). The camera also waits for the same code in two frames in a row (`createSteadyReader`). jsQR alone picks one of two stubs in some frames. Each screen passes `hint` to say which single code to show.
 - Keep the viewfinder compact (`aspect-square max-w-[280px]`) so camera switch, upload, and manual entry stay in the thumb zone.
 - Import feedback from `@/lib/scanner/feedback`; never write Web Audio or `navigator.vibrate` code in components:
   - `playAudioFeedback(isSuccess)`: two-tone chime on success, low buzz on rejection; closes its `AudioContext`.
@@ -100,7 +102,7 @@ On public pages, `src/components/public/filter-select.tsx` already implements th
 - **Loading:** reserve height or show monochrome skeletons so thumb-zone buttons never move.
 - **Empty:** one line stating what is missing and the next action.
 - **Offline:** keep the pending payload and its `Idempotency-Key`; retry with the same key so a Wi-Fi drop never double-counts or loses a vote.
-- **API errors:** map `TICKET_ALREADY_REDEEMED`, `TICKET_NOT_ACTIVATED`, `VOTING_IS_CLOSED`, `RATE_LIMIT_EXCEEDED`, and similar codes to one instruction for booth staff.
+- **API errors:** map `TICKET_ALREADY_REDEEMED`, `TICKET_NOT_ACTIVATED`, `CARD_VOIDED`, `VOTING_IS_CLOSED`, `RATE_LIMIT_EXCEEDED`, and similar codes to one instruction with `describeApiError` (`src/lib/http/api-error.ts`); add new codes there. Admin, production and presentation screens call `staffFetch`, which opens sign-in when the session ended. The desk and the booth scanner use plain `fetch` so typed entries survive; when `needsSignIn` they show `SignInAgain` (`src/components/staff/sign-in-again.tsx`), which opens sign-in in a new tab. Keep the `Idempotency-Key` when `keepsRequestKey` says the answer did not settle it. The booth words its refusals with `describeVoteFailure` (`src/lib/scanner/vote-failure.ts`).
 - **Long text:** `min-w-0` plus `truncate` or `break-words` on titles and names inside flex and grid rows.
 
 Test at 360px before desktop; `npm run test:e2e:browser` runs the headless matrix.

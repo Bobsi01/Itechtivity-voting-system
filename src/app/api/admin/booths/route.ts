@@ -5,11 +5,16 @@ import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import {
+  buildUserClaimOperation,
   CORE_TABLES,
   getCoreDatabaseId,
+  isNotFoundError,
+  isTransactionConflictError,
+  isUniqueViolationError,
   listAllRows,
   Role,
   runTablesDbTransaction,
+  stageOperations,
   type BoothAwardTallyRow,
   type BoothRow,
   type UserRow,
@@ -19,9 +24,13 @@ import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { invalidateReferenceData } from '@/lib/cache/reference-data';
 import { broadcastAuditEvent } from '@/lib/appwrite/server';
 import { getClientIp } from '@/lib/security/rate-limiter';
+import { BoothImageUrlSchema } from '@/lib/booths/image-url';
+import { MapSlotSchema } from '@/lib/booths/map-slot-schema';
 import { BoothProgramCodeSchema } from '@/lib/booths/program-schema';
 
-const UpsertBoothSchema = z.object({
+const SaveBoothSchema = z.object({
+  // Says whether the admin meant to add or edit, so adding a used code cannot replace that booth
+  intent: z.enum(['create', 'update']),
   code: z
     .string()
     .trim()
@@ -36,20 +45,33 @@ const UpsertBoothSchema = z.object({
   programCode: BoothProgramCodeSchema.nullable().optional(),
   teamMembers: z.string().trim().max(300).optional(),
   tableNumber: z.string().trim().max(40).optional(),
-  logoUrl: z.string().trim().max(2000000).optional().nullable().or(z.literal('')),
-  mapSlot: z
-    .string()
-    .trim()
-    .regex(/^BOX-(0[1-9]|[1-3][0-9]|40)$/, {
-      message: 'Map slot must match BOX-01 to BOX-40',
-    })
-    .nullable()
-    .optional()
-    .or(z.literal('')),
+  logoUrl: BoothImageUrlSchema.nullable().optional(),
+  mapSlot: MapSlotSchema.nullable().optional().or(z.literal('')),
   exhibitorEmail: z.string().trim().email().optional().or(z.literal('')),
   exhibitorName: z.string().trim().max(100).optional(),
   exhibitorPassword: z.string().min(6).max(100).optional().or(z.literal('')),
 });
+
+/** A warning, not a refusal: two booths may share a table on purpose. */
+async function describeSharedTable(code: string, tableNumber: string | null): Promise<string | undefined> {
+
+  const table = tableNumber?.trim().toLowerCase();
+  if (!table) return undefined;
+
+  try {
+    const booths = await listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')], getCoreDatabaseId());
+    const others = booths
+      .filter((booth) => booth.code !== code && booth.tableNumber?.trim().toLowerCase() === table)
+      .map((booth) => booth.code);
+    if (others.length === 0) return undefined;
+
+    return `${others.join(', ')} also ${others.length === 1 ? 'uses' : 'use'} table ${tableNumber}.`;
+  } catch (error) {
+    // The booth is already saved, so a failed check must not report the save as failed
+    console.warn('Shared table check skipped after saving a booth:', error);
+    return undefined;
+  }
+}
 
 export async function GET() {
 
@@ -65,7 +87,8 @@ export async function GET() {
       listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')], databaseId),
       listAllRows<UserRow>(
         CORE_TABLES.USERS,
-        [Query.equal('role', Role.EXHIBITOR)],
+        // Oldest first: the booth form shows the first account of each booth as its lead
+        [Query.equal('role', Role.EXHIBITOR), Query.orderAsc('$createdAt')],
         databaseId
       ),
       listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [], databaseId),
@@ -123,7 +146,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await readBoundedJson(request, 3 * 1024 * 1024);
-    const parsed = UpsertBoothSchema.safeParse(body);
+    const parsed = SaveBoothSchema.safeParse(body);
 
     if (!parsed.success) {
       return NextResponse.json(
@@ -133,6 +156,7 @@ export async function POST(request: Request) {
     }
 
     const {
+      intent,
       code,
       projectTitle,
       capstoneCategory,
@@ -148,8 +172,8 @@ export async function POST(request: Request) {
 
     const clientIp = getClientIp(request);
 
-    // Atomically upsert the capstone booth and optional exhibitor account
-    const result = await runTablesDbTransaction(async (tx) => {
+    // Atomically save the capstone booth and optional exhibitor account
+    const outcome = await runTablesDbTransaction(async (tx) => {
 
       const normalizedMapSlot = mapSlot && mapSlot.length > 0 ? mapSlot : null;
 
@@ -176,6 +200,13 @@ export async function POST(request: Request) {
         queries: [Query.equal('code', code), Query.limit(1)],
       });
       const existingBooth = existingBoothList.rows[0];
+
+      if (intent === 'create' && existingBooth) {
+        return { kind: 'code_exists' as const };
+      }
+      if (intent === 'update' && !existingBooth) {
+        return { kind: 'not_found' as const };
+      }
 
       const boothId = existingBooth ? existingBooth.$id : ID.unique();
       const resolvedLogoUrl =
@@ -242,18 +273,24 @@ export async function POST(request: Request) {
               ? await bcrypt.hash(exhibitorPassword, 10)
               : existingUser.passwordHash;
 
-          await tx.tablesDB.updateRow<UserRow>({
-            databaseId: tx.databaseId,
-            tableId: CORE_TABLES.USERS,
-            rowId: existingUser.$id,
-            data: {
-              fullName: exhibitorName?.trim() || existingUser.fullName,
-              passwordHash,
-              role: Role.EXHIBITOR,
-              boothId,
-            },
-            transactionId: tx.transactionId,
-          });
+          const fullName = exhibitorName?.trim() || existingUser.fullName;
+          const isAccountChanged =
+            fullName !== existingUser.fullName ||
+            passwordHash !== existingUser.passwordHash ||
+            boothId !== existingUser.boothId;
+
+          // Appwrite keeps $updatedAt when nothing changes, and the claim is named after it, so
+          // claiming an untouched account would block every later save of this booth.
+          if (isAccountChanged) {
+            await stageOperations(tx, [buildUserClaimOperation(existingUser)]);
+            await tx.tablesDB.updateRow<UserRow>({
+              databaseId: tx.databaseId,
+              tableId: CORE_TABLES.USERS,
+              rowId: existingUser.$id,
+              data: { fullName, passwordHash, role: Role.EXHIBITOR, boothId },
+              transactionId: tx.transactionId,
+            });
+          }
         } else {
           const rawPassword =
             exhibitorPassword && exhibitorPassword.length >= 6
@@ -299,16 +336,37 @@ export async function POST(request: Request) {
           programCode: resolvedProgramCode,
           passwordUpdated: Boolean(exhibitorPassword && exhibitorPassword.length >= 6),
           logoUpdated: Boolean(logoUrl),
+          ...(existingBooth ? {
+            previous: {
+              projectTitle: existingBooth.projectTitle,
+              capstoneCategory: existingBooth.capstoneCategory,
+              programCode: existingBooth.programCode,
+              teamMembers: existingBooth.teamMembers,
+              tableNumber: existingBooth.tableNumber,
+              mapSlot: existingBooth.mapSlot,
+            },
+          } : {}),
         },
         ipAddress: clientIp,
         transactionId: tx.transactionId,
       });
 
-      return {
-        id: boothId,
-        ...boothData,
-      };
+      return { kind: 'saved' as const, booth: { id: boothId, ...boothData } };
     });
+
+    if (outcome.kind === 'code_exists') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'BOOTH_CODE_EXISTS',
+          message: `Booth ${code} already exists. Edit it from the list instead.`,
+        },
+        { status: 409 }
+      );
+    }
+    if (outcome.kind === 'not_found') {
+      return NextResponse.json({ success: false, error: 'BOOTH_NOT_FOUND' }, { status: 404 });
+    }
 
     void broadcastAuditEvent({
       eventType: 'AUDIT_EVENT',
@@ -321,14 +379,29 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      booth: result,
+      booth: outcome.booth,
+      warning: await describeSharedTable(code, outcome.booth.tableNumber),
     });
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : '';
     if (error instanceof RequestBodyError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
-    console.error('Failed to upsert capstone booth:', error);
+    if (isUniqueViolationError(error)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'BOOTH_CODE_EXISTS',
+          message: 'Someone saved the same booth or account just now. Refresh the list, then try again.',
+        },
+        { status: 409 }
+      );
+    }
+    // The whole save rolled back because the booth or its account was removed or changed meanwhile
+    if (isNotFoundError(error) || isTransactionConflictError(error)) {
+      return NextResponse.json({ success: false, error: 'BOOTH_OR_ACCOUNT_CHANGED' }, { status: 409 });
+    }
+    console.error('Failed to save capstone booth:', error);
 
     if (rawMessage.startsWith('CANNOT_REASSIGN_PRIVILEGED_USER:')) {
       return NextResponse.json(

@@ -1,6 +1,6 @@
 {
   "name": "itech-2027-voting",
-  "version": "1.0.81",
+  "version": "1.0.152",
   "private": true,
   "engines": {
     "node": ">=26.0.0"
@@ -18,9 +18,12 @@
     "test:pdf": "tsx src/lib/pdf/test-geometry.ts",
     "test:e2e:flow": "tsx src/lib/pdf/test-e2e-flow.ts",
     "test:e2e:browser": "tsx src/lib/test/multi-agent-qa-suite.ts",
-    "test:audit": "tsx src/lib/test/audit-regressions.ts",
+    "test:audit": "tsx src/lib/test/audit-regressions.ts && npm run test:qa-fixes",
+    "test:qa-fixes": "tsx src/lib/test/test-live-project-guard.ts && tsx src/lib/test/test-api-error.ts && tsx src/lib/test/test-card-serial.ts && tsx src/lib/test/test-award-standings.ts && tsx src/lib/test/test-csv.ts && tsx src/lib/test/test-admin-writes.ts && tsx src/lib/test/test-batch-search.ts && tsx src/lib/test/test-batch-pdf-source.ts && tsx src/lib/test/test-repeat-guard.ts && tsx src/lib/test/test-payment.ts && tsx src/lib/test/test-booth-logos.ts && tsx src/lib/test/test-staff-forms.ts && tsx src/lib/test/test-card-void.ts && tsx src/lib/test/test-vote-roles.ts && tsx src/lib/test/test-login-lock.ts && tsx src/lib/test/test-booth-member-removal.ts && tsx src/lib/test/test-scan-frame.ts && tsx src/lib/test/test-scan-entry.ts && tsx src/lib/test/test-audit-titles.ts && tsx src/lib/test/test-card-status-copy.ts && tsx src/lib/test/test-closing-reads.ts && tsx src/lib/test/test-modal-focus.ts && tsx src/lib/test/test-tab-strip.ts",
     "test:ws": "tsx src/lib/test/test-websocket-integration.ts",
     "test:registration-gate": "tsx src/lib/test/test-registration-lifecycle-gate.ts",
+    "test:void-races": "tsx src/lib/test/test-card-void-races.ts",
+    "test:member-races": "tsx src/lib/test/test-booth-member-races.ts",
     "test:perf": "tsx src/lib/test/test-list-hygiene.ts && tsx src/lib/test/test-vote-roundtrips.ts && tsx src/lib/test/test-bind-roundtrips.ts && tsx src/lib/test/test-reference-cache.ts && tsx src/lib/test/test-staff-reads.ts && tsx src/lib/test/test-scanner-tally.ts",
     "deploy:functions": "node scripts/deploy-appwrite-functions.mjs",
     "deploy:site": "node scripts/deploy-appwrite-site.mjs",

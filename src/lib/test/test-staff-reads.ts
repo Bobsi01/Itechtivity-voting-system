@@ -89,13 +89,13 @@ async function main(): Promise<void> {
   const boothResponse = await getBooths(new Request('http://localhost/api/booths'));
   const boothBody = await boothResponse.json() as { booth: Record<string, unknown> };
   assert.equal(boothResponse.status, 200);
-  assert.ok(calls.length <= 5, `exhibitor tally makes at most 5 Appwrite calls, made ${calls.length}`);
-  assert.ok(Math.max(...calls.map((call) => call.depth)) <= 2, 'account check, then one parallel wave');
+  assert.ok(calls.length <= 6, `exhibitor tally makes at most 6 Appwrite calls, made ${calls.length}`);
+  assert.ok(Math.max(...calls.map((call) => call.depth)) <= 3, 'account check, one parallel wave, then the voided check');
   assert.ok(!calls.some((call) => call.tableId === CORE_TABLES.AWARDS), 'awards come from the memo');
   assert.deepEqual(Object.keys(boothBody.booth).sort(), ['awardTallies', 'capstoneCategory', 'code', 'id', 'logoUrl', 'projectTitle', 'recentScans', 'tableNumber', 'totalVotes']);
   const votesCall = calls.find((call) => call.tableId === CORE_TABLES.VOTES);
   assert.ok(votesCall?.queries.includes(Query.select(['$id', '$createdAt', 'stubSerial', 'awardId', 'awardTitle', 'scannedAt'])), 'recent votes select only displayed columns');
-  console.log(`PASS exhibitor tally: ${calls.length} calls in 2 waves, awards from memo, response shape unchanged.`);
+  console.log(`PASS exhibitor tally: ${calls.length} calls in 3 waves, awards from memo, response shape unchanged.`);
 
   reset('ADMIN');
   const statsResponse = await getStats();

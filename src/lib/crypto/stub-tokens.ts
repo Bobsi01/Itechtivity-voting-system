@@ -85,6 +85,7 @@ export function encodeStubPayload(
 /**
  * Decodes and cryptographically verifies a ticket stub payload in memory before any DB access.
  * Supports both Base64URL QR tokens and manual `<stubSerial>.<verificationCode>` / `<stubSerial>:<verificationCode>` entries.
+ * Manual serials may be typed in any letter case and with the printed leading `#`.
  */
 export function verifyStubPayload(
   payloadInput: string,
@@ -95,7 +96,7 @@ export function verifyStubPayload(
     const trimmed = payloadInput.trim();
 
     // Case 1: Human-entered manual token `<stubSerial>.<verificationCode>` or `<stubSerial>:<verificationCode>`
-    const manualMatch = trimmed.match(/^([A-Za-z0-9]+-[A-Za-z0-9]+-[0-9]{4}-S([1-6]))[.:]([A-Za-z0-9_-]{8,24})$/);
+    const manualMatch = trimmed.match(/^#?([A-Za-z0-9]+-[A-Za-z0-9]+-[0-9]{4}-[Ss]([1-6]))[.:]([A-Za-z0-9_-]{8,24})$/);
     if (manualMatch) {
       const normalizedSerial = manualMatch[1].toUpperCase();
       const slotNumber = Number(manualMatch[2]);

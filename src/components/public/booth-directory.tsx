@@ -12,6 +12,7 @@ import { VotingStory } from "@/components/public/voting-story";
 import { FilterSelect, type FilterOption } from "@/components/public/filter-select";
 import theme from "@/components/public/public-theme.module.css";
 import { toSafeWebUrl } from "@/lib/utils/format";
+import { useBrokenImages } from "@/lib/ui/use-broken-images";
 
 export interface PublicBoothItem {
   id: string;
@@ -50,6 +51,7 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
   const [selectedCategory, setSelectedCategory] = useState("");
   const [selectedProgram, setSelectedProgram] = useState("");
   const [page, setPage] = useState(1);
+  const { usableImage, markBroken } = useBrokenImages();
   const categories = Array.from(new Set(booths.map((booth) => booth.capstoneCategory))).filter(Boolean).sort();
   const availableProgramCodes = Array.from(
     new Set([
@@ -172,11 +174,14 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
 
           {visibleBooths.length ? (
             <ul className={styles.projectList}>
-              {visibleBooths.map((booth) => (
+              {visibleBooths.map((booth) => {
+                const cover = usableImage(booth.coverUrl);
+                const logo = usableImage(booth.logoUrl);
+                return (
                 <li key={booth.id} className={styles.project}>
-                  {booth.coverUrl && (
+                  {cover && (
                     <div className={styles.cover}>
-                      <Image src={booth.coverUrl} alt="" fill unoptimized sizes="(min-width: 1024px) 33vw, 100vw" className={styles.coverImage} />
+                      <Image src={cover} alt="" fill unoptimized sizes="(min-width: 1024px) 33vw, 100vw" onError={() => markBroken(cover)} className={styles.coverImage} />
                     </div>
                   )}
 
@@ -186,8 +191,8 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
                       <span>{booth.capstoneCategory || "Capstone project"}</span>
                       {booth.programCode && <span className={styles.program}>{booth.programCode}</span>}
                     </div>
-                    {booth.logoUrl && (
-                      <Image src={booth.logoUrl} alt={`${booth.projectTitle} logo`} width={44} height={44} unoptimized className={styles.logo} />
+                    {logo && (
+                      <Image src={logo} alt={`${booth.projectTitle} logo`} width={44} height={44} unoptimized onError={() => markBroken(logo)} className={styles.logo} />
                     )}
                   </div>
 
@@ -217,7 +222,8 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
                     </a>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <div className={styles.emptyState}>
@@ -267,7 +273,7 @@ export function BoothDirectory({ booths, awards, programCodes = [], activeView }
 
       {activeView === "rules" && (
         <section className={styles.viewSection} aria-labelledby="guide-title">
-          <VotingStory headingId="guide-title" heading="Three steps, one card" idPrefix="guide-step" showDetail />
+          <VotingStory headingId="guide-title" heading="Four steps, one card" idPrefix="guide-step" showDetail />
         </section>
       )}
 

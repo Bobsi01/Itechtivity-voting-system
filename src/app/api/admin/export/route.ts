@@ -2,30 +2,27 @@ import { NextResponse } from 'next/server';
 import { Query } from 'node-appwrite';
 import { z } from 'zod';
 import {
+  CardStatus,
   CORE_TABLES,
   listAllRows,
+  StubStatus,
   type AuditLogRow,
   type AwardRow,
+  type BingoCardRow,
   type BoothAwardTallyRow,
   type BoothRow,
   type RegistrationTransactionRow,
+  type TicketStubRow,
   type UserRow,
   type VoteRow,
 } from '@/lib/db/tablesdb';
 import { getCurrentUser } from '@/lib/auth/session';
+import { rankByVotes } from '@/lib/awards/standings';
+import { buildCsv } from '@/lib/export/csv';
+import { formatPaymentMethod, sumRefundsBySale } from '@/lib/registration/payment';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { formatFileTimestamp } from '@/lib/export/file-timestamp';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
-
-function escapeCsvField(field: unknown): string {
-
-  if (field === null || field === undefined) {
-    return '""';
-  }
-  const rawStr = String(field);
-  const safeStr = /^[=+\-@\t\r]/.test(rawStr) ? `'${rawStr}` : rawStr;
-  const escaped = safeStr.replace(/"/g, '""');
-  return `"${escaped}"`;
-}
 
 export async function GET(request: Request) {
 
@@ -51,7 +48,7 @@ export async function GET(request: Request) {
   if (!z.enum(['standings', 'votes', 'registrations', 'audit']).safeParse(type).success) {
     return NextResponse.json({ success: false, error: 'INVALID_EXPORT_TYPE' }, { status: 400 });
   }
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const timestamp = formatFileTimestamp(new Date());
   await recordAuditLog({
     userId: session.userId,
     actorName: session.fullName,
@@ -101,19 +98,19 @@ export async function GET(request: Request) {
       ...awardHeaders,
     ];
 
-    const sortedBooths = [...booths].sort((a, b) => {
-      const totalA = boothVoteCounts.get(a.$id)?.total || 0;
-      const totalB = boothVoteCounts.get(b.$id)?.total || 0;
-      return totalB - totalA;
-    });
+    const rankedBooths = rankByVotes(
+      booths,
+      (booth) => boothVoteCounts.get(booth.$id)?.total ?? 0,
+      (booth) => booth.code
+    );
 
-    const rows = sortedBooths.map((booth, idx) => {
+    const rows = rankedBooths.map(({ item: booth, rank }) => {
       const bData = boothVoteCounts.get(booth.$id);
       const total = bData?.total || 0;
       const awardCols = awards.map((a) => bData?.awards.get(a.$id) || 0);
 
       return [
-        idx + 1,
+        rank,
         booth.code,
         booth.projectTitle,
         booth.capstoneCategory,
@@ -121,12 +118,10 @@ export async function GET(request: Request) {
         booth.teamMembers || '',
         total,
         ...awardCols,
-      ]
-        .map(escapeCsvField)
-        .join(',');
+      ];
     });
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,
@@ -138,8 +133,9 @@ export async function GET(request: Request) {
   }
 
   if (type === 'votes') {
-    const [votes, booths, awards, users] = await Promise.all([
+    const [votes, voidedStubs, booths, awards, users] = await Promise.all([
       listAllRows<VoteRow>(CORE_TABLES.VOTES, [Query.orderAsc('scannedAt')]),
+      listAllRows<TicketStubRow>(CORE_TABLES.TICKET_STUBS, [Query.equal('status', StubStatus.VOID), Query.select(['$id'])]),
       listAllRows<BoothRow>(CORE_TABLES.BOOTHS),
       listAllRows<AwardRow>(CORE_TABLES.AWARDS),
       listAllRows<UserRow>(CORE_TABLES.USERS),
@@ -148,6 +144,7 @@ export async function GET(request: Request) {
     const boothMap = new Map(booths.map((b) => [b.$id, b]));
     const awardMap = new Map(awards.map((a) => [a.$id, a]));
     const userMap = new Map(users.map((u) => [u.$id, u]));
+    const voidedStubIds = new Set(voidedStubs.map((stub) => stub.$id));
 
     const headerRow = [
       'Vote ID',
@@ -159,6 +156,7 @@ export async function GET(request: Request) {
       'Award Slot',
       'Award Title',
       'Scanned By User',
+      'Counted',
     ];
 
     const rows = votes.map((v) => {
@@ -175,13 +173,12 @@ export async function GET(request: Request) {
         booth?.projectTitle || '',
         award?.slotNumber ?? '',
         v.awardTitle || award?.title || '',
-        scanner?.fullName || '',
-      ]
-        .map(escapeCsvField)
-        .join(',');
+        scanner?.fullName || 'Removed account',
+        voidedStubIds.has(v.ticketStubId) ? 'No, card voided' : 'Yes',
+      ];
     });
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,
@@ -193,14 +190,26 @@ export async function GET(request: Request) {
   }
 
   if (type === 'registrations') {
-    const [transactions, users] = await Promise.all([
+    const [transactions, users, voidedCards] = await Promise.all([
       listAllRows<RegistrationTransactionRow>(CORE_TABLES.REGISTRATION_TRANSACTIONS, [
         Query.orderDesc('$createdAt'),
       ]),
       listAllRows<UserRow>(CORE_TABLES.USERS),
+      listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [
+        Query.equal('status', CardStatus.VOID),
+        Query.isNotNull('transactionId'),
+      ]),
     ]);
 
     const userMap = new Map(users.map((u) => [u.$id, u]));
+    const refundsBySale = sumRefundsBySale(voidedCards);
+    const listSerials = (saleId: string, isIncluded: (card: BingoCardRow) => boolean) =>
+      (voidedCardsBySale.get(saleId) ?? []).filter(isIncluded).map((card) => card.cardSerial).sort().join(', ');
+    const voidedCardsBySale = new Map<string, BingoCardRow[]>();
+    for (const card of voidedCards) {
+      if (!card.transactionId) continue;
+      voidedCardsBySale.set(card.transactionId, [...(voidedCardsBySale.get(card.transactionId) ?? []), card]);
+    }
 
     const headerRow = [
       'Transaction ID',
@@ -215,6 +224,11 @@ export async function GET(request: Request) {
       'Quantity Bought',
       'Bound Card Serials',
       'Processed By Desk Officer',
+      'Payment Method',
+      'Amount Paid (PHP)',
+      'Voided Card Serials',
+      'Refunded Card Serials',
+      'Amount Refunded (PHP)',
     ];
 
     const rows = transactions.map((t) => {
@@ -233,12 +247,15 @@ export async function GET(request: Request) {
         t.quantityBought,
         t.cardSerialsText || '',
         clerk?.fullName || '',
-      ]
-        .map(escapeCsvField)
-        .join(',');
+        formatPaymentMethod(t.paymentMethod),
+        t.amountPaid ?? 'Not recorded',
+        listSerials(t.$id, () => true),
+        listSerials(t.$id, (card) => Boolean(card.refundedAmount)),
+        refundsBySale.get(t.$id) ?? 0,
+      ];
     });
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,
@@ -255,7 +272,7 @@ export async function GET(request: Request) {
     ]);
 
     const headerRow = [
-      'Timestamp',
+      'Timestamp (UTC)',
       'Action',
       'Resource',
       'Actor Name',
@@ -276,11 +293,9 @@ export async function GET(request: Request) {
         log.ipAddress || '',
         log.summary || log.action,
       ]
-        .map(escapeCsvField)
-        .join(',')
     );
 
-    const csvContent = [headerRow.map(escapeCsvField).join(','), ...rows].join('\r\n');
+    const csvContent = buildCsv(headerRow, rows);
 
     return new Response(csvContent, {
       status: 200,

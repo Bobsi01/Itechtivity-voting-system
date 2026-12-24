@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '@/lib/test/isolated-env';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import { ID, Query } from 'node-appwrite';
@@ -153,21 +153,14 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     queries: [Query.equal('boothId', boothRecord.id), Query.equal('role', Role.EXHIBITOR), Query.limit(1)],
   });
   const exhibitorRecord = exhibitorList.rows[0] || null;
-  const exhibitorUser: MockUser = exhibitorRecord
-    ? {
-        id: exhibitorRecord.$id,
-        email: exhibitorRecord.email,
-        fullName: exhibitorRecord.fullName,
-        role: exhibitorRecord.role,
-        boothId: exhibitorRecord.boothId,
-      }
-    : {
-        id: adminUser.id,
-        email: adminUser.email,
-        fullName: adminUser.fullName,
-        role: 'ADMIN',
-        boothId: boothRecord.id,
-      };
+  assert(exhibitorRecord, 'Prerequisite failed: Booth CS-01 must have an account, because only booth accounts record votes');
+  const exhibitorUser: MockUser = {
+    id: exhibitorRecord.$id,
+    email: exhibitorRecord.email,
+    fullName: exhibitorRecord.fullName,
+    role: exhibitorRecord.role,
+    boothId: exhibitorRecord.boothId,
+  };
 
   const awardsList = await tablesDB.listRows<AwardRow>({
     databaseId,
@@ -373,7 +366,7 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     assert.strictEqual(voteVoidRes.status, 400, 'Test 1B: Expected HTTP 400 when scanning voided stub');
     const voteVoidBody = (await voteVoidRes.json()) as StandardErrorResponse;
     assert.strictEqual(voteVoidBody.success, false, 'Test 1B: Response success must be false');
-    assert.strictEqual(voteVoidBody.error, 'TICKET_NOT_ACTIVATED', 'Test 1B: Error code must be TICKET_NOT_ACTIVATED');
+    assert.strictEqual(voteVoidBody.error, 'CARD_VOIDED', 'Test 1B: Error code must be CARD_VOIDED');
 
     const voidStubDbList = await tablesDB.listRows<TicketStubRow>({
       databaseId,
@@ -382,7 +375,7 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     });
     const voidStubDb = voidStubDbList.rows[0] || null;
     assert.strictEqual(voidStubDb?.status, StubStatus.INACTIVE, 'Test 1B: Stub must remain INACTIVE in database');
-    console.log('[PASS] Test 1B: Voided card stub strictly rejected with HTTP 400 TICKET_NOT_ACTIVATED.');
+    console.log('[PASS] Test 1B: Voided card stub strictly rejected with HTTP 400 CARD_VOIDED.');
 
     // 1C. Defense-in-depth: Scan stub marked ACTIVATED on a VOID card (Card C Slot 1)
     console.log('[Test 1C] Scanning ACTIVATED stub on a VOID parent card (defense-in-depth parent status guard)...');
@@ -406,7 +399,7 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
     assert.strictEqual(voteVoidActRes.status, 400, 'Test 1C: Expected HTTP 400 when parent card is VOID');
     const voteVoidActBody = (await voteVoidActRes.json()) as StandardErrorResponse;
     assert.strictEqual(voteVoidActBody.success, false, 'Test 1C: Response success must be false');
-    assert.strictEqual(voteVoidActBody.error, 'TICKET_NOT_ACTIVATED', 'Test 1C: Error code must be TICKET_NOT_ACTIVATED');
+    assert.strictEqual(voteVoidActBody.error, 'CARD_VOIDED', 'Test 1C: Error code must be CARD_VOIDED');
 
     const voidActStubDbList = await tablesDB.listRows<TicketStubRow>({
       databaseId,
@@ -421,7 +414,7 @@ async function runAdversarialVotingInvariantsVerification(): Promise<void> {
       queries: [Query.equal('ticketStubId', voidActStubDb!.$id), Query.limit(1)],
     });
     assert.strictEqual(voidActVoteDb.total, 0, 'Test 1C: Zero votes recorded in database');
-    console.log('[PASS] Test 1C: Parent card VOID guard enforced atomically; rejected with HTTP 400 TICKET_NOT_ACTIVATED.\n');
+    console.log('[PASS] Test 1C: Parent card VOID guard enforced atomically; rejected with HTTP 400 CARD_VOIDED.\n');
 
     // 1D. Scan non-existent card / stub with syntactically valid HMAC signature
     console.log('[Test 1D] Scanning non-existent stub serial with valid HMAC signature...');

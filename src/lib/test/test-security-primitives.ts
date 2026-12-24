@@ -98,8 +98,8 @@ function testSessionPayloads(): void {
     const futurePayload = { ...payload, expiresAt: Date.now() + 60000 };
     for (const invalidPayload of [
       { ...futurePayload, role: 'SUPERADMIN' },
-      { ...futurePayload, userId: 'invalid' },
-      { ...futurePayload, boothId: 'invalid' },
+      { ...futurePayload, userId: 'not a row id' },
+      { ...futurePayload, boothId: 'not a row id' },
       { ...futurePayload, email: 'invalid' },
       { ...futurePayload, expiresAt: 'tomorrow' },
       { ...futurePayload, expiresAt: null },

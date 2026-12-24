@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* The awards screen on hall projectors: the winner and the votes must fit without scrolling */
+@custom-variant stage-short (@media (width >= 64rem) and (height < 70rem));
+@custom-variant stage-tiny (@media (width >= 64rem) and (height < 56rem));
 
 @theme inline {
   --color-background: hsl(var(--background));

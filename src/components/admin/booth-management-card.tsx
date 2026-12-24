@@ -5,9 +5,16 @@ import Image from "next/image";
 import { Plus, RefreshCw, Edit2, Store, X, Search, ChevronLeft, ChevronRight, ChevronDown, Check, Upload, Trash2 } from "lucide-react";
 import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import { toast } from "sonner";
+import { MAP_SLOTS } from "@/lib/booths/map-slots";
 import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
+import { LOGO_FORMAT_MESSAGE } from "@/lib/booths/image-signature";
+import { describeApiError } from "@/lib/http/api-error";
+import { matchesSearch } from "@/lib/ui/search";
+import { useBrokenImages } from "@/lib/ui/use-broken-images";
+import { staffFetch } from "@/lib/http/staff-fetch";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 import { Panel, staffButton } from "@/components/staff/staff-ui";
+import { BoothMembers } from "@/components/admin/booth-members";
 
 interface ExhibitorAccountSummary {
   id: string;
@@ -29,11 +36,6 @@ interface BoothRecord {
   exhibitors: ExhibitorAccountSummary[];
 }
 
-const FLOOR_MAP_SLOTS = Array.from({ length: 40 }, (_, i) => {
-  const num = String(i + 1).padStart(2, "0");
-  return `BOX-${num}`;
-});
-
 export function BoothManagementCard() {
 
   const [search, setSearch] = useState("");
@@ -41,6 +43,7 @@ export function BoothManagementCard() {
   const [booths, setBooths] = useState<BoothRecord[]>([]);
   const [programOptions, setProgramOptions] = useState<string[]>([...BOOTH_PROGRAM_CODES]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasLoadError, setHasLoadError] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState<boolean>(false);
 
@@ -58,21 +61,27 @@ export function BoothManagementCard() {
   const [teamMembers, setTeamMembers] = useState<string>("");
   const [logoUrl, setLogoUrl] = useState<string>("");
   const [exhibitorEmail, setExhibitorEmail] = useState<string>("");
+  const [leadEmail, setLeadEmail] = useState<string>("");
   const [exhibitorName, setExhibitorName] = useState<string>("");
   const [exhibitorPassword, setExhibitorPassword] = useState<string>("");
+  const { usableImage, markBroken } = useBrokenImages();
+  const previewLogo = usableImage(logoUrl);
 
   const fetchBooths = async () => {
 
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/booths");
+      const res = await staffFetch("/api/admin/booths");
       const data = await res.json();
       if (res.ok && data.success) {
         setBooths(data.booths);
+        setHasLoadError(false);
+      } else {
+        setHasLoadError(true);
       }
     } catch (err) {
       console.warn("Failed to load capstone booths:", err);
-      toast.error("Failed to load capstone booths");
+      setHasLoadError(true);
     } finally {
       setIsLoading(false);
     }
@@ -109,6 +118,7 @@ export function BoothManagementCard() {
     setTeamMembers("");
     setLogoUrl("");
     setExhibitorEmail("");
+    setLeadEmail("");
     setExhibitorName("");
     setExhibitorPassword("");
   }, []);
@@ -143,6 +153,7 @@ export function BoothManagementCard() {
     setTeamMembers(booth.teamMembers || "");
     setLogoUrl(booth.logoUrl || "");
     setExhibitorEmail(primaryExhibitor?.email || "");
+    setLeadEmail(primaryExhibitor?.email || "");
     setExhibitorName(primaryExhibitor?.fullName || "");
     setExhibitorPassword("");
     setIsModalOpen(true);
@@ -150,11 +161,15 @@ export function BoothManagementCard() {
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file (PNG, JPEG, WEBP, or SVG).");
+    // Cleared before any refusal, so picking the same file again still reports it
+    input.value = "";
+
+    if (file.type !== "image/png" && file.type !== "image/jpeg") {
+      toast.error(LOGO_FORMAT_MESSAGE);
       return;
     }
 
@@ -168,7 +183,7 @@ export function BoothManagementCard() {
     formData.append("file", file);
 
     try {
-      const res = await fetch("/api/admin/booths/upload", {
+      const res = await staffFetch("/api/admin/booths/upload", {
         method: "POST",
         body: formData,
       });
@@ -178,14 +193,13 @@ export function BoothManagementCard() {
         setLogoUrl(data.url);
         toast.success("Booth logo uploaded successfully.");
       } else {
-        toast.error(data.message || data.error || "Failed to upload logo.");
+        toast.error(describeApiError(res.status, data, "The logo was not uploaded. Try again.", res.headers.get("Retry-After")));
       }
     } catch (err) {
       console.warn("Upload network error:", err);
       toast.error("Network error while uploading logo.");
     } finally {
       setIsUploadingLogo(false);
-      e.target.value = "";
     }
   };
 
@@ -201,10 +215,11 @@ export function BoothManagementCard() {
     setIsSubmitting(true);
 
     try {
-      const res = await fetch("/api/admin/booths", {
+      const res = await staffFetch("/api/admin/booths", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          intent: editingBooth ? "update" : "create",
           code: code.trim().toUpperCase(),
           projectTitle: projectTitle.trim(),
           capstoneCategory: capstoneCategory.trim(),
@@ -222,15 +237,20 @@ export function BoothManagementCard() {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        toast.success(`Booth ${data.booth.code} saved.`);
+        if (typeof data.warning === "string") {
+          toast.warning(`Saved. ${data.warning}`, { duration: 10000 });
+        } else {
+          toast.success(`Booth ${data.booth.code} saved.`);
+        }
         handleCloseModal();
         fetchBooths();
       } else {
-        if (data.error === "MAP_SLOT_OCCUPIED") {
-          toast.error(data.message || "That floor map slot is already occupied.");
-        } else {
-          toast.error(data.error || "Failed to save capstone booth.");
-        }
+        toast.error(describeApiError(
+          res.status,
+          data,
+          "The booth was not saved. Check the code, title, category, email, and password.",
+          res.headers.get("Retry-After")
+        ));
       }
     } catch (err) {
       console.warn("Network error while saving booth:", err);
@@ -241,7 +261,7 @@ export function BoothManagementCard() {
   };
 
   const filteredBooths = booths.filter((booth) =>
-    `${booth.code} ${booth.projectTitle} ${booth.capstoneCategory}`.toLowerCase().includes(search.toLowerCase())
+    matchesSearch(`${booth.code} ${booth.projectTitle} ${booth.capstoneCategory}`, search)
   );
   const pageSize = 12;
   const pageCount = Math.max(1, Math.ceil(filteredBooths.length / pageSize));
@@ -251,7 +271,7 @@ export function BoothManagementCard() {
     <Panel
       title="Booths"
       icon={Store}
-      meta={`${booths.length} registered`}
+      meta={hasLoadError && booths.length === 0 ? undefined : `${booths.length} registered`}
       actions={
         <>
           <button
@@ -300,24 +320,27 @@ export function BoothManagementCard() {
         </ul>
       ) : filteredBooths.length === 0 ? (
         <p role="status" className="border-t border-neutral-200 px-4 py-8 text-center text-sm text-neutral-700">
-          {search ? "No booth matches that search." : "No booths yet. Add the first one."}
+          {booths.length === 0 && hasLoadError
+            ? "Could not load booths. Refresh to try again."
+            : search ? "No booth matches that search." : "No booths yet. Add the first one."}
         </p>
       ) : (
         <ul className="divide-y divide-neutral-200 border-t border-neutral-200">
           {filteredBooths.slice(page * pageSize, (page + 1) * pageSize).map((booth) => {
             const scannerEmails = booth.exhibitors.map((user) => user.email).join(", ");
+            const logo = usableImage(booth.logoUrl);
             return (
               <li key={booth.id} className="flex items-center gap-3 px-3 py-3 sm:px-4">
-                {booth.logoUrl ? (
+                {logo ? (
                   <span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-neutral-300 bg-(--card) p-1">
-                    <Image src={booth.logoUrl} alt="" width={40} height={40} unoptimized className="size-full object-contain" />
+                    <Image src={logo} alt="" width={40} height={40} unoptimized onError={() => markBroken(logo)} className="size-full object-contain" />
                   </span>
                 ) : (
                   <BoothSticker code={booth.code} />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 break-words select-text text-sm font-semibold text-neutral-900">
-                    {booth.logoUrl && <span className="mr-1.5 font-mono">{booth.code}</span>}
+                    {logo && <span className="mr-1.5 font-mono">{booth.code}</span>}
                     {booth.projectTitle}
                   </p>
                   <p className="break-words select-text text-xs text-neutral-600">
@@ -327,7 +350,7 @@ export function BoothManagementCard() {
                       booth.mapSlot ? `Slot ${booth.mapSlot}` : "No floor slot",
                     ].join(", ")}
                   </p>
-                  <p className="break-all select-text text-xs text-neutral-600">
+                  <p className="break-words select-text text-xs text-neutral-600">
                     {scannerEmails ? `Scanner: ${scannerEmails}` : "No scanner account"}
                   </p>
                 </div>
@@ -426,19 +449,24 @@ export function BoothManagementCard() {
 
                 {logoUrl ? (
                   <div className="flex items-center gap-3.5">
-                    <div className="w-16 h-16 rounded border border-neutral-300 p-1 flex items-center justify-center bg-white flex-shrink-0">
-                      <Image
-                        src={logoUrl}
-                        alt="Booth logo preview"
-                        width={64}
-                        height={64}
-                        unoptimized
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
+                    {previewLogo ? (
+                      <div className="w-16 h-16 rounded border border-neutral-300 p-1 flex items-center justify-center bg-white flex-shrink-0">
+                        <Image
+                          src={previewLogo}
+                          alt="Booth logo preview"
+                          width={64}
+                          height={64}
+                          unoptimized
+                          onError={() => markBroken(previewLogo)}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <BoothSticker code={code} size="regular" />
+                    )}
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <p className="text-xs font-mono text-neutral-700 truncate select-text">
-                        Logo attached
+                        {previewLogo ? "Logo attached" : "Logo cannot be shown"}
                       </p>
                       <div className="flex items-center gap-2 flex-wrap">
                         <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 border border-neutral-300 hover:border-neutral-900 rounded text-xs font-semibold text-neutral-900 transition-colors min-h-[44px] touch-manipulation">
@@ -446,7 +474,7 @@ export function BoothManagementCard() {
                           <span>Replace Logo</span>
                           <input
                             type="file"
-                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                            accept="image/png,image/jpeg"
                             onChange={handleLogoUpload}
                             className="sr-only"
                             disabled={isUploadingLogo}
@@ -478,13 +506,13 @@ export function BoothManagementCard() {
                             Click or tap to upload booth icon / logo
                           </span>
                           <span className="text-[11px] font-mono text-neutral-500 mt-0.5">
-                            PNG, JPEG, WEBP or SVG (Max 3MB)
+                            PNG or JPEG (Max 3MB)
                           </span>
                         </>
                       )}
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        accept="image/png,image/jpeg"
                         onChange={handleLogoUpload}
                         className="sr-only"
                         disabled={isUploadingLogo}
@@ -505,6 +533,9 @@ export function BoothManagementCard() {
                     name="code"
                     type="text"
                     placeholder="e.g. CS-09"
+                    required
+                    minLength={2}
+                    maxLength={20}
                     value={code}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
                     autoCapitalize="characters"
@@ -522,10 +553,15 @@ export function BoothManagementCard() {
                     name="projectTitle"
                     type="text"
                     placeholder="e.g. SecureMesh Distributed Edge Firewall"
+                    required
+                    minLength={2}
+                    maxLength={160}
+                    aria-describedby="booth-title-hint"
                     value={projectTitle}
                     onChange={(e) => setProjectTitle(e.target.value)}
                     className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
                   />
+                  <p id="booth-title-hint" className="text-xs text-neutral-600">2 to 160 characters</p>
                 </div>
               </div>
 
@@ -539,6 +575,9 @@ export function BoothManagementCard() {
                     name="capstoneCategory"
                     type="text"
                     placeholder="e.g. Cybersecurity & AI"
+                    required
+                    minLength={2}
+                    maxLength={100}
                     value={capstoneCategory}
                     onChange={(e) => setCapstoneCategory(e.target.value)}
                     className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
@@ -564,6 +603,7 @@ export function BoothManagementCard() {
                     name="tableNumber"
                     type="text"
                     placeholder="e.g. Booth-9"
+                    maxLength={40}
                     value={tableNumber}
                     onChange={(e) => setTableNumber(e.target.value)}
                     className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
@@ -582,7 +622,7 @@ export function BoothManagementCard() {
                     className="w-full min-h-11 rounded border border-neutral-300 px-3 py-2 text-base text-neutral-900"
                   >
                     <option value="">Unassigned</option>
-                    {FLOOR_MAP_SLOTS.map((slot) => {
+                    {MAP_SLOTS.map((slot) => {
                       const occupiedBy = booths.find((b) => b.mapSlot === slot && b.code !== code);
                       const isCurrent = editingBooth && editingBooth.mapSlot === slot;
                       const isOccupied = Boolean(occupiedBy);
@@ -609,6 +649,7 @@ export function BoothManagementCard() {
                   name="teamMembers"
                   type="text"
                   placeholder="e.g. Santos, Reyes, Cruz"
+                  maxLength={300}
                   value={teamMembers}
                   onChange={(e) => setTeamMembers(e.target.value)}
                   className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
@@ -639,6 +680,13 @@ export function BoothManagementCard() {
                       onChange={(e) => setExhibitorEmail(e.target.value)}
                       className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
                     />
+                    {leadEmail && exhibitorEmail.trim().toLowerCase() !== leadEmail.toLowerCase() && (
+                      <p role="status" className="text-sm text-neutral-700">
+                        {exhibitorEmail.trim()
+                          ? "Saving adds a second account with this email. To correct the current one, use Change email under Booth accounts."
+                          : "The current account stays. To correct its email, use Change email under Booth accounts."}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -650,6 +698,7 @@ export function BoothManagementCard() {
                       name="exhibitorName"
                       type="text"
                       placeholder="e.g. CS-09 Booth Lead"
+                      maxLength={100}
                       value={exhibitorName}
                       onChange={(e) => setExhibitorName(e.target.value)}
                       className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
@@ -664,6 +713,8 @@ export function BoothManagementCard() {
                       id="booth-pwd-input"
                       name="exhibitorPassword"
                       type="password"
+                      minLength={6}
+                      maxLength={100}
                       placeholder={editingBooth ? "Leave blank to keep the current password" : "Leave blank to generate one"}
                       value={exhibitorPassword}
                       onChange={(e) => setExhibitorPassword(e.target.value)}
@@ -673,6 +724,22 @@ export function BoothManagementCard() {
                 </div>
                 </div>
               </details>
+
+              {editingBooth && (
+                <BoothMembers
+                  boothId={editingBooth.id}
+                  boothCode={editingBooth.code}
+                  onRemoved={fetchBooths}
+                  onEmailChanged={({ email, isLead }) => {
+                    // Saving this form with the old lead email would add it back as a second account
+                    if (isLead) {
+                      setLeadEmail(email);
+                      setExhibitorEmail(email);
+                    }
+                    fetchBooths();
+                  }}
+                />
+              )}
 
               {/* Modal Footer */}
               <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:justify-end">
