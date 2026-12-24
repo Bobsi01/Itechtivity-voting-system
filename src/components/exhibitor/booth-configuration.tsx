@@ -443,9 +443,12 @@ export function BoothConfiguration() {
                   setLogoUrl(e.target.value);
                   setLogoLoadError(false);
                 }}
-                placeholder="https://example.com/logo.png"
+                aria-describedby="booth-logo-url-hint"
                 className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
+              <p id="booth-logo-url-hint" className="text-xs font-mono text-neutral-700">
+                Pictures from other websites will not show or print. Ask the event admin to upload a PNG or JPEG.
+              </p>
               {logoUrl.trim() && (
                 <div className="border border-neutral-200 rounded p-2 flex items-center gap-2">
                   {logoLoadError ? (
@@ -476,9 +479,12 @@ export function BoothConfiguration() {
                 type="text"
                 value={coverUrl}
                 onChange={(e) => setCoverUrl(e.target.value)}
-                placeholder="https://example.com/banner.jpg"
+                aria-describedby="booth-cover-url-hint"
                 className="w-full px-3 py-2.5 font-mono text-base placeholder:text-neutral-500 border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px]"
               />
+              <p id="booth-cover-url-hint" className="text-xs font-mono text-neutral-700">
+                Pictures from other websites will not show.
+              </p>
               {coverUrl.trim() && (
                 <div className="border border-neutral-200 rounded p-2 flex items-center gap-2">
                   <ImageIcon className="w-4 h-4 text-neutral-700 flex-shrink-0" />
