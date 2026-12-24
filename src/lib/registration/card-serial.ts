@@ -1,4 +1,6 @@
 const CARD_OR_STUB_SERIAL = /^([A-Z0-9]+-[A-Z0-9]+-\d{4})(?:-S[1-6])?$/;
+const CARD_SERIAL = /^[A-Z0-9]+-[A-Z0-9]+-\d{4}$/;
+const STUB_AT_START = /^([A-Z0-9]+-[A-Z0-9]+-\d{4}-S[1-6])(?![A-Z0-9-])/;
 
 /** Removes the marks printed around a serial, so any typed or scanned form compares equal. */
 export function cleanSerial(value: string): string {
@@ -34,4 +36,21 @@ export function parseCardSerial(raw: string): string | null {
 export function serialsAfterSale(queued: string[], submitted: string[]): string[] {
 
   return queued.filter((serial) => !submitted.includes(serial));
+}
+
+/**
+ * The stub a code or entry names, from a typed serial or a stub QR. Only the serial part is
+ * returned, so it is safe to show: a PIN typed after it is left out.
+ */
+export function findStubSerial(raw: string): string | null {
+
+  const match = STUB_AT_START.exec(cleanSerial(raw)) ?? STUB_AT_START.exec(readStubQrSerial(raw) ?? '');
+
+  return match ? match[1] : null;
+}
+
+/** A card's own code (its serial or its large QR), which is not a vote stub. */
+export function isCardCode(raw: string): boolean {
+
+  return CARD_SERIAL.test(cleanSerial(raw));
 }

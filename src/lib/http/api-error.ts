@@ -16,10 +16,12 @@ const MESSAGES: Record<string, string> = {
   DUPLICATE_AWARD_TITLE: 'Two awards cannot have the same title.',
   CARD_NOT_FOUND: 'Card serial not found.',
   CARD_VOIDED: 'This card was voided. Send the voter to the registration desk.',
-  TICKET_ALREADY_REDEEMED: 'This stub was already used.',
-  TICKET_NOT_ACTIVATED: 'This card is not activated yet. Send the voter to the registration desk.',
+  TICKET_ALREADY_REDEEMED: 'This stub was already used. Ask the voter for an unused stub.',
+  TICKET_NOT_ACTIVATED: 'This card is not sold yet. Send the buyer to the registration desk.',
   TICKET_NOT_FOUND: 'This stub is not in the system. Send the voter to the registration desk.',
   AWARD_SLOT_MISMATCH: 'This stub does not match its award. Send the voter to the registration desk.',
+  AWARD_SLOT_NOT_CONFIGURED: 'This award is not set up. Ask the event desk.',
+  UNAUTHORIZED_REGISTRATION_ACTION: 'This account cannot sell cards now. Sign in again.',
   TAMPERED_OR_INVALID_QR_CODE: 'That code is not a valid vote stub. Check the serial and PIN, or scan it again.',
   INVALID_PAYLOAD_FORMAT: 'That code is not a valid vote stub. Check the serial and PIN, or scan it again.',
   VOTING_IS_CLOSED: 'Voting is closed. Ask the event administrator before retrying.',
@@ -54,6 +56,15 @@ function describeWait(retryAfter: string | null | undefined): string {
   return `Too many attempts. Try again in ${amount} ${unit}${amount === 1 ? '' : 's'}.`;
 }
 
+// Refusals that another sign-in can lift; other 403s, such as a paused desk, are not about the account.
+const ACCOUNT_ERRORS = new Set(['FORBIDDEN_ROLE', 'FORBIDDEN_BOOTH_MISMATCH', 'UNAUTHORIZED_REGISTRATION_ACTION']);
+
+/** Whether the page should offer sign-in beside the refused entry. */
+export function needsSignIn(status: number, body: unknown): boolean {
+
+  return status === 401 || ACCOUNT_ERRORS.has(readText(body, 'error') ?? '');
+}
+
 /** Turns a failed API response into text a volunteer can act on; unknown codes become `fallback`. */
 export function describeApiError(
   status: number,
@@ -73,4 +84,13 @@ export function describeApiError(
   if (ERROR_CODE.test(error)) return MESSAGES[error] ?? fallback;
 
   return error.replace(CODE_PREFIX, '');
+}
+
+/**
+ * Whether a request's idempotency key must be sent again with the same entry. A server error, a rate
+ * limit or a refused sign-in says nothing about an earlier attempt that may already be saved.
+ */
+export function keepsRequestKey(status: number): boolean {
+
+  return status >= 500 || status === 429 || status === 401 || status === 403;
 }

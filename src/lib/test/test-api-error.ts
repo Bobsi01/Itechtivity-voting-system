@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describeApiError } from '@/lib/http/api-error';
+import { describeApiError, needsSignIn } from '@/lib/http/api-error';
 import { staffFetch } from '@/lib/http/staff-fetch';
 
 assert.equal(describeApiError(401, { error: 'UNAUTHENTICATED' }, 'x'), 'Your session ended. Sign in again.');
@@ -21,6 +21,15 @@ assert.equal(
 );
 for (const body of [null, undefined, 'text', [], { error: { nested: true } }]) {
   assert.equal(describeApiError(500, body, 'x'), 'x');
+}
+
+// A paused desk and a frozen booth also answer 403, and signing in again would not help them.
+assert.equal(needsSignIn(401, {}), true);
+for (const error of ['FORBIDDEN_ROLE', 'FORBIDDEN_BOOTH_MISMATCH', 'UNAUTHORIZED_REGISTRATION_ACTION']) {
+  assert.equal(needsSignIn(403, { error }), true, error);
+}
+for (const error of ['REGISTRATION_CLOSED', 'VOTING_IS_CLOSED']) {
+  assert.equal(needsSignIn(403, { error }), false, error);
 }
 
 async function testStaffFetch(): Promise<void> {

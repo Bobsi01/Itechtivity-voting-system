@@ -33,13 +33,18 @@ export function applyVoteToTally(tally: ScopedBoothTally, vote: AcceptedVote): S
     : [...tally.awardTallies, { awardTitle: vote.awardTitle, slotNumber: vote.slotNumber, count: vote.totalVotesForAward }]
         .sort((left, right) => left.slotNumber - right.slotNumber);
 
+  // A refetch that landed before this answer may already list the vote.
+  const isListed = tally.recentScans.some((scan) => scan.stubSerial === vote.stubSerial);
+
   return {
     ...tally,
     awardTallies,
     totalVotes: awardTallies.reduce((sum, entry) => sum + entry.count, 0),
-    recentScans: [
-      { awardTitle: vote.awardTitle, slotNumber: vote.slotNumber, stubSerial: vote.stubSerial, scannedAt: vote.scannedAt },
-      ...tally.recentScans,
-    ].slice(0, MAX_RECENT_SCANS),
+    recentScans: isListed
+      ? tally.recentScans
+      : [
+          { awardTitle: vote.awardTitle, slotNumber: vote.slotNumber, stubSerial: vote.stubSerial, scannedAt: vote.scannedAt },
+          ...tally.recentScans,
+        ].slice(0, MAX_RECENT_SCANS),
   };
 }
