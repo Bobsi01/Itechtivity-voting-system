@@ -610,6 +610,11 @@ export async function runMultiAgentQaSuite(): Promise<void> {
       )
     );
     await clickButtonByText(page, "Generate PDF", true);
+    // A batch left unfinished by a stopped server makes the page ask first, as it does for an operator.
+    const asksFirst = await waitForUiCondition(page, () => document.querySelector('[role="alertdialog"]') !== null, 1500);
+    if (asksFirst) {
+      await clickButtonByText(page, "Make another batch", true);
+    }
 
     console.log("  Rendering 4-card vector PDF batch...");
     // Batch numbers are allocated server-side and may skip numbers left by earlier runs, so accept any newer batch.

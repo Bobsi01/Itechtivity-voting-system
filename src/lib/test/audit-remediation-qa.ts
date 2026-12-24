@@ -193,7 +193,7 @@ async function main() {
   console.log('PASS four-role admin/production matrix and wrong-role registration/vote negatives');
   const admin = cookies.get('ADMIN')!;
   const programCode = `Q${suffix}`.toUpperCase();
-  assert.equal((await request('/api/admin/programs', admin, { code: programCode, name: 'Isolated QA Program', order: 999 })).status, 200);
+  assert.equal((await request('/api/admin/programs', admin, { code: programCode, name: `Isolated QA Program ${suffix}`, order: 999 })).status, 200);
   const programList = await tablesDB.listRows<AcademicProgramRow>({
     databaseId,
     tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
@@ -201,7 +201,7 @@ async function main() {
   });
   const program = programList.rows[0];
   assert(program, 'Created academic program must exist');
-  assert.equal((await request('/api/admin/programs', admin, { id: program.$id, name: 'Isolated QA Program Updated', isActive: false }, undefined, 'PATCH')).status, 200);
+  assert.equal((await request('/api/admin/programs', admin, { id: program.$id, name: `Isolated QA Program Updated ${suffix}`, isActive: false }, undefined, 'PATCH')).status, 200);
   const updatedProgram = await tablesDB.getRow<AcademicProgramRow>({
     databaseId,
     tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
