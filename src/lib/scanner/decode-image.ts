@@ -1,3 +1,5 @@
+import { readSoleQr } from '@/lib/scanner/frame';
+
 // jsQR is about 40 KB gzip and only needed once a QR is actually decoded, so it loads on first use.
 let jsQRModule: Promise<typeof import('jsqr')> | null = null;
 
@@ -12,7 +14,10 @@ export function loadJsQR(): Promise<typeof import('jsqr').default> {
   return jsQRModule.then((module) => module.default);
 }
 
-export async function decodeQrImage(file: File): Promise<string> {
+const UNREAD_PHOTO = 'No QR code read. Take a photo of one QR code only, or type the code.';
+
+/** `unreadMessage` tells the person which single code to photograph on this screen. */
+export async function decodeQrImage(file: File, unreadMessage: string = UNREAD_PHOTO): Promise<string> {
 
   const jsQRPromise = loadJsQR();
   if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) {
@@ -51,9 +56,10 @@ export async function decodeQrImage(file: File): Promise<string> {
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
     const jsQR = await jsQRPromise;
-    const code = jsQR(pixels.data, pixels.width, pixels.height);
-    if (!code) throw new Error('No QR code found. Choose a clear image or use manual entry.');
-    return code.data;
+    // A photo of several codes reads nothing, the same as a photo with none.
+    const code = readSoleQr(jsQR, pixels);
+    if (code === null) throw new Error(unreadMessage);
+    return code;
   } finally {
     bitmap.close();
   }

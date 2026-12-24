@@ -196,7 +196,7 @@ export function CardValidator() {
 
           {activeTab === "camera" && (
             <div className={styles.scanArea}>
-              <QrScanner autoStart={false} imageInput onDecode={handleQrDecode} />
+              <QrScanner autoStart={false} imageInput hint="Show one QR code at a time." onDecode={handleQrDecode} />
               <p className={styles.hint}>Point the camera at the large QR on your card, or at any stub.</p>
             </div>
           )}
