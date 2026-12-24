@@ -324,7 +324,7 @@ export function VenueFloorMap({
               {inspectedBooth.capstoneCategory && (
                 <div className="space-y-0.5">
                   <span className="text-xs font-mono uppercase text-neutral-700 block">
-                    Award Category
+                    Category
                   </span>
                   <span className="font-mono font-semibold text-neutral-800 block">
                     {inspectedBooth.capstoneCategory}

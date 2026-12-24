@@ -270,7 +270,7 @@ export function BoothConfiguration() {
             { label: "Floor slot", value: booth.mapSlot || "Not assigned", mono: true },
             { label: "Table", value: booth.tableNumber || "Not assigned", mono: false },
             { label: "Program", value: booth.programCode || "General CSD", mono: false },
-            { label: "Award category", value: booth.capstoneCategory, mono: false },
+            { label: "Category", value: booth.capstoneCategory, mono: false },
           ].map((item) => (
             <div key={item.label} className="min-w-0 border-l-2 border-neutral-300 pl-3">
               <dt className="text-xs text-neutral-600">{item.label}</dt>
