@@ -19,6 +19,7 @@ import { staffButton } from "@/components/staff/staff-ui";
 import { toSafeWebUrl } from "@/lib/utils/format";
 import { toast } from "sonner";
 import { describeApiError } from "@/lib/http/api-error";
+import { keepDraft, readDraft, settleDraft, type BoothProfileFields } from "@/lib/booths/profile-draft";
 import { VenueFloorMap } from "@/components/public/venue-floor-map";
 
 export interface BoothProfile {
@@ -46,6 +47,18 @@ export interface CoExhibitorMember {
   boothId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+function toProfileFields(booth: BoothProfile): BoothProfileFields {
+
+  return {
+    projectTitle: booth.projectTitle || "",
+    description: booth.description || "",
+    websiteUrl: booth.websiteUrl || "",
+    teamMembers: booth.teamMembers || "",
+    logoUrl: booth.logoUrl || "",
+    coverUrl: booth.coverUrl || "",
+  };
 }
 
 export function BoothConfiguration() {
@@ -91,13 +104,14 @@ export function BoothConfiguration() {
       if (boothRes.ok && boothData.success && boothData.booth) {
         const b = boothData.booth as BoothProfile;
         setBooth(b);
-        setProjectTitle(b.projectTitle || "");
-        setDescription(b.description || "");
-        setWebsiteUrl(b.websiteUrl || "");
-        setTeamMembers(b.teamMembers || "");
-        setLogoUrl(b.logoUrl || "");
+        const fields = { ...toProfileFields(b), ...readDraft(b.id) };
+        setProjectTitle(fields.projectTitle);
+        setDescription(fields.description);
+        setWebsiteUrl(fields.websiteUrl);
+        setTeamMembers(fields.teamMembers);
+        setLogoUrl(fields.logoUrl);
         setLogoLoadError(false);
-        setCoverUrl(b.coverUrl || "");
+        setCoverUrl(fields.coverUrl);
       } else {
         setErrorMessage(describeApiError(boothRes.status, boothData, "Could not load your booth. Try again.", boothRes.headers.get("Retry-After")));
       }
@@ -116,6 +130,13 @@ export function BoothConfiguration() {
   useEffect(() => {
     loadBoothData();
   }, [loadBoothData]);
+
+  // Switching tabs unmounts this form, so typed changes are held outside it until they are saved
+  useEffect(() => {
+
+    if (!booth) return;
+    keepDraft(booth.id, { projectTitle, description, websiteUrl, teamMembers, logoUrl, coverUrl }, toProfileFields(booth));
+  }, [booth, projectTitle, description, websiteUrl, teamMembers, logoUrl, coverUrl]);
 
   const handleSaveMetadata = async (e: React.FormEvent<HTMLFormElement>) => {
 
@@ -143,6 +164,7 @@ export function BoothConfiguration() {
       const data = await res.json();
       if (res.ok && data.success && data.booth) {
         setBooth(data.booth);
+        settleDraft(data.booth.id, toProfileFields(data.booth));
         toast.success("Booth configuration updated successfully.");
       } else {
         toast.error(describeApiError(res.status, data, "Your booth was not saved. Try again.", res.headers.get("Retry-After")));
