@@ -25,14 +25,15 @@ export interface VersionRelease {
 
 export const SYSTEM_RELEASES: VersionRelease[] = [
   {
-    version: "V1.0.139",
+    version: "V1.0.149",
     releaseDate: "December 24, 2026",
-    title: "Voided Cards, Safer Scanning & Booth Accounts",
+    title: "Voided Cards, Refunds & Booth Accounts",
     isLatest: true,
     majorHighlights: [
       "Votes from a voided card no longer count. Restoring the card brings them back.",
       "The booth camera waits until one stub is alone in view, so it does not pick a neighbour.",
-      "Administrators can remove a teammate's booth account.",
+      "Administrators can refund a voided card, and the desk totals follow.",
+      "Administrators can correct a booth account's email or remove a teammate's account.",
       "An ended session no longer loses what a booth or sales desk typed.",
     ],
     minorChanges: [
@@ -43,6 +44,16 @@ export const SYSTEM_RELEASES: VersionRelease[] = [
       },
       {
         description: "Administrators can remove a teammate's booth account, which signs that person out at once",
+        points: 3,
+        type: "feature",
+      },
+      {
+        description: "Administrators can record a refund for a voided card, which lowers the desk totals and keeps the card void",
+        points: 3,
+        type: "feature",
+      },
+      {
+        description: "Administrators can change a booth account's sign-in email, the lead's included, without touching its votes",
         points: 3,
         type: "feature",
       },
@@ -78,6 +89,16 @@ export const SYSTEM_RELEASES: VersionRelease[] = [
       },
       {
         description: "The awards screen warns while voting is open and is easier to read from a distance",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "The winner and the vote counts fit on one screen on hall projectors",
+        points: 2,
+        type: "fix",
+      },
+      {
+        description: "Sign-in says when the service itself is down, and long emails show whole on phones",
         points: 2,
         type: "fix",
       },
