@@ -35,11 +35,11 @@ export function PodiumPlace({ place, isRevealed, onReveal }: PodiumPlaceProps) {
   return (
     <section
       aria-label={name}
-      className={`min-w-0 rounded-lg bg-(--card) space-y-4 text-center ${PLACE_ORDER[place.rank]} ${
-        isWinner ? "border-2 border-neutral-900 p-6 sm:p-8 md:-translate-y-4" : "border border-neutral-300 p-6"
+      className={`min-w-0 rounded-lg bg-(--card) space-y-4 stage-tiny:space-y-2 text-center ${PLACE_ORDER[place.rank]} ${
+        isWinner ? "border-2 border-neutral-900 p-6 sm:p-8 md:-translate-y-4 stage-short:translate-y-0 stage-short:p-5 stage-tiny:p-4" : "border border-neutral-300 p-6 stage-short:p-5 stage-tiny:p-4"
       }`}
     >
-      <div className="flex items-center justify-center gap-2 border-b border-neutral-200 pb-3">
+      <div className="flex items-center justify-center gap-2 border-b border-neutral-200 pb-3 stage-tiny:pb-2">
         {isWinner && <Trophy aria-hidden="true" className="size-5 shrink-0 text-neutral-900" />}
         <h3 className={isWinner ? "text-xl font-extrabold text-neutral-900 lg:text-2xl 2xl:text-3xl" : "text-base font-bold text-neutral-900 lg:text-xl 2xl:text-2xl"}>
           {isRevealed && place.isTied ? `Tie for ${name}` : name}
@@ -66,22 +66,22 @@ export function PodiumPlace({ place, isRevealed, onReveal }: PodiumPlaceProps) {
       ) : place.isSkipped ? (
         <p className="py-6 text-sm text-neutral-900 lg:text-lg 2xl:text-2xl">No {name}, because booths tied for a higher place.</p>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 stage-tiny:space-y-2">
           <ul className={place.isTied ? "divide-y divide-neutral-200" : undefined}>
             {place.entries.map((booth) => (
-              <li key={booth.boothCode} className={place.isTied ? "space-y-1 py-3 first:pt-0" : "space-y-2"}>
+              <li key={booth.boothCode} className={place.isTied ? "space-y-1 py-3 stage-short:py-2 first:pt-0" : "space-y-2"}>
                 {/* A scaled sticker takes no layout space, so the margins hold it clear of the title */}
                 <BoothSticker
                   code={booth.boothCode}
                   size="regular"
                   className={`mx-auto ${
-                    isWinner && !place.isTied ? "my-4 scale-125 lg:my-6 lg:scale-150" : "mb-2 lg:my-4 lg:scale-125"
+                    isWinner && !place.isTied ? "my-4 scale-125 lg:my-6 lg:scale-150 stage-tiny:my-1 stage-tiny:scale-100" : "mb-2 lg:my-4 lg:scale-125 stage-short:my-1 stage-short:scale-100"
                   }`}
                 />
                 <h4
                   className={`break-words text-neutral-900 ${
                     isWinner && !place.isTied
-                      ? "font-(family-name:--font-display) text-2xl font-extrabold leading-tight lg:text-4xl 2xl:text-5xl"
+                      ? "font-(family-name:--font-display) text-2xl font-extrabold leading-tight lg:text-4xl 2xl:text-5xl stage-tiny:text-3xl"
                       : "text-base font-bold leading-snug lg:text-2xl 2xl:text-3xl"
                   }`}
                 >

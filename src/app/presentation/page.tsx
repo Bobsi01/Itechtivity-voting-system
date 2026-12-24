@@ -67,7 +67,7 @@ export default async function PresentationPage() {
 
   return (
     <div className={`${publicFontVariables} ${theme.theme} flex flex-col`}>
-      <main className="flex-1 max-w-7xl 2xl:max-w-[112rem] mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 max-w-7xl 2xl:max-w-[112rem] mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 stage-short:py-4">
         <AwardsStage awards={stageAwards} initialVotingOpen={config?.isVotingOpen ?? true} />
       </main>
     </div>

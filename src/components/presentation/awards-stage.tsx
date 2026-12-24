@@ -202,7 +202,7 @@ export function AwardsStage({ awards, initialVotingOpen }: AwardsStageProps) {
   }
 
   return (
-    <div className="min-h-[80dvh] flex flex-col justify-between space-y-8">
+    <div className="min-h-[80dvh] flex flex-col justify-between space-y-8 stage-short:space-y-4">
       {/* Top Ceremony Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-300 pb-4">
         <div className="flex items-center gap-3">
@@ -276,15 +276,15 @@ export function AwardsStage({ awards, initialVotingOpen }: AwardsStageProps) {
       </div>
 
       {/* Main Stage Presentation Centerpiece */}
-      <div className="space-y-8 flex-1 flex flex-col justify-between">
-        <div className="text-center space-y-3 border-b-2 border-dashed border-neutral-900 pb-6">
-          <p className="font-(family-name:--font-display) text-6xl sm:text-7xl font-black leading-none text-neutral-900" aria-hidden="true">
+      <div className="space-y-8 stage-short:space-y-4 flex-1 flex flex-col justify-between">
+        <div className="text-center space-y-3 border-b-2 border-dashed border-neutral-900 pb-6 stage-short:flex stage-short:flex-wrap stage-short:items-center stage-short:justify-center stage-short:gap-x-5 stage-short:space-y-0 stage-short:pb-3">
+          <p className="font-(family-name:--font-display) text-6xl sm:text-7xl stage-short:text-5xl font-black leading-none text-neutral-900" aria-hidden="true">
             {currentAward.slotNumber}
           </p>
           <h2 className="font-(family-name:--font-display) text-3xl sm:text-5xl font-extrabold leading-tight text-neutral-900">
             {currentAward.title}
           </h2>
-          <p className="text-base text-neutral-700 max-w-xl mx-auto">
+          <p className="text-base text-neutral-700 max-w-xl mx-auto stage-short:max-w-none stage-short:basis-full stage-tiny:hidden">
             {currentAward.description || "Official Capstone Award presented by the University of Caloocan City."}
           </p>
         </div>
@@ -302,7 +302,7 @@ export function AwardsStage({ awards, initialVotingOpen }: AwardsStageProps) {
         </div>
 
         {/* Footer Ceremony Metadata */}
-        <div className="pt-4 border-t border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm text-neutral-600">
+        <div className="pt-4 border-t border-neutral-200 flex stage-tiny:hidden flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm text-neutral-600">
           <span>Computer Studies Department, University of Caloocan City</span>
           <span className="hidden md:inline">Left and right arrows change award. F toggles fullscreen.</span>
         </div>
