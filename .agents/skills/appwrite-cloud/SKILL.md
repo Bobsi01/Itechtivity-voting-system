@@ -41,7 +41,7 @@ Sequence numbers: `incrementRowColumn` on `sequence_counters` (row `pdf_batch_nu
 `getServerClient()` is private; call the exported helpers.
 
 - **Broadcasts to `itech2027-db`:** `broadcastVoteEvent`, `broadcastBatchEvent`, `broadcastRegistrationEvent`, `broadcastCardActivationEvent`, `broadcastSystemConfigEvent`, `broadcastAuditEvent`. Each validates against `src/lib/appwrite/schemas.ts` and only warns on failure, so a broadcast never undoes a committed transaction. Because failures are quiet, check server logs for `Broadcast Fallback` warnings when testing a schema change. After a vote or bind commits, call them with `void` so the response does not wait.
-- **Storage:** `uploadBatchPdfToAppwrite`, `downloadBatchPdfFromAppwrite` (`bingo-cards-pdf`); `uploadBoothLogoToAppwrite`, `getBoothLogoPreviewUrl` (WebP preview URL), `downloadBoothLogoFromAppwrite` (3 MB and 5 s guard, raw buffer for PDFKit) (`booth-logos`).
+- **Storage:** `uploadBatchPdfToAppwrite`, `downloadBatchPdfFromAppwrite` (`bingo-cards-pdf`); `uploadBoothLogoToAppwrite` (null only when Appwrite is not configured, throws when storage refuses or fails; the upload route accepts PNG and JPEG content only and writes to local disk only outside production), `getBoothLogoPreviewUrl` (WebP preview URL), `downloadBoothLogoFromAppwrite` (3 MB and 5 s guard, raw buffer for PDFKit) (`booth-logos`).
 - **Function triggers:** `triggerAppwritePdfGeneration(batchPayload)`. `triggerLeaderboardSnapshot()` has no callers and must not be added back to the vote path.
 - **Config check:** `isAppwriteServerConfigured()`. Table ID variables accept `APPWRITE_*_TABLE_ID` with legacy `APPWRITE_*_COLLECTION_ID` fallbacks.
 

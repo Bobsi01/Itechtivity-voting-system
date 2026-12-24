@@ -5,17 +5,52 @@ import crypto from 'node:crypto';
 import { getCurrentUser } from '@/lib/auth/session';
 import { uploadBoothLogoToAppwrite } from '@/lib/appwrite/server';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
+import { detectPrintableImage, LOGO_FORMAT_MESSAGE } from '@/lib/booths/image-signature';
+import { readBoundedBytes, RequestBodyError } from '@/lib/security/request-body';
 import { getClientIp } from '@/lib/security/rate-limiter';
 
-const ALLOWED_MIME_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/webp',
-  'image/svg+xml',
-]);
-
 const MAX_FILE_SIZE = 3 * 1024 * 1024; // 3 MB
+// Multipart boundaries and part headers come on top of the file itself
+const MAX_BODY_SIZE = MAX_FILE_SIZE + 16 * 1024;
+
+function refuse(status: number, error: string, message: string): NextResponse {
+
+  return NextResponse.json({ success: false, error, message }, { status });
+}
+
+async function readUploadedFile(request: Request): Promise<File | null> {
+
+  const body = await readBoundedBytes(request, MAX_BODY_SIZE);
+  try {
+    const formData = await new Response(new Uint8Array(body), {
+      headers: { 'content-type': request.headers.get('content-type') ?? '' },
+    }).formData();
+    const file = formData.get('file');
+    return file instanceof File ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns the address the logo can be read from, or null when it could not be stored. */
+async function storeLogo(buffer: Buffer, fileName: string): Promise<{ url: string; isLocal: boolean } | null> {
+
+  try {
+    const stored = await uploadBoothLogoToAppwrite(buffer, fileName);
+    if (stored) return { url: stored.previewUrl, isLocal: false };
+
+    // A deployed container's disk is replaced on every release, so only local development writes to it
+    if (process.env.NODE_ENV === 'production') return null;
+
+    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'booths');
+    fs.mkdirSync(uploadDir, { recursive: true });
+    fs.writeFileSync(path.join(uploadDir, fileName), buffer);
+    return { url: `/uploads/booths/${fileName}`, isLocal: true };
+  } catch (error) {
+    console.warn('Booth logo could not be stored:', error);
+    return null;
+  }
+}
 
 export async function POST(request: Request) {
 
@@ -25,69 +60,28 @@ export async function POST(request: Request) {
   }
 
   try {
-    const formData = await request.formData();
-    const file = formData.get('file');
+    const file = await readUploadedFile(request);
 
-    if (!file || !(file instanceof File)) {
-      return NextResponse.json(
-        { success: false, error: 'NO_FILE_PROVIDED', message: 'A valid image file is required.' },
-        { status: 400 }
-      );
-    }
-
-    if (!ALLOWED_MIME_TYPES.has(file.type)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'INVALID_FILE_TYPE',
-          message: 'Allowed file types: PNG, JPEG, WEBP, SVG.',
-        },
-        { status: 400 }
-      );
+    if (!file) {
+      return refuse(400, 'NO_FILE_PROVIDED', 'A valid image file is required.');
     }
 
     if (file.size > MAX_FILE_SIZE) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'FILE_TOO_LARGE',
-          message: 'Maximum file size is 3MB.',
-        },
-        { status: 400 }
-      );
+      return refuse(400, 'FILE_TOO_LARGE', 'Maximum file size is 3MB.');
     }
 
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const mimeType = detectPrintableImage(buffer);
+    if (!mimeType) {
+      return refuse(400, 'INVALID_FILE_TYPE', LOGO_FORMAT_MESSAGE);
+    }
 
-    // Sanitize extension and construct unique filename
-    const ext = path.extname(file.name).toLowerCase() || '.png';
-    const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.svg'].includes(ext) ? ext : '.png';
-    const uniqueId = crypto.randomBytes(8).toString('hex');
-    const sanitizedFileName = `booth-logo-${Date.now()}-${uniqueId}${safeExt}`;
+    const extension = mimeType === 'image/png' ? '.png' : '.jpg';
+    const sanitizedFileName = `booth-logo-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${extension}`;
 
-    let logoUrl: string | null = null;
-    let fileId: string | null = null;
-
-    // Primary: Appwrite Cloud Storage (booth-logos bucket), WebP preview for UI views
-    const appwriteResult = await uploadBoothLogoToAppwrite(buffer, sanitizedFileName);
-    if (appwriteResult) {
-      logoUrl = appwriteResult.previewUrl;
-      fileId = appwriteResult.fileId;
-    } else {
-      // Local development or stateless fallback
-      try {
-        const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'booths');
-        if (!fs.existsSync(uploadDir)) {
-          fs.mkdirSync(uploadDir, { recursive: true });
-        }
-        const localFilePath = path.join(uploadDir, sanitizedFileName);
-        fs.writeFileSync(localFilePath, buffer);
-        logoUrl = `/uploads/booths/${sanitizedFileName}`;
-      } catch (fsErr) {
-        console.warn('Local upload directory not writable, falling back to data URI:', fsErr);
-        logoUrl = `data:${file.type};base64,${buffer.toString('base64')}`;
-      }
+    const stored = await storeLogo(buffer, sanitizedFileName);
+    if (!stored) {
+      return refuse(502, 'LOGO_STORAGE_FAILED', 'The logo was not stored, so the current logo is unchanged. Try again in a moment.');
     }
 
     const clientIp = getClientIp(request);
@@ -106,18 +100,23 @@ export async function POST(request: Request) {
       details: {
         fileName: sanitizedFileName,
         fileSize: file.size,
-        mimeType: file.type,
-        storageType: fileId ? 'APPWRITE_STORAGE' : 'LOCAL_STORAGE',
+        mimeType,
+        storageType: stored.isLocal ? 'LOCAL_STORAGE' : 'APPWRITE_STORAGE',
       },
       ipAddress: clientIp,
     });
 
     return NextResponse.json({
       success: true,
-      url: logoUrl,
+      url: stored.url,
       fileName: sanitizedFileName,
     });
   } catch (error) {
+    if (error instanceof RequestBodyError) {
+      return error.status === 413
+        ? refuse(413, 'FILE_TOO_LARGE', 'Use a PNG or JPEG file under 3MB.')
+        : refuse(error.status, 'NO_FILE_PROVIDED', 'A valid image file is required.');
+    }
     console.error('Failed to upload booth logo:', error);
     return NextResponse.json(
       { success: false, error: 'UPLOAD_FAILED', message: 'Failed to process and store image file.' },

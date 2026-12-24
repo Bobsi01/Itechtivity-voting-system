@@ -23,7 +23,7 @@ import {
 import { generateA4BingoPdfBuffer } from './a4-sheet-renderer';
 import { generateStubSignature } from '@/lib/crypto/stub-tokens';
 import { uploadBatchPdfToAppwrite } from '@/lib/appwrite/server';
-import { loadAllPrintableBoothLogos } from './booth-logos';
+import { findUnprintedLogoCodes, loadAllPrintableBoothLogos } from './booth-logos';
 
 /** Appwrite TablesDB rejects createRows calls with more than 100 rows. */
 const CREATE_ROWS_CHUNK = 100;
@@ -41,6 +41,7 @@ export interface GeneratedBatchResult {
   totalSheets: number;
   fileSizeBytes: number;
   publicUrl: string;
+  unprintedLogoCodes: string[];
   executionId?: string;
 }
 
@@ -280,6 +281,7 @@ export async function generateCardBatch(
       totalSheets,
       fileSizeBytes,
       publicUrl: `/api/production/files/${fileName}`,
+      unprintedLogoCodes: findUnprintedLogoCodes(allBooths, boothLogos),
     };
   } catch (error) {
     try {

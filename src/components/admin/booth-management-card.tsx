@@ -7,6 +7,7 @@ import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import { toast } from "sonner";
 import { MAP_SLOTS } from "@/lib/booths/map-slots";
 import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
+import { LOGO_FORMAT_MESSAGE } from "@/lib/booths/image-signature";
 import { describeApiError } from "@/lib/http/api-error";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { BoothSticker } from "@/components/staff/booth-sticker";
@@ -152,11 +153,15 @@ export function BoothManagementCard() {
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file (PNG, JPEG, WEBP, or SVG).");
+    // Cleared before any refusal, so picking the same file again still reports it
+    input.value = "";
+
+    if (file.type !== "image/png" && file.type !== "image/jpeg") {
+      toast.error(LOGO_FORMAT_MESSAGE);
       return;
     }
 
@@ -187,7 +192,6 @@ export function BoothManagementCard() {
       toast.error("Network error while uploading logo.");
     } finally {
       setIsUploadingLogo(false);
-      e.target.value = "";
     }
   };
 
@@ -452,7 +456,7 @@ export function BoothManagementCard() {
                           <span>Replace Logo</span>
                           <input
                             type="file"
-                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                            accept="image/png,image/jpeg"
                             onChange={handleLogoUpload}
                             className="sr-only"
                             disabled={isUploadingLogo}
@@ -484,13 +488,13 @@ export function BoothManagementCard() {
                             Click or tap to upload booth icon / logo
                           </span>
                           <span className="text-[11px] font-mono text-neutral-500 mt-0.5">
-                            PNG, JPEG, WEBP or SVG (Max 3MB)
+                            PNG or JPEG (Max 3MB)
                           </span>
                         </>
                       )}
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        accept="image/png,image/jpeg"
                         onChange={handleLogoUpload}
                         className="sr-only"
                         disabled={isUploadingLogo}

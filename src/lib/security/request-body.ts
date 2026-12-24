@@ -5,7 +5,8 @@ export class RequestBodyError extends Error {
   }
 }
 
-export async function readBoundedJson(request: Request, maxBytes = 32 * 1024): Promise<unknown> {
+/** Reads a request body, refusing it as soon as it passes `maxBytes`, declared or streamed. */
+export async function readBoundedBytes(request: Request, maxBytes: number): Promise<Buffer> {
 
   const declaredLength = request.headers.get('content-length');
   if (declaredLength && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes)) {
@@ -35,8 +36,14 @@ export async function readBoundedJson(request: Request, maxBytes = 32 * 1024): P
     reader.releaseLock();
   }
 
+  return Buffer.concat(chunks);
+}
+
+export async function readBoundedJson(request: Request, maxBytes = 32 * 1024): Promise<unknown> {
+
+  const bytes = await readBoundedBytes(request, maxBytes);
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
     throw new RequestBodyError(400, 'INVALID_JSON');
   }

@@ -417,6 +417,7 @@ export function getBoothLogoPreviewUrl(
 /**
  * Uploads a booth logo/icon image buffer to Appwrite Cloud Storage (booth-logos bucket).
  * Returns the WebP preview URL, raw view URL, and file ID, or null if Appwrite is not configured.
+ * Throws when storage refuses or fails, so an upload is never reported as stored when it was not.
  */
 export async function uploadBoothLogoToAppwrite(
   fileBuffer: Buffer,
@@ -427,30 +428,25 @@ export async function uploadBoothLogoToAppwrite(
     return null;
   }
 
-  try {
-    const { storage } = getServerClient();
-    const bucketId = process.env.APPWRITE_BOOTH_LOGOS_BUCKET_ID || 'booth-logos';
-    const inputFile = InputFile.fromBuffer(fileBuffer, fileName);
+  const { storage } = getServerClient();
+  const bucketId = process.env.APPWRITE_BOOTH_LOGOS_BUCKET_ID || 'booth-logos';
+  const inputFile = InputFile.fromBuffer(fileBuffer, fileName);
 
-    const uploadedFile = await storage.createFile({
-      bucketId,
-      fileId: ID.unique(),
-      file: inputFile,
-    });
-    const endpoint = (process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1').replace(/\/$/, '');
-    const projectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
-    const viewUrl = `${endpoint}/storage/buckets/${bucketId}/files/${uploadedFile.$id}/view?project=${projectId}`;
-    const previewUrl = getBoothLogoPreviewUrl(uploadedFile.$id, { width: 256, height: 256 });
+  const uploadedFile = await storage.createFile({
+    bucketId,
+    fileId: ID.unique(),
+    file: inputFile,
+  });
+  const endpoint = (process.env.APPWRITE_ENDPOINT || 'https://sgp.cloud.appwrite.io/v1').replace(/\/$/, '');
+  const projectId = process.env.APPWRITE_PROJECT_ID || 'itechtivity-2027';
+  const viewUrl = `${endpoint}/storage/buckets/${bucketId}/files/${uploadedFile.$id}/view?project=${projectId}`;
+  const previewUrl = getBoothLogoPreviewUrl(uploadedFile.$id, { width: 256, height: 256 });
 
-    return {
-      fileId: uploadedFile.$id,
-      viewUrl,
-      previewUrl,
-    };
-  } catch (error) {
-    console.warn('[Appwrite Booth Logo Upload Fallback]:', error);
-    return null;
-  }
+  return {
+    fileId: uploadedFile.$id,
+    viewUrl,
+    previewUrl,
+  };
 }
 
 /**

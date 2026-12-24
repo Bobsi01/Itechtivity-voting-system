@@ -66,6 +66,13 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
         `Batch #${data.batch.batchNumber} generated! (${data.batch.totalSheets} A4 ${data.batch.totalSheets === 1 ? "sheet" : "sheets"} ready)`,
         { id: toastId }
       );
+      const unprinted: string[] = data.batch.unprintedLogoCodes ?? [];
+      if (unprinted.length > 0) {
+        // Stays up long enough to be read before the sheets go to the printer
+        toast.warning(`Logos not printed for ${unprinted.join(", ")}. Ask an admin to upload a PNG or JPEG.`, {
+          duration: 30000,
+        });
+      }
       onBatchGenerated();
     } catch (err) {
       toast.error("Network error during generation", { id: toastId });
