@@ -429,13 +429,24 @@ export async function stageOperations(
  */
 export function buildStubClaimOperation(stub: Pick<TicketStubRow, '$id' | '$updatedAt'>): StagedOperation {
 
-  const rowId = createHash('sha256').update(`stub-claim:${stub.$id}:${stub.$updatedAt}`).digest('hex').slice(0, 36);
+  return buildRowClaimOperation('stub-claim', stub);
+}
+
+/** The same guard for an account, between removing it and the booth form moving it to another booth. */
+export function buildUserClaimOperation(user: Pick<UserRow, '$id' | '$updatedAt'>): StagedOperation {
+
+  return buildRowClaimOperation('user-claim', user);
+}
+
+function buildRowClaimOperation(scope: string, row: { $id: string; $updatedAt: string }): StagedOperation {
+
+  const rowId = createHash('sha256').update(`${scope}:${row.$id}:${row.$updatedAt}`).digest('hex').slice(0, 36);
 
   return {
     action: 'create',
     tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
     rowId,
-    data: { idempotencyKey: `stub-claim:${rowId}`, responseStatus: 200, responseBody: '{}' },
+    data: { idempotencyKey: `${scope}:${rowId}`, responseStatus: 200, responseBody: '{}' },
   };
 }
 

@@ -54,6 +54,7 @@ Every Route Handler and page enforces its own row. The request perimeter (`src/m
 - Never trust `userId`, `role`, or `boothId` from request bodies, query strings, or headers. Derive identity from `getVerifiedSessionClaims()` and re-check live account state with `getCurrentUser()` before database work.
 - For `EXHIBITOR` sessions, `session.boothId` is authoritative: endpoints either ignore a client `boothId` or reject a mismatch with `403 FORBIDDEN_BOOTH_MISMATCH`. Only `ADMIN` (vote and booths) and `PRODUCTION` (booths, read only) may target an explicit, validated `boothId`.
 - An exhibitor may record votes and view tallies only for its own booth.
+- Only `ADMIN` removes a booth account (`DELETE /api/admin/booths/members`). The booth's oldest account (the lead shown in the booth form), staff accounts and other booths' accounts are refused. The user row is deleted with its audit entry in one transaction, which ends the session on its next request; vote rows keep the old ID and stay counted. Removal and the booth form both stage `buildUserClaimOperation(user)`, so an account cannot be removed and moved to another booth at once.
 
 ### 4.3 Database permissions and Realtime exposure
 

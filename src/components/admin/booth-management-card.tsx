@@ -14,6 +14,7 @@ import { useBrokenImages } from "@/lib/ui/use-broken-images";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 import { Panel, staffButton } from "@/components/staff/staff-ui";
+import { BoothMembers } from "@/components/admin/booth-members";
 
 interface ExhibitorAccountSummary {
   id: string;
@@ -713,6 +714,8 @@ export function BoothManagementCard() {
                 </div>
                 </div>
               </details>
+
+              {editingBooth && <BoothMembers boothId={editingBooth.id} boothCode={editingBooth.code} onRemoved={fetchBooths} />}
 
               {/* Modal Footer */}
               <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:justify-end">

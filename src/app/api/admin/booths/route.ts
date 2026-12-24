@@ -5,12 +5,14 @@ import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import {
+  buildUserClaimOperation,
   CORE_TABLES,
   getCoreDatabaseId,
   isUniqueViolationError,
   listAllRows,
   Role,
   runTablesDbTransaction,
+  stageOperations,
   type BoothAwardTallyRow,
   type BoothRow,
   type UserRow,
@@ -83,7 +85,8 @@ export async function GET() {
       listAllRows<BoothRow>(CORE_TABLES.BOOTHS, [Query.orderAsc('code')], databaseId),
       listAllRows<UserRow>(
         CORE_TABLES.USERS,
-        [Query.equal('role', Role.EXHIBITOR)],
+        // Oldest first: the booth form shows the first account of each booth as its lead
+        [Query.equal('role', Role.EXHIBITOR), Query.orderAsc('$createdAt')],
         databaseId
       ),
       listAllRows<BoothAwardTallyRow>(CORE_TABLES.BOOTH_AWARD_TALLIES, [], databaseId),
@@ -268,6 +271,7 @@ export async function POST(request: Request) {
               ? await bcrypt.hash(exhibitorPassword, 10)
               : existingUser.passwordHash;
 
+          await stageOperations(tx, [buildUserClaimOperation(existingUser)]);
           await tx.tablesDB.updateRow<UserRow>({
             databaseId: tx.databaseId,
             tableId: CORE_TABLES.USERS,

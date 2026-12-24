@@ -1118,7 +1118,7 @@ export function CardInspectorCard({
                         )}
                         <p className="font-mono tabular-nums text-neutral-700 select-text">
                           Scanned: {new Date(stub.vote.scannedAt).toLocaleString()}
-                          {stub.vote.scannedByUser && ` by ${stub.vote.scannedByUser.fullName}`}
+                          {` by ${stub.vote.scannedByUser?.fullName ?? "a removed account"}`}
                         </p>
                       </div>
                     ) : isActivated ? (

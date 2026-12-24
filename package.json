@@ -19,7 +19,7 @@
     "test:e2e:flow": "tsx src/lib/pdf/test-e2e-flow.ts",
     "test:e2e:browser": "tsx src/lib/test/multi-agent-qa-suite.ts",
     "test:audit": "tsx src/lib/test/audit-regressions.ts && npm run test:qa-fixes",
-    "test:qa-fixes": "tsx src/lib/test/test-live-project-guard.ts && tsx src/lib/test/test-api-error.ts && tsx src/lib/test/test-card-serial.ts && tsx src/lib/test/test-award-standings.ts && tsx src/lib/test/test-csv.ts && tsx src/lib/test/test-admin-writes.ts && tsx src/lib/test/test-batch-search.ts && tsx src/lib/test/test-batch-pdf-source.ts && tsx src/lib/test/test-repeat-guard.ts && tsx src/lib/test/test-payment.ts && tsx src/lib/test/test-booth-logos.ts && tsx src/lib/test/test-staff-forms.ts && tsx src/lib/test/test-card-void.ts && tsx src/lib/test/test-login-lock.ts",
+    "test:qa-fixes": "tsx src/lib/test/test-live-project-guard.ts && tsx src/lib/test/test-api-error.ts && tsx src/lib/test/test-card-serial.ts && tsx src/lib/test/test-award-standings.ts && tsx src/lib/test/test-csv.ts && tsx src/lib/test/test-admin-writes.ts && tsx src/lib/test/test-batch-search.ts && tsx src/lib/test/test-batch-pdf-source.ts && tsx src/lib/test/test-repeat-guard.ts && tsx src/lib/test/test-payment.ts && tsx src/lib/test/test-booth-logos.ts && tsx src/lib/test/test-staff-forms.ts && tsx src/lib/test/test-card-void.ts && tsx src/lib/test/test-login-lock.ts && tsx src/lib/test/test-booth-member-removal.ts",
     "test:ws": "tsx src/lib/test/test-websocket-integration.ts",
     "test:registration-gate": "tsx src/lib/test/test-registration-lifecycle-gate.ts",
     "test:void-races": "tsx src/lib/test/test-card-void-races.ts",

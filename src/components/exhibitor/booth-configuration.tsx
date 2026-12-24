@@ -530,7 +530,7 @@ export function BoothConfiguration() {
                 Teammate Scanner Accounts
               </h2>
               <p className="text-xs text-neutral-600">
-                Teammates authorized to sign in and scan voting stubs for Booth {booth.code}
+                Teammates who can sign in and scan stubs for Booth {booth.code}. An event admin can remove an account.
               </p>
             </div>
           </div>

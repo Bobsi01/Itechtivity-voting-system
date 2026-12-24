@@ -155,6 +155,9 @@ function getShortSummary(log: AuditLogItem): string {
       return email ? `Added co-exhibitor: ${email}` : "Added co-exhibitor";
     }
 
+    case "ADMIN_BOOTH_MEMBER_REMOVE":
+      return details.email ? `Removed booth account: ${details.email}` : "Removed a booth account";
+
     default: {
       let cleaned = log.summary;
       const prefix = `${log.actorName} (${log.actorRole})`;

@@ -173,7 +173,7 @@ export async function GET(request: Request) {
         booth?.projectTitle || '',
         award?.slotNumber ?? '',
         v.awardTitle || award?.title || '',
-        scanner?.fullName || '',
+        scanner?.fullName || 'Removed account',
         voidedStubIds.has(v.ticketStubId) ? 'No, card voided' : 'Yes',
       ];
     });
