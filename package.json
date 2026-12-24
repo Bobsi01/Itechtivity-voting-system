@@ -23,6 +23,7 @@
     "test:ws": "tsx src/lib/test/test-websocket-integration.ts",
     "test:registration-gate": "tsx src/lib/test/test-registration-lifecycle-gate.ts",
     "test:void-races": "tsx src/lib/test/test-card-void-races.ts",
+    "test:member-races": "tsx src/lib/test/test-booth-member-races.ts",
     "test:perf": "tsx src/lib/test/test-list-hygiene.ts && tsx src/lib/test/test-vote-roundtrips.ts && tsx src/lib/test/test-bind-roundtrips.ts && tsx src/lib/test/test-reference-cache.ts && tsx src/lib/test/test-staff-reads.ts && tsx src/lib/test/test-scanner-tally.ts",
     "deploy:functions": "node scripts/deploy-appwrite-functions.mjs",
     "deploy:site": "node scripts/deploy-appwrite-site.mjs",

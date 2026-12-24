@@ -6,6 +6,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN_BOOTH_MISMATCH: 'This account cannot record votes for that booth.',
   BOOTH_NOT_FOUND: 'That booth no longer exists. Refresh the list.',
   BOOTH_CODE_EXISTS: 'That booth code already exists. Edit it from the list instead.',
+  BOOTH_OR_ACCOUNT_CHANGED: 'Not saved. Someone changed this booth or account just now. Refresh the list, then try again.',
   PROGRAM_CODE_ALREADY_EXISTS: 'That program code already exists.',
   PROGRAM_NAME_ALREADY_EXISTS: 'A program with that name already exists.',
   PROGRAM_NOT_FOUND: 'That program no longer exists. Refresh the list.',

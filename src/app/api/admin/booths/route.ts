@@ -8,6 +8,8 @@ import {
   buildUserClaimOperation,
   CORE_TABLES,
   getCoreDatabaseId,
+  isNotFoundError,
+  isTransactionConflictError,
   isUniqueViolationError,
   listAllRows,
   Role,
@@ -389,6 +391,10 @@ export async function POST(request: Request) {
         },
         { status: 409 }
       );
+    }
+    // The whole save rolled back because the booth or its account was removed or changed meanwhile
+    if (isNotFoundError(error) || isTransactionConflictError(error)) {
+      return NextResponse.json({ success: false, error: 'BOOTH_OR_ACCOUNT_CHANGED' }, { status: 409 });
     }
     console.error('Failed to save capstone booth:', error);
 
