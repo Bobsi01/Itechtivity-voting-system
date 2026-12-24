@@ -175,6 +175,26 @@ async function testRemovalAgainstMove(): Promise<void> {
   console.log(`PASS ${RACES} removals racing a move to another booth: ${removedCount} removed, ${movedCount} moved, never both.`);
 }
 
+async function testRepeatedSaves(): Promise<void> {
+
+  const member = await addMember('repeat', otherId);
+  const save = async (fullName: string) => {
+
+    const { status, error } = await moveToOtherBooth({ ...member, fullName });
+    assert.equal(status, 200, `a booth can be saved again and again: ${error}`);
+    return findUser(member.$id);
+  };
+
+  const before = await save(member.fullName);
+  const after = await save(member.fullName);
+  assert.equal(after.$updatedAt, before.$updatedAt, 'a save that leaves the account alone keeps its sessions');
+
+  assert.equal((await save('QA renamed')).fullName, 'QA renamed');
+  assert.equal((await save(member.fullName)).fullName, member.fullName);
+  await save(member.fullName);
+  console.log('PASS repeated booth saves, with and without a change to the account.');
+}
+
 async function main(): Promise<void> {
 
   const [admins, staffRows, taken] = await Promise.all([
@@ -192,6 +212,7 @@ async function main(): Promise<void> {
       await tablesDB.createRow({ databaseId, tableId: CORE_TABLES.BOOTHS, rowId, data: { code, projectTitle: '[QA-TEST] Members', capstoneCategory: 'QA' } });
     }
     const lead = await addMember('lead', homeId);
+    await testRepeatedSaves();
     await testRemoval(adminToken, lead, staffRows[0]);
     await testTwoAdminsAtOnce();
     await testRemovalAgainstMove();

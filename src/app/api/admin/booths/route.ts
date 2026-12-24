@@ -273,19 +273,24 @@ export async function POST(request: Request) {
               ? await bcrypt.hash(exhibitorPassword, 10)
               : existingUser.passwordHash;
 
-          await stageOperations(tx, [buildUserClaimOperation(existingUser)]);
-          await tx.tablesDB.updateRow<UserRow>({
-            databaseId: tx.databaseId,
-            tableId: CORE_TABLES.USERS,
-            rowId: existingUser.$id,
-            data: {
-              fullName: exhibitorName?.trim() || existingUser.fullName,
-              passwordHash,
-              role: Role.EXHIBITOR,
-              boothId,
-            },
-            transactionId: tx.transactionId,
-          });
+          const fullName = exhibitorName?.trim() || existingUser.fullName;
+          const isAccountChanged =
+            fullName !== existingUser.fullName ||
+            passwordHash !== existingUser.passwordHash ||
+            boothId !== existingUser.boothId;
+
+          // Appwrite keeps $updatedAt when nothing changes, and the claim is named after it, so
+          // claiming an untouched account would block every later save of this booth.
+          if (isAccountChanged) {
+            await stageOperations(tx, [buildUserClaimOperation(existingUser)]);
+            await tx.tablesDB.updateRow<UserRow>({
+              databaseId: tx.databaseId,
+              tableId: CORE_TABLES.USERS,
+              rowId: existingUser.$id,
+              data: { fullName, passwordHash, role: Role.EXHIBITOR, boothId },
+              transactionId: tx.transactionId,
+            });
+          }
         } else {
           const rawPassword =
             exhibitorPassword && exhibitorPassword.length >= 6

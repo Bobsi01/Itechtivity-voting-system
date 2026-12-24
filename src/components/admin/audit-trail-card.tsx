@@ -351,7 +351,7 @@ export function AuditTrailCard() {
                       }`}
                     >
                       {/* Row 1: Action + Category + Timestamp */}
-                      <div className="flex items-start justify-between gap-2 w-full text-xs">
+                      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2 w-full text-xs">
                         <span className="min-w-0 text-sm font-semibold text-neutral-900 [overflow-wrap:anywhere]">
                           {getShortSummary(log)}
                         </span>

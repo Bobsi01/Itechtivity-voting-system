@@ -426,6 +426,8 @@ export async function stageOperations(
  * A vote, void or restore creates this row along with its stub write. Two writers that read the
  * same stub version ask for the same row ID, so only one commits even if Appwrite's timestamp
  * check misses a write that was still landing when the other transaction began.
+ * Only claim a row that the same transaction really changes: an unchanged row keeps its $updatedAt,
+ * and the leftover claim would then refuse every later writer.
  */
 export function buildStubClaimOperation(stub: Pick<TicketStubRow, '$id' | '$updatedAt'>): StagedOperation {
 
