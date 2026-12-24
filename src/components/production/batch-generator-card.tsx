@@ -3,20 +3,24 @@
 import { useId, useState } from "react";
 import { Printer, ArrowRight, Crosshair } from "lucide-react";
 import { ActionMenu } from "@/components/ui/action-menu";
-import { staffButton } from "@/components/staff/staff-ui";
+import { ConfirmDialog, staffButton } from "@/components/staff/staff-ui";
 import { toast } from "sonner";
 import { describeApiError } from "@/lib/http/api-error";
 import { staffFetch } from "@/lib/http/staff-fetch";
 
 interface BatchGeneratorCardProps {
   onBatchGenerated: () => void;
+  /** From the batch history, so it survives a reload that this card's own busy state does not. */
+  isBatchInProgress: boolean;
+  isHistoryLoading: boolean;
 }
 
-export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps) {
+export function BatchGeneratorCard({ onBatchGenerated, isBatchInProgress, isHistoryLoading }: BatchGeneratorCardProps) {
 
   const presetsLabelId = useId();
   const [cardCount, setCardCount] = useState<string>("20");
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [isConfirmingSecondBatch, setIsConfirmingSecondBatch] = useState<boolean>(false);
 
   const MAX_CARDS = 140;
   const presets = [
@@ -28,7 +32,7 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
 
   const calculatedSheets = Math.ceil(Number(cardCount) / 4);
 
-  const handleGenerate = async (e: React.FormEvent) => {
+  const handleGenerate = (e: React.FormEvent) => {
 
     e.preventDefault();
 
@@ -41,6 +45,16 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
       toast.error(`Maximum batch size is ${MAX_CARDS} cards (${MAX_CARDS / 4} A4 sheets)`);
       return;
     }
+
+    if (isBatchInProgress) {
+      setIsConfirmingSecondBatch(true);
+      return;
+    }
+
+    void generateBatch();
+  };
+
+  const generateBatch = async () => {
 
     setIsGenerating(true);
     const toastId = toast.loading(
@@ -164,9 +178,14 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
               ? `Output: ${calculatedSheets} A4 ${calculatedSheets === 1 ? "sheet" : "sheets"}`
               : `Choose a multiple of 4 between 4 and ${MAX_CARDS}.`}
           </p>
+          {isBatchInProgress && !isGenerating && (
+            <p role="status" className="text-sm font-semibold text-neutral-900">
+              A batch is being made now. It shows Completed in the list when it is ready.
+            </p>
+          )}
           <button
             type="submit"
-            disabled={isGenerating}
+            disabled={isGenerating || isHistoryLoading}
             className={`${staffButton.primary} min-h-13 w-full text-base`}
           >
             <span>{isGenerating ? "Rendering PDF..." : "Generate PDF"}</span>
@@ -174,6 +193,18 @@ export function BatchGeneratorCard({ onBatchGenerated }: BatchGeneratorCardProps
           </button>
         </div>
       </form>
+
+      <ConfirmDialog
+        isOpen={isConfirmingSecondBatch}
+        title="Make another batch?"
+        body="A batch is still being made. Starting another one creates a second set of cards with new serial numbers."
+        confirmLabel="Make another batch"
+        onCancel={() => setIsConfirmingSecondBatch(false)}
+        onConfirm={() => {
+          setIsConfirmingSecondBatch(false);
+          void generateBatch();
+        }}
+      />
     </div>
   );
 }

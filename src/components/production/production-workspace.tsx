@@ -5,6 +5,7 @@ import { BatchGeneratorCard } from "@/components/production/batch-generator-card
 import { PdfFileExplorer } from "@/components/production/pdf-file-explorer";
 import { PdfPreviewModal } from "@/components/production/pdf-preview-modal";
 import { type PdfFileItem } from "@/lib/utils/format";
+import { hasBatchInProgress } from "@/lib/production/batch-progress";
 import { subscribeToBatchEvents, createResilientPoller } from "@/lib/appwrite/client";
 import { describeApiError } from "@/lib/http/api-error";
 import { staffFetch } from "@/lib/http/staff-fetch";
@@ -100,7 +101,11 @@ export function ProductionWorkspace() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Column 1: Batch Generator Control */}
         <div>
-          <BatchGeneratorCard onBatchGenerated={() => void fetchFiles()} />
+          <BatchGeneratorCard
+            onBatchGenerated={() => void fetchFiles()}
+            isBatchInProgress={hasBatchInProgress(files)}
+            isHistoryLoading={!hasLoaded}
+          />
         </div>
 
         {/* Column 2: File Explorer with Built-In Modal Preview */}

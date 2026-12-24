@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { hasBatchInProgress } from '../production/batch-progress';
 import { matchesBatchSearch } from '../production/batch-search';
 
 const file = {
@@ -35,3 +36,10 @@ assert.equal(matchesBatchSearch(empty, '7'), true);
 assert.equal(matchesBatchSearch(empty, 'B27-B07-0001'), false);
 
 console.log('PASS batch search: any serial in a batch, stub serials, batch numbers and file names.');
+
+// A reload loses the page's own busy state, so the history list says whether a batch is being made.
+assert.equal(hasBatchInProgress([]), false);
+assert.equal(hasBatchInProgress([{ status: 'COMPLETED' }, { status: 'FAILED' }]), false);
+assert.equal(hasBatchInProgress([{ status: 'COMPLETED' }, { status: 'GENERATING' }]), true);
+
+console.log('PASS batch progress: an unfinished batch in the history counts as in progress.');
