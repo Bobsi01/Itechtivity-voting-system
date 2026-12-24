@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { Query } from "node-appwrite";
 import {
   CORE_TABLES,
+  getCoreDatabaseId,
+  getTablesDB,
   listAllRows,
+  readEventConfigRow,
   type AwardRow,
   type BoothAwardTallyRow,
   type BoothRow,
@@ -21,7 +24,8 @@ export default async function PresentationPage() {
     redirect("/login?redirect=/presentation");
   }
 
-  const [awards, booths, tallies] = await Promise.all([
+  const [config, awards, booths, tallies] = await Promise.all([
+    readEventConfigRow(getTablesDB(), getCoreDatabaseId()),
     listAllRows<AwardRow>(CORE_TABLES.AWARDS, [
       Query.equal("isActive", true),
       Query.orderAsc("slotNumber"),
@@ -63,8 +67,8 @@ export default async function PresentationPage() {
 
   return (
     <div className={`${publicFontVariables} ${theme.theme} flex flex-col`}>
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
-        <AwardsStage awards={stageAwards} />
+      <main className="flex-1 max-w-7xl 2xl:max-w-[112rem] mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+        <AwardsStage awards={stageAwards} initialVotingOpen={config?.isVotingOpen ?? true} />
       </main>
     </div>
   );

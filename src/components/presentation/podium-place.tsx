@@ -35,13 +35,13 @@ export function PodiumPlace({ place, isRevealed, onReveal }: PodiumPlaceProps) {
   return (
     <section
       aria-label={name}
-      className={`rounded-lg bg-(--card) space-y-4 text-center ${PLACE_ORDER[place.rank]} ${
+      className={`min-w-0 rounded-lg bg-(--card) space-y-4 text-center ${PLACE_ORDER[place.rank]} ${
         isWinner ? "border-2 border-neutral-900 p-6 sm:p-8 md:-translate-y-4" : "border border-neutral-300 p-6"
       }`}
     >
       <div className="flex items-center justify-center gap-2 border-b border-neutral-200 pb-3">
         {isWinner && <Trophy aria-hidden="true" className="size-5 shrink-0 text-neutral-900" />}
-        <h3 className={isWinner ? "text-xl font-extrabold text-neutral-900" : "text-base font-bold text-neutral-900"}>
+        <h3 className={isWinner ? "text-xl font-extrabold text-neutral-900 lg:text-2xl 2xl:text-3xl" : "text-base font-bold text-neutral-900 lg:text-xl 2xl:text-2xl"}>
           {isRevealed && place.isTied ? `Tie for ${name}` : name}
         </h3>
       </div>
@@ -64,40 +64,43 @@ export function PodiumPlace({ place, isRevealed, onReveal }: PodiumPlaceProps) {
           </button>
         </div>
       ) : place.isSkipped ? (
-        <p className="py-6 text-sm text-neutral-900">No {name}, because booths tied for a higher place.</p>
+        <p className="py-6 text-sm text-neutral-900 lg:text-lg 2xl:text-2xl">No {name}, because booths tied for a higher place.</p>
       ) : (
         <div className="space-y-4">
           <ul className={place.isTied ? "divide-y divide-neutral-200" : undefined}>
             {place.entries.map((booth) => (
               <li key={booth.boothCode} className={place.isTied ? "space-y-1 py-3 first:pt-0" : "space-y-2"}>
+                {/* A scaled sticker takes no layout space, so the margins hold it clear of the title */}
                 <BoothSticker
                   code={booth.boothCode}
                   size="regular"
-                  className={`mx-auto mb-2 ${isWinner && !place.isTied ? "scale-125" : ""}`}
+                  className={`mx-auto ${
+                    isWinner && !place.isTied ? "my-4 scale-125 lg:my-6 lg:scale-150" : "mb-2 lg:my-4 lg:scale-125"
+                  }`}
                 />
                 <h4
                   className={`break-words text-neutral-900 ${
                     isWinner && !place.isTied
-                      ? "font-(family-name:--font-display) text-2xl font-extrabold leading-tight"
-                      : "text-base font-bold leading-snug"
+                      ? "font-(family-name:--font-display) text-2xl font-extrabold leading-tight lg:text-4xl 2xl:text-5xl"
+                      : "text-base font-bold leading-snug lg:text-2xl 2xl:text-3xl"
                   }`}
                 >
                   {booth.projectTitle}
                 </h4>
-                <p className="font-mono text-xs text-neutral-600">
+                <p className="font-mono text-xs text-neutral-600 lg:text-base 2xl:text-xl">
                   Table {booth.tableNumber || "TBD"}, {booth.category}
                 </p>
                 {isWinner && booth.teamMembers && (
-                  <p className="text-xs font-medium text-neutral-700">{booth.teamMembers}</p>
+                  <p className="break-words text-xs font-medium text-neutral-700 lg:text-base 2xl:text-xl">{booth.teamMembers}</p>
                 )}
               </li>
             ))}
           </ul>
-          <p className="border-t border-neutral-200 pt-3 font-mono text-base font-bold tabular-nums text-neutral-900">
+          <p className="border-t border-neutral-200 pt-3 font-mono text-base font-bold tabular-nums text-neutral-900 lg:text-2xl 2xl:text-4xl">
             {votes} {votes === 1 ? "vote" : "votes"}{place.isTied ? " each" : ""}
           </p>
           {place.isTied && (
-            <p className="text-sm text-neutral-900">These booths have equal votes. The organizers will decide.</p>
+            <p className="text-sm text-neutral-900 lg:text-lg 2xl:text-2xl">These booths have equal votes. The organizers will decide.</p>
           )}
         </div>
       )}

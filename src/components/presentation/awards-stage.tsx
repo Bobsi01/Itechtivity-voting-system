@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Trophy, Maximize, Minimize, ArrowLeft, Eye, EyeOff } from "lucide-react";
-import { subscribeToVoteEvents, subscribeToCardStatusEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
+import {
+  subscribeToVoteEvents,
+  subscribeToCardStatusEvents,
+  subscribeToSystemConfigEvents,
+  createResilientPoller,
+  createTrailingThrottle,
+} from "@/lib/appwrite/client";
 import { podiumPlaces, rankByVotes } from "@/lib/awards/standings";
 import { staffFetch } from "@/lib/http/staff-fetch";
+import { scrollNeededToShow } from "@/lib/ui/tab-strip";
 import { Wordmark } from "@/components/public/wordmark";
 import { PodiumPlace, type StageBooth } from "@/components/presentation/podium-place";
 
@@ -20,10 +27,12 @@ export interface StageAwardData {
 
 interface AwardsStageProps {
   awards: StageAwardData[];
+  initialVotingOpen: boolean;
 }
 
 interface StatsApiResponse {
   success: boolean;
+  config?: { isVotingOpen: boolean };
   leaderboard?: Array<{
     boothId: string;
     code: string;
@@ -36,12 +45,14 @@ interface StatsApiResponse {
   }>;
 }
 
-export function AwardsStage({ awards }: AwardsStageProps) {
+export function AwardsStage({ awards, initialVotingOpen }: AwardsStageProps) {
 
   const [stageAwards, setStageAwards] = useState<StageAwardData[]>(awards);
   const [selectedSlot, setSelectedSlot] = useState<number>(awards[0]?.slotNumber ?? 1);
   const [revealedRanks, setRevealedRanks] = useState<Record<number, boolean>>({});
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [isVotingOpen, setIsVotingOpen] = useState<boolean>(initialVotingOpen);
+  const tabStripRef = useRef<HTMLDivElement>(null);
 
   const currentAward = stageAwards.find((a) => a.slotNumber === selectedSlot) || stageAwards[0];
   const places = podiumPlaces(
@@ -60,6 +71,8 @@ export function AwardsStage({ awards }: AwardsStageProps) {
         const data: StatsApiResponse = await res.json();
         const leaderboard = data.leaderboard;
         if (!data.success || !Array.isArray(leaderboard)) return;
+
+        if (data.config) setIsVotingOpen(data.config.isVotingOpen);
 
         setStageAwards((prevAwards) => prevAwards.map((award) => ({
           ...award,
@@ -97,15 +110,30 @@ export function AwardsStage({ awards }: AwardsStageProps) {
       poller.reset();
     });
 
+    const unsubscribeConfig = subscribeToSystemConfigEvents((payload) => {
+      setIsVotingOpen(payload.isVotingOpen);
+      refresh.schedule();
+      poller.reset();
+    });
+
     poller.start();
 
     return () => {
       unsubscribe();
       unsubscribeCardStatus();
+      unsubscribeConfig();
       poller.stop();
       refresh.cancel();
     };
   }, []);
+
+  useEffect(() => {
+
+    const strip = tabStripRef.current;
+    const tab = strip?.querySelector('[aria-current="true"]');
+    if (!strip || !tab) return;
+    strip.scrollLeft += scrollNeededToShow(strip.getBoundingClientRect(), tab.getBoundingClientRect());
+  }, [selectedSlot]);
 
   const toggleFullscreen = useCallback(() => {
 
@@ -218,13 +246,20 @@ export function AwardsStage({ awards }: AwardsStageProps) {
         </div>
       </div>
 
-      {/* Award Category Selector Bar — scrollable compact labels on mobile, full titles on desktop */}
-      <div className="-mx-1.5 flex overflow-x-auto sm:flex-wrap items-center gap-2 p-1.5">
+      {isVotingOpen && (
+        <p role="status" className="rounded border-2 border-neutral-900 p-3 text-center text-base font-bold text-neutral-900 lg:text-xl">
+          Voting is still open, so these results can still change. Freeze voting on the Admin page before you announce winners.
+        </p>
+      )}
+
+      {/* Award Category Selector Bar: scrollable compact labels on mobile, full titles on desktop */}
+      <div ref={tabStripRef} className="-mx-1.5 flex overflow-x-auto sm:flex-wrap items-center gap-2 p-1.5">
         {stageAwards.map((award) => (
           <button
             key={award.id}
             type="button"
             aria-label={`Slot ${award.slotNumber}: ${award.title}`}
+            aria-current={selectedSlot === award.slotNumber}
             onClick={() => {
               setSelectedSlot(award.slotNumber);
               setRevealedRanks({});
@@ -255,7 +290,7 @@ export function AwardsStage({ awards }: AwardsStageProps) {
         </div>
 
         {/* Podium Layout: Mobile 1st -> 2nd -> 3rd; Desktop 2nd | 1st | 3rd */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] gap-6 items-end">
           {places.map((place) => (
             <PodiumPlace
               key={place.rank}
