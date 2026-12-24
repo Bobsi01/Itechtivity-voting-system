@@ -80,4 +80,4 @@ Receipts live in `itech2027-core.idempotency_logs` and are purged by the `cleanu
 
 ## 5. Verification
 
-Start with the suites that need no database: `npm run test:crypto`, `npm run test:perf` and `npm run test:audit`. Then run `npm run test:e2e:flow` and `npm run test:registration-gate` against local or isolated Appwrite; both refuse to run against the live project.
+Start with the suites that need no database: `npm run test:crypto`, `npm run test:perf` and `npm run test:audit`. Then run `npm run test:e2e:flow`, `npm run test:registration-gate` and, after any change to votes, voids or stub claims, `npm run test:void-races` against local or isolated Appwrite; all refuse to run against the live project.
