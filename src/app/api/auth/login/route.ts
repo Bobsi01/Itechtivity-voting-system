@@ -23,12 +23,15 @@ const LoginSchema = z.object({
 // Precomputed bcrypt hash used to normalize execution time against user enumeration (SEC-09)
 const DUMMY_BCRYPT_HASH = '$2a$10$w095F9wY41R5cR42B8s1..4bEslN2D82W9.K8hR8v1bE5kQz2oG7W';
 
+// Short on purpose: the whole venue can share one address, so one lock stops every desk.
+const LOGIN_LOCK_WINDOW_MS = 2 * 60 * 1000;
+
 export async function POST(request: Request) {
 
   const clientIp = getClientIp(request);
   const rateLimitKey = `login:${clientIp}`;
-  // Enforce maximum 5 login attempts per 5 minutes per client IP
-  const rateCheck = rateLimiter.check(rateLimitKey, 5, 5 * 60 * 1000);
+  // At most 5 attempts per client IP in each window
+  const rateCheck = rateLimiter.check(rateLimitKey, 5, LOGIN_LOCK_WINDOW_MS);
 
   if (!rateCheck.allowed) {
     return NextResponse.json(
@@ -58,7 +61,7 @@ export async function POST(request: Request) {
     const { email, password } = parsed.data;
     const normalizedEmail = email.toLowerCase();
     const emailRateKey = `login-email:${normalizedEmail}`;
-    const emailRateCheck = rateLimiter.check(emailRateKey, 8, 5 * 60 * 1000);
+    const emailRateCheck = rateLimiter.check(emailRateKey, 8, LOGIN_LOCK_WINDOW_MS);
 
     if (!emailRateCheck.allowed) {
       return NextResponse.json(

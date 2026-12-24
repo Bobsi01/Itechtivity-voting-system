@@ -71,7 +71,7 @@ Likely to hurt someone at the event, and not covered by earlier runs:
 - [ ] Sign in once as admin on phone size, take a screenshot and download one CSV. Pass: both files exist.
 - [ ] Make test logos (PNG, JPEG, WEBP, SVG, one over 3 MB, one text file renamed `.png`) in the run folder.
 
-Notes: the realtime database and storage buckets are shared with earlier local runs, so old files there are not findings by themselves. Sign-in allows 5 attempts per 5 minutes for the whole laptop; wrong passwords are tried only in stage 9.
+Notes: the realtime database and storage buckets are shared with earlier local runs, so old files there are not findings by themselves. Sign-in allows 5 attempts per 2 minutes for the whole laptop; wrong passwords are tried only in stage 9.
 
 ## Task 1: Round 1, audit only
 
