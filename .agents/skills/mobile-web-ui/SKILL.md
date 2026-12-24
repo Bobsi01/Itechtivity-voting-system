@@ -74,7 +74,7 @@ All fields use `text-base` (desktop may step down with `sm:text-sm`).
 
 - Scanning uses native `getUserMedia` plus `jsQR` in `src/components/ui/qr-scanner.tsx`, with photo-upload decoding and manual `<stubSerial>.<PIN>` entry (`src/components/exhibitor/mobile-scanner.tsx`). Do not use `html5-qrcode` in `src/`; it is still declared in `package.json` but unused (see [OI-8](../../README.md#open-issues)).
 - The camera reads a code again every 250 ms while it is in view. Pass camera reads through `createRepeatGuard` (`src/lib/scanner/repeat-guard.ts`) and settle a code only on a final answer (status below 500), so a held stub is submitted once and a network failure still retries. Typed entries and photos skip the guard, and only a running request holds them back (`gateScan` in `src/lib/scanner/scan-gate.ts`); say so when it does.
-- Decode only the square the person sees, and only a code found alone (`coverCrop` and `readSoleQr` in `src/lib/scanner/frame.ts`). jsQR alone picks one of two stubs in some frames. Each screen passes `hint` to say which single code to show.
+- Decode only the square the person sees, and only a code found alone (`coverCrop` and `readSoleQr` in `src/lib/scanner/frame.ts`). The camera also waits for the same code in two frames in a row (`createSteadyReader`). jsQR alone picks one of two stubs in some frames. Each screen passes `hint` to say which single code to show.
 - Keep the viewfinder compact (`aspect-square max-w-[280px]`) so camera switch, upload, and manual entry stay in the thumb zone.
 - Import feedback from `@/lib/scanner/feedback`; never write Web Audio or `navigator.vibrate` code in components:
   - `playAudioFeedback(isSuccess)`: two-tone chime on success, low buzz on rejection; closes its `AudioContext`.

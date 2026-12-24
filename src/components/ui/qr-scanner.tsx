@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, FlipHorizontal, ImageUp, AlertCircle, Loader2 } from 'lucide-react';
 import { decodeQrImage, loadJsQR } from '@/lib/scanner/decode-image';
-import { coverCrop, readSoleQr } from '@/lib/scanner/frame';
+import { coverCrop, createSteadyReader, readSoleQr } from '@/lib/scanner/frame';
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/action-menu';
 
 interface QrScannerProps {
@@ -122,7 +122,7 @@ export function QrScanner({
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
     let busy = false;
-    let soleCode: string | undefined;
+    const readSteadily = createSteadyReader();
     const interval = setInterval(async () => {
       const video = videoRef.current;
       if (busy || !video?.videoWidth || video.readyState < 2 || !context) return;
@@ -135,8 +135,7 @@ export function QrScanner({
         context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
         const jsQR = await loadJsQR();
-        const code = readSoleQr(jsQR, pixels, { inversionAttempts: 'dontInvert' }, soleCode);
-        soleCode = code ?? undefined;
+        const code = readSteadily((trusted) => readSoleQr(jsQR, pixels, { inversionAttempts: 'dontInvert' }, trusted));
         if (code !== null) await decodeRef.current(code, 'camera');
       } catch (cause) {
         console.warn('Camera QR processing failed:', cause);

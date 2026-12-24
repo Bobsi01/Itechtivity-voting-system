@@ -67,3 +67,22 @@ export function readSoleQr(
 
   return jsQR(pixels.data, pixels.width, pixels.height, options) ? null : first.data;
 }
+
+/**
+ * Reports a camera code only when two frames in a row agree on it. With two stubs in view, the check
+ * in `readSoleQr` can miss the second one in a single frame, and a recorded vote cannot be undone.
+ */
+export function createSteadyReader(): (read: (trusted?: string) => string | null) => string | null {
+
+  let last: string | null = null;
+  let trusted: string | undefined;
+
+  return (read) => {
+    const code = read(trusted);
+    const isSteady = code !== null && code === last;
+    last = code;
+    trusted = isSteady ? code : undefined;
+
+    return isSteady ? code : null;
+  };
+}

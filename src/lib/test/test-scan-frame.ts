@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
-import { coverCrop, readSoleQr } from '@/lib/scanner/frame';
+import { coverCrop, createSteadyReader, readSoleQr } from '@/lib/scanner/frame';
 
 const FRAME = 640;
 
@@ -88,6 +88,26 @@ function testSoleCode(): void {
   assert.equal(decodes, 1, 'a code already found alone costs one decode per camera frame');
 }
 
+function testSteadyReader(): void {
+
+  const steady = createSteadyReader();
+  const trustedPerFrame: Array<string | undefined> = [];
+  const see = (code: string | null) => steady((trusted) => {
+
+    trustedPerFrame.push(trusted);
+    return code;
+  });
+
+  assert.equal(see('S1'), null, 'one lucky frame is not enough');
+  assert.equal(see('S2'), null, 'two different codes in a row are two codes in view');
+  assert.equal(see(null), null);
+  assert.equal(see('S2'), null, 'a gap starts over');
+  assert.equal(see('S2'), 'S2', 'the same lone code twice in a row is read');
+  assert.equal(see('S2'), 'S2');
+  assert.deepEqual(trustedPerFrame, [undefined, undefined, undefined, undefined, undefined, 'S2'], 'only a confirmed code skips the check for a second one');
+}
+
 testCrop();
 testSoleCode();
+testSteadyReader();
 console.log('PASS scan frame: only the visible square, and never one of several codes.');
