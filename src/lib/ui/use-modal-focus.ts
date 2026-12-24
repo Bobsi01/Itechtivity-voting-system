@@ -6,6 +6,27 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Returns focus to what opened a dialog. A trigger that is busy saving refuses focus, so wait
+ * until it is enabled again, and leave focus alone if the user has moved somewhere else.
+ */
+export function restoreFocus(target: HTMLElement): void {
+
+  if (!target.matches(':disabled')) {
+    target.focus();
+    return;
+  }
+
+  const observer = new MutationObserver(() => {
+
+    if (target.matches(':disabled')) return;
+    observer.disconnect();
+    const isFocusFree = !document.activeElement || document.activeElement === document.body;
+    if (target.isConnected && isFocusFree) target.focus();
+  });
+  observer.observe(target, { attributes: true, attributeFilter: ['disabled'] });
+}
+
+/**
  * Keyboard contract for a modal dialog or drawer: focus moves inside on open,
  * Tab stays inside, Escape closes, and focus returns to whatever opened it.
  * `initialFocus` picks the first element to focus; otherwise the first focusable one.
@@ -63,7 +84,7 @@ export function useModalFocus(
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      if (previous?.isConnected) previous.focus();
+      if (previous?.isConnected) restoreFocus(previous);
     };
   }, [isOpen, containerRef, initialFocus]);
 }
