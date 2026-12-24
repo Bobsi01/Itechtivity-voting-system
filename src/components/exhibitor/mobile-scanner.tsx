@@ -353,7 +353,9 @@ export function MobileScanner({ canRecordVotes }: MobileScannerProps) {
                 </span>
               </div>
               <p className="text-sm text-neutral-700">
-                Administrator has temporarily frozen all voting across the venue. Camera scanning and stub redemption are paused until voting is reopened.
+                {canRecordVotes
+                  ? "Administrator has temporarily frozen all voting across the venue. Camera scanning and stub redemption are paused until voting is reopened."
+                  : "No booth can record votes until voting is reopened."}
               </p>
             </div>
           )}
