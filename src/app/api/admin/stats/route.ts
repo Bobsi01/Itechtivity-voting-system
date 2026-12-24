@@ -31,6 +31,7 @@ export async function GET() {
       config,
       totalCardsResult,
       activatedCardsResult,
+      voidedSoldCardsResult,
       demographicsRaw,
       awards,
       booths,
@@ -47,6 +48,12 @@ export async function GET() {
         databaseId,
         tableId: CORE_TABLES.BINGO_CARDS,
         queries: [Query.equal('status', 'ACTIVATED'), Query.limit(1)],
+      }),
+      // Attendance keeps these cards while "Cards sold" leaves them out
+      tablesDB.listRows<BingoCardRow>({
+        databaseId,
+        tableId: CORE_TABLES.BINGO_CARDS,
+        queries: [Query.equal('status', 'VOID'), Query.isNotNull('transactionId'), Query.limit(1)],
       }),
       listAllRows<DemographicStatRow>(CORE_TABLES.DEMOGRAPHIC_STATS),
       getAwardsCached(),
@@ -133,6 +140,7 @@ export async function GET() {
         totalCards,
         activatedCards,
         totalVotes,
+        voidedSoldCards: voidedSoldCardsResult.total,
       },
       demographics,
       leaderboard,

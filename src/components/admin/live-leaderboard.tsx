@@ -33,6 +33,7 @@ interface AdminStatsData {
     totalCards: number;
     activatedCards: number;
     totalVotes: number;
+    voidedSoldCards: number;
   };
   demographics: Array<{
     buyerType: string;
@@ -604,12 +605,22 @@ export function LiveLeaderboard() {
                 ))}
               </dl>
 
+              {stats.counts.voidedSoldCards > 0 && (
+                <p className="text-sm text-neutral-700">
+                  {stats.counts.voidedSoldCards === 1
+                    ? "Attendance and money still include 1 voided card. Cards sold leaves it out."
+                    : `Attendance and money still include ${stats.counts.voidedSoldCards} voided cards. Cards sold leaves them out.`}
+                </p>
+              )}
+
               {stats.recentRegistrations && stats.recentRegistrations.length > 0 && (
                 <details className="group border-t border-neutral-200 pt-3">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-neutral-900 [&::-webkit-details-marker]:hidden">
                     <span className="flex items-center gap-2">
                       <History aria-hidden="true" className="size-4 text-neutral-700" />
-                      Recent registrations ({stats.recentRegistrations.length})
+                      {stats.recentRegistrations.length === 1
+                        ? "Latest registration"
+                        : `Latest ${stats.recentRegistrations.length} registrations`}
                     </span>
                     <ChevronDown aria-hidden="true" className="size-4 text-neutral-700 transition-transform group-open:rotate-180" />
                   </summary>
