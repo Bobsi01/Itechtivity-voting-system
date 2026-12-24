@@ -53,9 +53,9 @@ export function SearchableProgramPicker({
 
   const filteredOptions = options.filter(
     (opt) =>
-      opt.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      opt.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      opt.label.toLowerCase().includes(searchQuery.toLowerCase())
+      matchesSearch(opt.code, searchQuery) ||
+      matchesSearch(opt.name, searchQuery) ||
+      matchesSearch(opt.label, searchQuery)
   );
 
   const selectedOption = options.find((opt) => opt.code === value || opt.label === value);

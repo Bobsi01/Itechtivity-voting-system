@@ -9,6 +9,7 @@ import { MAP_SLOTS } from "@/lib/booths/map-slots";
 import { BOOTH_PROGRAM_CODES } from "@/lib/booths/programs";
 import { LOGO_FORMAT_MESSAGE } from "@/lib/booths/image-signature";
 import { describeApiError } from "@/lib/http/api-error";
+import { matchesSearch } from "@/lib/ui/search";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 import { Panel, staffButton } from "@/components/staff/staff-ui";
@@ -253,7 +254,7 @@ export function BoothManagementCard() {
   };
 
   const filteredBooths = booths.filter((booth) =>
-    `${booth.code} ${booth.projectTitle} ${booth.capstoneCategory}`.toLowerCase().includes(search.toLowerCase())
+    matchesSearch(`${booth.code} ${booth.projectTitle} ${booth.capstoneCategory}`, search)
   );
   const pageSize = 12;
   const pageCount = Math.max(1, Math.ceil(filteredBooths.length / pageSize));

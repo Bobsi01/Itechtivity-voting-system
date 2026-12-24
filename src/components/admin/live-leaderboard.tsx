@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { BoothSticker } from "@/components/staff/booth-sticker";
 import { ConfirmDialog, Panel, staffButton } from "@/components/staff/staff-ui";
+import { matchesSearch } from "@/lib/ui/search";
 import { rankByVotes } from "@/lib/awards/standings";
 import { hasDuplicateTitles } from "@/lib/awards/titles";
 import { describeApiError } from "@/lib/http/api-error";
@@ -333,7 +334,7 @@ export function LiveLeaderboard() {
   const rankByBoothId = new Map(
     rankByVotes(stats.leaderboard, (booth) => booth.totalVotes, (booth) => booth.code).map(({ item, rank }) => [item.boothId, rank])
   );
-  const filteredStandings = stats.leaderboard.filter((booth) => `${booth.code} ${booth.projectTitle}`.toLowerCase().includes(boothSearch.toLowerCase()));
+  const filteredStandings = stats.leaderboard.filter((booth) => matchesSearch(`${booth.code} ${booth.projectTitle}`, boothSearch));
   const pageCount = Math.max(1, Math.ceil(filteredStandings.length / 10));
   const page = Math.min(standingsPage, pageCount - 1);
   const stubsUsedPercent = stats.counts.activatedCards > 0
