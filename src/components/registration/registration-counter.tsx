@@ -6,7 +6,9 @@ import { useModalFocus } from "@/lib/ui/use-modal-focus";
 import { QrScanner } from "@/components/ui/qr-scanner";
 import { decodeQrImage } from "@/lib/scanner/decode-image";
 import { createRepeatGuard } from "@/lib/scanner/repeat-guard";
-import { describeApiError } from "@/lib/http/api-error";
+import { describeApiError, keepsRequestKey, needsSignIn } from "@/lib/http/api-error";
+import { isSearchTooShort } from "@/lib/registration/history-search";
+import { SignInAgain } from "@/components/staff/sign-in-again";
 import { cleanSerial, parseCardSerial, serialsAfterSale } from "@/lib/registration/card-serial";
 import {
   amountDue,
@@ -129,11 +131,14 @@ export function RegistrationCounter() {
   const [submittedSearch, setSubmittedSearch] = useState<string>("");
   const submittedSearchRef = useRef<string>("");
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+  const [showShortSearchNote, setShowShortSearchNote] = useState(false);
 
   // Camera Scanner State for Registration Master QR
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [entryCount, setEntryCount] = useState(0);
+  const [isSignedOut, setIsSignedOut] = useState(false);
   const queuedSerialsRef = useRef<string[]>([]);
   const pendingBindRef = useRef<{ body: string; key: string } | null>(null);
   const isBindingRef = useRef(false);
@@ -285,8 +290,23 @@ export function RegistrationCounter() {
 
   useEffect(() => { isRegistrationOpenRef.current = isRegistrationOpen; }, [isRegistrationOpen]);
 
+  // A new entry makes an earlier photo or camera error old news.
+  const noteEntry = () => {
+
+    setCameraError(null);
+    setEntryCount((count) => count + 1);
+  };
+
+  const submitSearch = () => {
+
+    const isTooShort = isSearchTooShort(historySearchQuery);
+    setShowShortSearchNote(isTooShort);
+    if (!isTooShort) void fetchRecentHistory(historySearchQuery);
+  };
+
   const queueCard = (rawValue: string): boolean => {
 
+    noteEntry();
     const serial = parseCardSerial(rawValue);
     if (!serial) {
       toast.error("That is not a card code. Scan the large QR on the card or type its serial.");
@@ -322,6 +342,7 @@ export function RegistrationCounter() {
 
   const handleQueueRange = () => {
 
+    noteEntry();
     const startMatch = cleanSerial(rangeStart).match(/^([A-Z0-9]+-[A-Z0-9]+-)(\d{4})$/);
     const endMatch = cleanSerial(rangeEnd).match(/^([A-Z0-9]+-[A-Z0-9]+-)(\d{4})$/);
 
@@ -387,7 +408,10 @@ export function RegistrationCounter() {
     setCameraError(null);
 
     try {
-      const decodedText = await decodeQrImage(file);
+      const decodedText = await decodeQrImage(
+        file,
+        "No QR code read. Take a photo of only the large centre QR, or type the card serial."
+      );
       queueCard(decodedText);
     } catch (err) {
       console.warn("Failed to decode Master QR from image:", err);
@@ -416,6 +440,8 @@ export function RegistrationCounter() {
     if (isBindingRef.current) return;
     setFormError(null);
     setLastReceipt(null);
+    setIsSignedOut(false);
+    noteEntry();
 
     if (!isRegistrationOpen) {
       toast.error("Registration is currently paused by administrators.");
@@ -466,7 +492,8 @@ export function RegistrationCounter() {
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        if (res.status < 500 && res.status !== 429) pendingBindRef.current = null;
+        if (!keepsRequestKey(res.status)) pendingBindRef.current = null;
+        setIsSignedOut(needsSignIn(res.status, data));
         const message = describeApiError(res.status, data, "The cards were not activated. Check the entry, then try again.", res.headers.get("Retry-After"));
         setFormError(message);
         toast.error(message, { id: toastId });
@@ -528,7 +555,7 @@ export function RegistrationCounter() {
           : null;
 
   return (
-    <div className={`space-y-6 ${cardSerials.length > 0 ? "pb-28 lg:pb-0" : ""}`}>
+    <div className={`space-y-6 ${cardSerials.length > 0 ? (isSignedOut ? "pb-44 lg:pb-0" : "pb-28 lg:pb-0") : ""}`}>
       {/* Registration Paused Alert Banner */}
       {!isRegistrationOpen && (
         <div
@@ -552,10 +579,10 @@ export function RegistrationCounter() {
         {[
           { label: "Desk", value: isRegistrationOpen ? "Open" : "Paused", mono: false },
           { label: "Card price", value: `₱${CARD_PRICE_PESOS}`, mono: true },
-          { label: "Sold today", value: deskSummary ? String(deskSummary.today.cardsSold) : "...", mono: true },
+          { label: "Sold today, incl. voided", value: deskSummary ? String(deskSummary.today.cardsSold) : "...", mono: true },
           { label: "Cash today", value: deskSummary ? formatAmountPaid(deskSummary.today.cash) : "...", mono: true },
           { label: "GCash today", value: deskSummary ? formatAmountPaid(deskSummary.today.gcash) : "...", mono: true },
-          { label: "Cards sold, all desks", value: deskSummary ? String(deskSummary.venueCardsSold) : "...", mono: true },
+          { label: "Valid cards, all desks", value: deskSummary ? String(deskSummary.venueCardsSold) : "...", mono: true },
         ].map((stat) => (
           <div key={stat.label} className="min-w-0">
             <dt className="text-xs text-neutral-600">{stat.label}</dt>
@@ -825,6 +852,8 @@ export function RegistrationCounter() {
           <QrScanner
             autoStart
             imageInput={false}
+            hint="Point at the large centre QR."
+            entryCount={entryCount}
             onClose={() => setIsCameraOpen(false)}
             onDecode={handleCameraRead}
           />
@@ -1013,6 +1042,7 @@ export function RegistrationCounter() {
         )}
 
         {formError && <p role="alert" className="text-sm font-medium text-neutral-900 break-words">{formError}</p>}
+        {isSignedOut && <SignInAgain nextStep="press Activate again" />}
         {isRegistrationOpen && activateBlocker && (
           <p className="text-sm text-neutral-700">{activateBlocker}</p>
         )}
@@ -1086,11 +1116,14 @@ export function RegistrationCounter() {
               type="text"
               aria-label="Search registration transactions"
               value={historySearchQuery}
-              onChange={(e) => setHistorySearchQuery(e.target.value)}
+              onChange={(e) => {
+                setHistorySearchQuery(e.target.value);
+                setShowShortSearchNote(false);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  fetchRecentHistory(historySearchQuery);
+                  submitSearch();
                 }
               }}
               placeholder="Name, ID, or serial"
@@ -1098,7 +1131,7 @@ export function RegistrationCounter() {
             />
             <button
               type="button"
-              onClick={() => fetchRecentHistory(historySearchQuery)}
+              onClick={submitSearch}
               className="px-3.5 py-2 border border-neutral-300 hover:border-neutral-900 rounded font-semibold text-xs min-h-[44px] flex items-center gap-1.5 touch-manipulation select-none"
             >
               <Search className="w-3.5 h-3.5" />
@@ -1109,6 +1142,7 @@ export function RegistrationCounter() {
                 type="button"
                 onClick={() => {
                   setHistorySearchQuery("");
+                  setShowShortSearchNote(false);
                   fetchRecentHistory("");
                 }}
                 className="px-3 py-2 border border-neutral-900 bg-white text-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-800 rounded text-xs min-h-[44px] flex items-center gap-1 touch-manipulation select-none transition-colors"
@@ -1121,7 +1155,9 @@ export function RegistrationCounter() {
         )}
 
         {historyError && <p role="alert" className="text-sm text-neutral-900">{historyError}</p>}
-        {recentTransactions.length === 0 ? (
+        {showShortSearchNote ? (
+          <p role="status" className="text-sm text-neutral-700 text-center py-3">Type at least 2 characters to search.</p>
+        ) : recentTransactions.length === 0 ? (
           <p role="status" className="text-xs text-neutral-700 font-mono text-center py-3">
             {historyError ? "" : submittedSearch ? "No registrations found matching your search." : "No registrations recorded yet."}
           </p>
@@ -1223,20 +1259,20 @@ export function RegistrationCounter() {
             </div>
 
             <div className="border border-neutral-200 p-3 rounded space-y-2">
-              <div className="flex justify-between items-center text-xs">
-                <span>Quantity Activated:</span>
+              <div className="flex justify-between items-center gap-2 text-xs">
+                <span>Quantity Activated:</span>{" "}
                 <strong className="font-bold tabular-nums text-neutral-900">{selectedTxDetails.quantityBought} Bingo Card(s)</strong>
               </div>
-              <div className="flex justify-between items-center text-xs">
-                <span>Payment Method:</span>
+              <div className="flex justify-between items-center gap-2 text-xs">
+                <span>Payment Method:</span>{" "}
                 <strong className="font-bold text-neutral-900">{formatPaymentMethod(selectedTxDetails.paymentMethod)}</strong>
               </div>
-              <div className="flex justify-between items-center text-xs">
-                <span>Amount Paid:</span>
+              <div className="flex justify-between items-center gap-2 text-xs">
+                <span>Amount Paid:</span>{" "}
                 <strong className="font-bold tabular-nums text-neutral-900">{formatAmountPaid(selectedTxDetails.amountPaid)}</strong>
               </div>
-              <div className="flex justify-between items-center text-xs">
-                <span>Timestamp:</span>
+              <div className="flex justify-between items-center gap-2 text-xs">
+                <span>Timestamp:</span>{" "}
                 <span className="tabular-nums select-text">{new Date(selectedTxDetails.createdAt).toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-start gap-2 text-xs">
@@ -1284,6 +1320,11 @@ export function RegistrationCounter() {
               </p>
               {(activateBlocker || formError) && (
                 <p role="status" className="text-xs text-neutral-800 break-words">{activateBlocker ?? formError}</p>
+              )}
+              {isSignedOut && (
+                <a href="/login" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center text-sm font-bold text-neutral-900 underline">
+                  Sign in, then come back
+                </a>
               )}
             </div>
             <button

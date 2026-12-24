@@ -17,9 +17,44 @@ import { applyVoteToTally, type ScopedBoothTally } from "@/lib/scanner/apply-vot
 import { SimpleSelect, type SimpleSelectOption } from "@/components/ui/simple-select";
 import { playAudioFeedback, triggerHaptic } from "@/lib/scanner/feedback";
 import { createRepeatGuard } from "@/lib/scanner/repeat-guard";
-import { describeApiError } from "@/lib/http/api-error";
+import { keepsRequestKey } from "@/lib/http/api-error";
+import { CAMERA_HOLD_MS, gateScan, type ScanSource } from "@/lib/scanner/scan-gate";
+import { describeLostVote, describeVoteFailure, type VoteFailure } from "@/lib/scanner/vote-failure";
+import { SignInAgain } from "@/components/staff/sign-in-again";
 import { cleanSerial } from "@/lib/registration/card-serial";
 import { BoothSticker } from "@/components/staff/booth-sticker";
+
+type ScanResult =
+  | { success: true; awardTitle: string; stubSerial: string }
+  | ({ success: false } & VoteFailure);
+
+function ScanResultCard({ result }: { result: ScanResult }) {
+
+  return (
+    <div className={`p-4 border-2 rounded-lg bg-white ${result.success ? "border-(--field)" : "border-neutral-900 border-dashed"}`}>
+      <div className="flex items-start gap-3">
+        {result.success ? (
+          <CheckCircle2 className="w-5 h-5 text-(--field) flex-shrink-0 mt-0.5" />
+        ) : (
+          <AlertCircle className="w-5 h-5 text-neutral-800 flex-shrink-0 mt-0.5" />
+        )}
+        <div className="flex-1 min-w-0 space-y-1">
+          <span className="block text-sm font-semibold text-neutral-700">
+            {result.success ? "Vote recorded" : result.heading}
+          </span>
+          <p className="text-sm font-bold text-neutral-900">{result.success ? "Vote accepted." : result.message}</p>
+          {result.success && (
+            <p className="text-xs font-semibold text-neutral-800">Award: {result.awardTitle}</p>
+          )}
+          {result.stubSerial && (
+            <p className="text-xs font-mono text-neutral-700 select-text break-words">Stub: #{result.stubSerial}</p>
+          )}
+          {!result.success && result.needsSignIn && <SignInAgain nextStep="send the stub again" />}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function MobileScanner() {
 
@@ -39,15 +74,12 @@ export function MobileScanner() {
   const [isVotingOpen, setIsVotingOpen] = useState<boolean>(true);
   const isVotingOpenRef = useRef(isVotingOpen);
 
-  const [lastScanResult, setLastScanResult] = useState<{
-    success: boolean;
-    awardTitle?: string;
-    stubSerial?: string;
-    message?: string;
-  } | null>(null);
+  const [lastScanResult, setLastScanResult] = useState<ScanResult | null>(null);
+  const [entryCount, setEntryCount] = useState(0);
 
   const [scanFlash, setScanFlash] = useState<"success" | "error" | null>(null);
-  const isProcessingScanRef = useRef<boolean>(false);
+  const isSendingRef = useRef<boolean>(false);
+  const cameraHoldUntilRef = useRef(0);
   const repeatGuardRef = useRef(createRepeatGuard());
   const pendingScanRef = useRef<{ payload: string; boothId: string; key: string } | null>(null);
   const isFetchingTallyRef = useRef<boolean>(false);
@@ -166,20 +198,28 @@ export function MobileScanner() {
     signalScan(false);
   };
 
-  const handleProcessScan = async (qrPayload: string, source: "camera" | "image" | "typed") => {
+  const handleProcessScan = async (qrPayload: string, source: ScanSource) => {
 
     const trimmedPayload = qrPayload.trim();
     if (source === "camera" && repeatGuardRef.current.isRepeat(trimmedPayload)) return;
 
-    if (!isVotingOpen || isProcessingScanRef.current || !boothData) {
-      if (!isVotingOpen) {
-        toast.error("Voting is currently frozen. Cannot submit votes.");
-      }
+    if (!isVotingOpen) {
+      toast.error("Voting is currently frozen. Cannot submit votes.");
       return;
     }
-    isProcessingScanRef.current = true;
+    if (!boothData) {
+      if (source !== "camera") toast.error("The booth is still loading. Try again.");
+      return;
+    }
+    const gate = gateScan(source, isSendingRef.current, cameraHoldUntilRef.current, Date.now());
+    if (gate !== "send") {
+      if (gate === "busy") toast.error("Still sending the last stub. Send this one again.");
+      return;
+    }
+    isSendingRef.current = true;
     setIsSubmitting(true);
     setLastScanResult(null);
+    setEntryCount((count) => count + 1);
 
     // Construct sanitized idempotency key (<booth_id>:<stub_serial_or_prefix>:<nonce>)
     const rawPart = trimmedPayload.split(/[.:]/)[0] || trimmedPayload;
@@ -222,9 +262,9 @@ export function MobileScanner() {
           success: true,
           awardTitle: data.awardTitle,
           stubSerial: data.stubSerial,
-          message: "Vote accepted.",
         });
-        setManualInputText("");
+        // A code typed while this one was being sent stays in the field.
+        setManualInputText((current) => (current.trim() === trimmedPayload ? "" : current));
         // Show the accepted vote at once from the response, then confirm against the server.
         if (typeof data.slotNumber === "number" && typeof data.totalVotesForAward === "number") {
           setBoothData((current) => current && current.id === submittedBoothId
@@ -243,34 +283,31 @@ export function MobileScanner() {
           void fetchBoothTally();
         }
       } else {
-        if (res.status < 500 && res.status !== 429) pendingScanRef.current = null;
+        if (!keepsRequestKey(res.status)) pendingScanRef.current = null;
+        // A new sign-in may belong to another booth, so read which booth this page now records for.
+        if (res.status === 403) void fetchBoothTally();
         signalScan(false);
 
         setLastScanResult({
           success: false,
-          message: describeApiError(
-            res.status,
-            data,
-            "Vote could not be recorded. Please retry or ask the event desk.",
-            res.headers.get("Retry-After")
-          ),
+          ...describeVoteFailure(trimmedPayload, res.status, data, res.headers.get("Retry-After")),
         });
       }
     } catch (err) {
       console.warn("Vote submission failed:", err);
       signalScan(false);
-      setLastScanResult({
-        success: false,
-        message: "Connection lost. Scan the stub again to check whether it was counted.",
-      });
+      setLastScanResult({ success: false, ...describeLostVote(trimmedPayload) });
     } finally {
       setIsSubmitting(false);
-      // Brief debounce pause before allowing next camera frame read
-      setTimeout(() => {
-        isProcessingScanRef.current = false;
-      }, 1800);
+      isSendingRef.current = false;
+      cameraHoldUntilRef.current = Date.now() + CAMERA_HOLD_MS;
     }
   };
+
+  // The history holds the latest 100 votes, less any from voided cards; the total counts them all.
+  const listedCount = boothData?.recentScans.length ?? 0;
+  const totalVotes = boothData?.totalVotes ?? 0;
+  const isHistoryPartial = totalVotes > listedCount;
 
   const awardQuery = scanSearchQuery.trim().toLowerCase();
   const serialQuery = cleanSerial(scanSearchQuery);
@@ -364,6 +401,9 @@ export function MobileScanner() {
         <QrScanner
           onDecode={handleProcessScan}
           onImageError={handleImageError}
+          hint="Show one stub at a time."
+          unreadPhotoMessage="No QR code read. Take a photo of one stub only, or type its serial and PIN."
+          entryCount={entryCount}
           moreActions={[
             {
               label: showManualInput ? "Hide manual entry" : "Type stub serial and PIN",
@@ -382,41 +422,13 @@ export function MobileScanner() {
           </p>
         </div>
       )}
-      {/* Visual Feedback Banner — pinned directly below scanner for immediate confirmation */}
-      {lastScanResult && (
-        <div
-          role={lastScanResult.success ? "status" : "alert"}
-          className={`p-4 border-2 rounded-lg transition-all bg-white ${
-            lastScanResult.success
-              ? "border-(--field)"
-              : "border-neutral-900 border-dashed"
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            {lastScanResult.success ? (
-              <CheckCircle2 className="w-5 h-5 text-(--field) flex-shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-neutral-800 flex-shrink-0 mt-0.5" />
-            )}
-            <div className="flex-1 min-w-0">
-              <span className="text-sm font-semibold text-neutral-700">
-                {lastScanResult.success ? "Vote recorded" : "Scan rejected"}
-              </span>
-              <p className="text-sm font-bold text-neutral-900">{lastScanResult.message}</p>
-              {lastScanResult.awardTitle && (
-                <p className="text-xs font-semibold text-neutral-800 mt-1">
-                  Award: {lastScanResult.awardTitle}
-                </p>
-              )}
-              {lastScanResult.stubSerial && (
-                <p className="text-xs font-mono text-neutral-600 select-text">
-                  Stub: #{lastScanResult.stubSerial}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Both regions stay mounted so screen readers announce what appears in them. */}
+      <div role="status" className="empty:m-0">
+        {lastScanResult?.success && <ScanResultCard result={lastScanResult} />}
+      </div>
+      <div role="alert" className="empty:m-0">
+        {lastScanResult && !lastScanResult.success && <ScanResultCard result={lastScanResult} />}
+      </div>
 
       {/* Manual Stub Token Input Form */}
       {showManualInput && (
@@ -447,7 +459,7 @@ export function MobileScanner() {
               value={manualInputText}
               onChange={(e) => setManualInputText(e.target.value)}
               disabled={!isVotingOpen}
-              placeholder={isVotingOpen ? "e.g. B27-B01-0001-S1.9F4A2C8E" : "Voting is paused"}
+              placeholder={isVotingOpen ? "B27-B01-0001-S1.9F4A2C8E" : "Voting is paused"}
               className="w-full px-3 py-2 text-base font-mono border border-neutral-300 rounded focus:border-neutral-900 focus:outline-none min-h-[44px] disabled:opacity-50"
             />
           </div>
@@ -467,8 +479,8 @@ export function MobileScanner() {
       {/* Column 2: Scoped Booth Live Tally & Scan History */}
       <div className="space-y-4">
         <div className="border border-neutral-300 p-4 rounded-lg space-y-3 bg-white">
-          <div className="flex items-center justify-between gap-2 border-b border-neutral-300 pb-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-300 pb-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 aria-pressed={activeTallyTab === "tally"}
@@ -495,13 +507,13 @@ export function MobileScanner() {
                 <History className="w-3.5 h-3.5 flex-shrink-0" />
                 <span>History</span>
                 <span className="font-mono tabular-nums text-xs border border-neutral-300 px-1 rounded">
-                  {boothData?.recentScans.length ?? 0}
+                  {listedCount}{isHistoryPartial ? "+" : ""}
                 </span>
               </button>
             </div>
 
             {boothData && (
-              <span className="font-mono tabular-nums text-sm font-bold text-neutral-900 select-text whitespace-nowrap shrink-0">
+              <span className="ml-auto font-mono tabular-nums text-sm font-bold text-neutral-900 select-text whitespace-nowrap shrink-0">
                 {boothData.totalVotes} {boothData.totalVotes === 1 ? "vote" : "votes"}
               </span>
             )}
@@ -550,12 +562,22 @@ export function MobileScanner() {
                 />
               </div>
 
-              {(!boothData || boothData.recentScans.length === 0) ? (
-                <p className="text-xs text-neutral-700 font-mono text-center py-4">
-                  No verified scans recorded for this booth.
+              {isHistoryPartial && (
+                <p className="text-sm text-neutral-700">
+                  Showing {listedCount} of {totalVotes} votes, newest first. Search covers only these.
                 </p>
+              )}
+
+              {listedCount === 0 ? (
+                !isHistoryPartial && (
+                  <p className="text-xs text-neutral-700 font-mono text-center py-4">
+                    No verified scans recorded for this booth.
+                  </p>
+                )
               ) : matchingScans.length === 0 ? (
-                <p role="status" className="text-sm text-neutral-700 text-center py-4">No votes match that search.</p>
+                <p role="status" className="text-sm text-neutral-700 text-center py-4">
+                  {isHistoryPartial ? "No match in the votes shown." : "No votes match that search."}
+                </p>
               ) : (
                 <div className="divide-y divide-neutral-100 max-h-72 overflow-y-auto pr-1">
                   {matchingScans
