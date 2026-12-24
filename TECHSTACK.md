@@ -109,7 +109,8 @@ Printing 1,000+ high-resolution Bingo Cards with 7 vector QR codes each (1 Maste
   * `/admin/*`, `/presentation/*`, `/api/admin/*` -> `ADMIN`
   * `/production/*`, `/api/production/*` -> `PRODUCTION` or `ADMIN`
   * `/registration/*`, `/api/registration/*` -> `REGISTRATION` or `ADMIN`
-  * `/exhibitor/*`, `/api/vote`, `/api/exhibitor/*` -> `EXHIBITOR` or `ADMIN`
+  * `/api/vote` -> `EXHIBITOR`
+  * `/exhibitor/*`, `/api/exhibitor/*` -> `EXHIBITOR` or `ADMIN`
   * `/api/health/warm` -> timing-safe `X-Keep-Warm-Secret` header match
 * **QR Code Cryptography (Native `node:crypto` HMAC-SHA256):** Each stub QR encodes a signed 24-char base64url HMAC-SHA256 token and an 8-char hex fallback PIN. Verified in memory with buffer-length-guarded `crypto.timingSafeEqual` before any database call.
 * **Security Headers (`next.config.ts`):** Enforces `HSTS`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(self), microphone=(), geolocation=()`.

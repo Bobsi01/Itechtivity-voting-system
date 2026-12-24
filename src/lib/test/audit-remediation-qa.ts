@@ -156,8 +156,8 @@ async function main() {
     queries: [Query.equal('cardSerial', cards[5]), Query.limit(1)],
   });
   assert.equal(card5List.rows[0]?.status, 'GENERATED');
-  const rollbackVote = await request('/api/vote', cookies.get('ADMIN')!, voteBody(cards[4], crypto.randomUUID()), `rollback-vote-${suffix}`);
-  assert.equal(rollbackVote.status, 404);
+  const adminVote = await request('/api/vote', cookies.get('ADMIN')!, voteBody(cards[4]), `admin-vote-${suffix}`);
+  assert.equal(adminVote.status, 403);
   const stub4List = await tablesDB.listRows<TicketStubRow>({
     databaseId,
     tableId: CORE_TABLES.TICKET_STUBS,
@@ -167,10 +167,10 @@ async function main() {
   const idempCount = await tablesDB.listRows<IdempotencyLogRow>({
     databaseId,
     tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
-    queries: [Query.equal('idempotencyKey', `rollback-vote-${suffix}`), Query.limit(1)],
+    queries: [Query.contains('idempotencyKey', `admin-vote-${suffix}`), Query.limit(1)],
   });
   assert.equal(idempCount.total, 0);
-  console.log('PASS missing-card registration and unknown-booth vote preserve inventory; failed vote creates no receipt');
+  console.log('PASS missing-card registration and a vote by an administrator preserve inventory; the refused vote creates no receipt');
   assert.equal((await request('/api/vote', exhibitor, voteBody(cards[4], booth2.$id), `tenant-${suffix}`)).status, 403);
   const publicResult = await request('/api/cards/validate', '', { code: voted });
   assert.equal(publicResult.status, 200);
@@ -188,7 +188,7 @@ async function main() {
       assert.equal(result.status, status, `${role} ${path}: ${JSON.stringify(result.data)}`);
     }
     if (role !== 'ADMIN' && role !== 'REGISTRATION') assert.equal((await request('/api/registration/bind', cookie, bindBody(cards[5]), `role-reg-${suffix}`)).status, 403);
-    if (role !== 'ADMIN' && role !== 'EXHIBITOR') assert.equal((await request('/api/vote', cookie, voteBody(cards[4]), `role-vote-${suffix}`)).status, 403);
+    if (role !== 'EXHIBITOR') assert.equal((await request('/api/vote', cookie, voteBody(cards[4]), `role-vote-${suffix}`)).status, 403);
   }
   console.log('PASS four-role admin/production matrix and wrong-role registration/vote negatives');
   const admin = cookies.get('ADMIN')!;

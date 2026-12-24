@@ -47,14 +47,15 @@ Every Route Handler and page enforces its own row. The request perimeter (`src/m
 | `ADMIN` | `/admin/*`, `/presentation/*`, `/api/admin/*` |
 | `PRODUCTION` or `ADMIN` | `/production/*`, `/api/production/*` |
 | `REGISTRATION` or `ADMIN` | `/registration/*`, `/api/registration/*` |
-| `EXHIBITOR` or `ADMIN` | `/exhibitor/*`, `/api/vote`, `/api/exhibitor/*` |
+| `EXHIBITOR` | `/api/vote` |
+| `EXHIBITOR` or `ADMIN` | `/exhibitor/*` (`ADMIN` gets the tallies without the scanner), `/api/exhibitor/*` |
 | `EXHIBITOR`, `PRODUCTION`, or `ADMIN` | `/api/booths` |
 
 ### 4.2 Identity and booth binding
 
 - Never trust `userId`, `role`, or `boothId` from request bodies, query strings, or headers. Derive identity from `getVerifiedSessionClaims()` and re-check live account state with `getCurrentUser()` before database work.
-- For `EXHIBITOR` sessions, `session.boothId` is authoritative: endpoints either ignore a client `boothId` or reject a mismatch with `403 FORBIDDEN_BOOTH_MISMATCH`. Only `ADMIN` (vote and booths) and `PRODUCTION` (booths, read only) may target an explicit, validated `boothId`.
-- An exhibitor may record votes and view tallies only for its own booth.
+- For `EXHIBITOR` sessions, `session.boothId` is authoritative: endpoints either ignore a client `boothId` or reject a mismatch with `403 FORBIDDEN_BOOTH_MISMATCH`. Only `ADMIN` and `PRODUCTION` (`/api/booths`, read only) may target an explicit, validated `boothId`.
+- An exhibitor may record votes and view tallies only for its own booth. No other role records votes: `ADMIN` changes them only by voiding or restoring a card (section 2).
 - Only `ADMIN` removes a booth account (`DELETE /api/admin/booths/members`). The booth's oldest account (the lead shown in the booth form), staff accounts and other booths' accounts are refused. The user row is deleted with its audit entry in one transaction, which ends the session on its next request; vote rows keep the old ID and stay counted. Removal, and a booth form save that changes the account, both stage `buildUserClaimOperation(user)`, so an account cannot be removed and moved to another booth at once.
 - Only `ADMIN` changes a booth account's sign-in email (`PATCH /api/admin/booths/members`), the lead's included. Staff accounts, other booths' accounts and an email already in use are refused. Only the email changes: the account keeps its ID, password and votes, and the row change ends its session. It stages `buildUserClaimOperation(user)` too, and its audit entry keeps the old and the new email.
 

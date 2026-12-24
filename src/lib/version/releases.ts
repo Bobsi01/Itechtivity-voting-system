@@ -25,7 +25,7 @@ export interface VersionRelease {
 
 export const SYSTEM_RELEASES: VersionRelease[] = [
   {
-    version: "V1.0.149",
+    version: "V1.0.152",
     releaseDate: "December 24, 2026",
     title: "Voided Cards, Refunds & Booth Accounts",
     isLatest: true,
@@ -41,6 +41,11 @@ export const SYSTEM_RELEASES: VersionRelease[] = [
         description: "Votes from a voided card no longer count, and restoring the card brings them back",
         points: 4,
         type: "fix",
+      },
+      {
+        description: "Only booth accounts can record votes; administrators see booth tallies without the scanner",
+        points: 3,
+        type: "security",
       },
       {
         description: "Administrators can remove a teammate's booth account, which signs that person out at once",

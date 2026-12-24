@@ -56,7 +56,12 @@ function ScanResultCard({ result }: { result: ScanResult }) {
   );
 }
 
-export function MobileScanner() {
+interface MobileScannerProps {
+  /** Only a booth account records votes. An administrator sees the same tallies without the scanner. */
+  canRecordVotes: boolean;
+}
+
+export function MobileScanner({ canRecordVotes }: MobileScannerProps) {
 
   const [boothData, setBoothData] = useState<ScopedBoothTally | null>(null);
   const [adminBoothOptions, setAdminBoothOptions] = useState<SimpleSelectOption[]>([]);
@@ -381,7 +386,7 @@ export function MobileScanner() {
         {adminBoothOptions.length > 0 && (
           <div className="pt-2 border-t border-neutral-200 space-y-1">
             <p className="text-sm text-neutral-700 block">
-              Recording votes for (admin)
+              Booth shown
             </p>
             <SimpleSelect
               value={selectedAdminBoothId}
@@ -397,7 +402,11 @@ export function MobileScanner() {
         )}
       </div>
 
-      {isVotingOpen ? (
+      {!canRecordVotes ? (
+        <p className="border border-neutral-300 rounded-lg p-4 bg-white text-sm text-neutral-700">
+          View only. Votes are recorded from the booth&apos;s own account.
+        </p>
+      ) : isVotingOpen ? (
         <QrScanner
           onDecode={handleProcessScan}
           onImageError={handleImageError}
@@ -431,7 +440,7 @@ export function MobileScanner() {
       </div>
 
       {/* Manual Stub Token Input Form */}
-      {showManualInput && (
+      {canRecordVotes && showManualInput && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -529,7 +538,7 @@ export function MobileScanner() {
                 </div>
               ) : boothData.awardTallies.length === 0 ? (
                 <p className="text-sm text-neutral-700 text-center py-2">
-                  No votes yet. Scan a stub to record the first one.
+                  {canRecordVotes ? "No votes yet. Scan a stub to record the first one." : "No votes yet."}
                 </p>
               ) : (
                 boothData.awardTallies.map((tally) => (

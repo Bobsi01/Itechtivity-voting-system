@@ -164,7 +164,8 @@ export async function middleware(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'FORBIDDEN_ROLE' }, { status: 403 });
     }
 
-    if (pathname.startsWith('/api/vote') && session.role !== 'EXHIBITOR' && session.role !== 'ADMIN') {
+    // Administrators are refused too: they change votes only by voiding a card.
+    if (pathname.startsWith('/api/vote') && session.role !== 'EXHIBITOR') {
       return NextResponse.json({ success: false, error: 'FORBIDDEN_ROLE' }, { status: 403 });
     }
 

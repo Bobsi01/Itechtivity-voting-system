@@ -114,7 +114,8 @@ async function readOptionalRow<T extends TicketStubRow | BingoCardRow | BoothRow
 
 export async function POST(request: Request) {
 
-  // Step 1: Enforce authentication and strict role boundary (EXHIBITOR or ADMIN only)
+  // Step 1: Enforce authentication and the role boundary. Only a booth account records votes;
+  // an administrator changes them only by voiding or restoring a card.
   const session = await getVerifiedSessionClaims();
   if (!session) {
     return NextResponse.json(
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (session.role !== 'EXHIBITOR' && session.role !== 'ADMIN') {
+  if (session.role !== 'EXHIBITOR') {
     return NextResponse.json(
       { success: false, error: 'FORBIDDEN_ROLE' },
       { status: 403 }
@@ -176,7 +177,7 @@ export async function POST(request: Request) {
     const { qrPayload, boothId } = parsed.data;
 
     // Exhibitors can only submit votes for their assigned booth
-    if (session.role === 'EXHIBITOR' && session.boothId !== boothId) {
+    if (session.boothId !== boothId) {
       return NextResponse.json(
         { success: false, error: 'FORBIDDEN_BOOTH_MISMATCH' },
         { status: 403 }
@@ -204,7 +205,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'UNAUTHENTICATED' }, { status: 401 });
     }
 
-    const boothRateCheck = rateLimiter.check(`vote:${session.boothId || clientIp}`, 45, 60 * 1000);
+    const boothRateCheck = rateLimiter.check(`vote:${boothId}`, 45, 60 * 1000);
     if (!boothRateCheck.allowed) {
       return NextResponse.json({ success: false, error: 'RATE_LIMIT_EXCEEDED' }, {
         status: 429,

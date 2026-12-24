@@ -160,21 +160,14 @@ async function runRegistrationLifecycleGateVerification(): Promise<void> {
     queries: [Query.equal('boothId', boothRecord.$id), Query.equal('role', Role.EXHIBITOR), Query.limit(1)],
   });
   const exhibitorRecord = exhibitorList.rows[0] || null;
-  const exhibitorUser: MockUser = exhibitorRecord
-    ? {
-        id: exhibitorRecord.$id,
-        email: exhibitorRecord.email,
-        fullName: exhibitorRecord.fullName,
-        role: exhibitorRecord.role,
-        boothId: exhibitorRecord.boothId,
-      }
-    : {
-        id: adminUser.id,
-        email: adminUser.email,
-        fullName: adminUser.fullName,
-        role: 'ADMIN',
-        boothId: boothRecord.$id,
-      };
+  assert(exhibitorRecord, 'Prerequisite failed: Booth CS-01 must have an account, because only booth accounts record votes');
+  const exhibitorUser: MockUser = {
+    id: exhibitorRecord.$id,
+    email: exhibitorRecord.email,
+    fullName: exhibitorRecord.fullName,
+    role: exhibitorRecord.role,
+    boothId: exhibitorRecord.boothId,
+  };
 
   // 2. Capture initial EventConfig to safely restore during teardown, and record test start time
   const configList = await tablesDB.listRows<EventConfigRow>({

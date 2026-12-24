@@ -1,5 +1,6 @@
 import '@/lib/test/isolated-env';
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ID, Query } from 'node-appwrite';
 import {
   type AwardRow,
@@ -42,15 +43,19 @@ const startedAt = new Date().toISOString();
 const boothId = `qa-void-${runId}`;
 const batchId = `qa-void-batch-${runId}`;
 const saleId = `qa-void-sale-${runId}`;
+const boothUserId = `qa-void-user-${runId}`;
 
 let sessionToken = '';
+let boothToken = '';
+// Votes come from the booth's account while the administrator voids, so each request keeps its own cookie.
+const requestToken = new AsyncLocalStorage<string>();
 let adminId = '';
 let awards: AwardRow[] = [];
 const cardIds: string[] = [];
 
 const nextHeaders = require('next/headers') as { cookies: unknown };
 nextHeaders.cookies = async () => ({
-  get: (name: string) => (name === 'itech2027_session' ? { value: sessionToken } : undefined),
+  get: (name: string) => (name === 'itech2027_session' ? { value: requestToken.getStore() ?? sessionToken } : undefined),
   set: () => undefined,
   delete: () => undefined,
 });
@@ -102,14 +107,14 @@ async function createSoldCards(count: number, label: string): Promise<CardFixtur
 
 async function vote(card: CardFixture, slotNumber: number): Promise<{ status: number; error?: string }> {
 
-  const response = await postVote(new Request('http://localhost/api/vote', {
+  const response = await requestToken.run(boothToken, () => postVote(new Request('http://localhost/api/vote', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'idempotency-key': `qa-void-${ID.unique()}` },
     body: JSON.stringify({
       qrPayload: encodeStubPayload(`${card.serial}-S${slotNumber}`, slotNumber, getVerifiedHmacSecret()),
       boothId,
     }),
-  }));
+  })));
   const body = await response.json() as { error?: string };
   return { status: response.status, error: body.error };
 }
@@ -330,6 +335,7 @@ async function removeOwnRows(): Promise<void> {
   }
   await remove(CORE_TABLES.REGISTRATION_TRANSACTIONS, [Query.equal('$id', saleId)]);
   await remove(CORE_TABLES.PDF_BATCHES, [Query.equal('$id', batchId)]);
+  await remove(CORE_TABLES.USERS, [Query.equal('$id', boothUserId)]);
   await remove(CORE_TABLES.BOOTHS, [Query.equal('$id', boothId)]);
   await remove(CORE_TABLES.IDEMPOTENCY_LOGS, [Query.greaterThanEqual('$createdAt', startedAt)]);
   await remove(CORE_TABLES.AUDIT_LOGS, [Query.equal('resource', ['VOTING', 'CARDS']), Query.greaterThanEqual('$createdAt', startedAt)]);
@@ -357,6 +363,15 @@ async function main(): Promise<void> {
 
   try {
     await tablesDB.createRow({ databaseId, tableId: CORE_TABLES.BOOTHS, rowId: boothId, data: { code: `QV${runId}`.slice(0, 10), projectTitle: '[QA-TEST] Void races', capstoneCategory: 'QA' } });
+    const boothUser = await tablesDB.createRow<UserRow>({
+      databaseId,
+      tableId: CORE_TABLES.USERS,
+      rowId: boothUserId,
+      data: { email: `${boothUserId}@example.test`, fullName: '[QA-TEST] Void races', passwordHash: 'no-sign-in', role: Role.EXHIBITOR, boothId },
+    });
+    boothToken = signSession({
+      userId: boothUser.$id, email: boothUser.email, fullName: boothUser.fullName, role: boothUser.role, boothId, accountVersion: boothUser.$updatedAt,
+    });
     await tablesDB.createRow({ databaseId, tableId: CORE_TABLES.PDF_BATCHES, rowId: batchId, data: { batchNumber: 9000 + Math.floor(Math.random() * 900), fileName: `${batchId}.pdf`, totalCards: 4, totalSheets: 1, status: BatchStatus.COMPLETED } });
     await setVoting(true);
 
