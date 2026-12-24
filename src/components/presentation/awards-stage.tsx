@@ -3,7 +3,7 @@
 import { useCallback, useState, useEffect } from "react";
 import Link from "next/link";
 import { Trophy, Maximize, Minimize, ArrowLeft, Eye, EyeOff } from "lucide-react";
-import { subscribeToVoteEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
+import { subscribeToVoteEvents, subscribeToCardStatusEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
 import { podiumPlaces, rankByVotes } from "@/lib/awards/standings";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { Wordmark } from "@/components/public/wordmark";
@@ -92,11 +92,16 @@ export function AwardsStage({ awards }: AwardsStageProps) {
       refresh.schedule();
       poller.reset();
     });
+    const unsubscribeCardStatus = subscribeToCardStatusEvents(() => {
+      refresh.schedule();
+      poller.reset();
+    });
 
     poller.start();
 
     return () => {
       unsubscribe();
+      unsubscribeCardStatus();
       poller.stop();
       refresh.cancel();
     };

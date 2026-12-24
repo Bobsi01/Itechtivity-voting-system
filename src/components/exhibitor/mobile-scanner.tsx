@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import {
   subscribeToVoteEvents,
   subscribeToSystemConfigEvents,
+  subscribeToCardStatusEvents,
   createResilientPoller,
   createTrailingThrottle,
   type TrailingThrottle,
@@ -132,11 +133,18 @@ export function MobileScanner() {
       }
     }, { boothId: boothData.id });
 
+    // A voided or restored card changes this booth's count without sending a vote.
+    const unsubscribeCardStatus = subscribeToCardStatusEvents(() => {
+      reconcile.schedule();
+      poller.reset();
+    });
+
     poller.start();
 
     return () => {
       unsubscribeConfig();
       unsubscribeVotes();
+      unsubscribeCardStatus();
       poller.stop();
       reconcile.cancel();
       if (reconcileTallyRef.current === reconcile) reconcileTallyRef.current = null;

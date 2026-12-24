@@ -5,6 +5,7 @@ import { Shield, Lock, Unlock, RefreshCw, Trophy, Users, History, Edit2, Check, 
 import {
   subscribeToVoteEvents,
   subscribeToCardActivationEvents,
+  subscribeToCardStatusEvents,
   subscribeToRegistrationEvents,
   subscribeToSystemConfigEvents,
   createResilientPoller,
@@ -141,6 +142,11 @@ export function LiveLeaderboard() {
       poller.reset();
     });
 
+    const unsubscribeCardStatus = subscribeToCardStatusEvents(() => {
+      refresh.schedule();
+      poller.reset();
+    });
+
     // A desk sale changes cards sold, demographics and recent registrations
     const unsubscribeRegistrations = subscribeToRegistrationEvents(() => {
       refresh.schedule();
@@ -176,6 +182,7 @@ export function LiveLeaderboard() {
     return () => {
       unsubscribeVotes();
       unsubscribeCards();
+      unsubscribeCardStatus();
       unsubscribeRegistrations();
       unsubscribeConfig();
       poller.stop();
