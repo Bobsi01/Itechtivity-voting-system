@@ -13,7 +13,7 @@ import {
 } from '@/lib/db/tablesdb';
 import { getCurrentUser, signSession } from '@/lib/auth/session';
 import { rateLimiter } from '@/lib/security/rate-limiter';
-import { DELETE as removeMember, GET as listMembers } from '@/app/api/admin/booths/members/route';
+import { DELETE as removeMember, GET as listMembers, PATCH as patchMember } from '@/app/api/admin/booths/members/route';
 import { POST as saveBooth } from '@/app/api/admin/booths/route';
 import { POST as signIn } from '@/app/api/auth/login/route';
 
@@ -195,6 +195,52 @@ async function testRepeatedSaves(): Promise<void> {
   console.log('PASS repeated booth saves, with and without a change to the account.');
 }
 
+async function changeEmail(userId: string, email: string) {
+
+  const response = await patchMember(new Request('http://localhost/api/admin/booths/members', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ boothId: homeId, userId, email }),
+  }));
+  const body = await response.json() as { error?: string };
+  return { status: response.status, error: body.error };
+}
+
+async function testEmailChange(lead: UserRow): Promise<void> {
+
+  const corrected = `qa.lead.fixed.${runId}@example.test`;
+  assert.equal((await changeEmail(lead.$id, corrected)).status, 200);
+  assert.deepEqual([await trySignIn(lead.email), await trySignIn(corrected)], [401, 200], 'only the new email signs in');
+  assert.equal((await changeEmail(lead.$id, lead.email)).status, 200, 'and it can be changed back');
+
+  // Two accounts asking for the same new email at once: the unique index lets one have it
+  await Promise.all(Array.from({ length: RACES / 2 }, async (_, index) => {
+    const [first, second] = [await addMember(`mailA${index}`, homeId), await addMember(`mailB${index}`, homeId)];
+    const wanted = `qa.wanted${index}.${runId}@example.test`;
+    const results = await Promise.all([changeEmail(first.$id, wanted), changeEmail(second.$id, wanted)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 409], JSON.stringify(results));
+    assert.equal((await listAllRows<UserRow>(CORE_TABLES.USERS, [Query.equal('email', wanted)])).length, 1);
+  }));
+
+  let removedCount = 0;
+  let changedCount = 0;
+  for (let index = 0; index < RACES; index += 1) {
+    const member = await addMember(`mail${index}`, homeId);
+    // Negative lead starts the removal first, positive lead starts the email change first
+    const lead = (index % 6) * 80 - 200;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+    const [change, removal] = await Promise.all([
+      wait(-lead).then(() => changeEmail(member.$id, `qa.moved${index}.${runId}@example.test`)),
+      wait(lead).then(() => remove(member.$id)),
+    ]);
+    assert.ok(change.status < 500 && removal.status < 500, JSON.stringify({ change, removal }));
+    const left = await findUser(member.$id);
+    assert.equal(left === undefined, removal.status === 200, 'a removed account never comes back with a new email');
+    if (!left) removedCount += 1;
+    if (change.status === 200) changedCount += 1;
+  }
+  assert.ok(changedCount > 0 && changedCount < RACES, `both orders must happen, changed ${changedCount}`);
+  console.log(`PASS email changes: lead corrected, one winner per email, ${RACES} raced a removal (${changedCount} changed first, ${removedCount} removed) with none revived.`);
+}
+
 async function main(): Promise<void> {
 
   const [admins, staffRows, taken] = await Promise.all([
@@ -216,6 +262,7 @@ async function main(): Promise<void> {
     await testRemoval(adminToken, lead, staffRows[0]);
     await testTwoAdminsAtOnce();
     await testRemovalAgainstMove();
+    await testEmailChange(lead);
     assert.ok(isQuiet, 'the booth form was exercised');
   } finally {
     const drop = (tableId: string, queries: string[]) => tablesDB.deleteRows({ databaseId, tableId, queries });

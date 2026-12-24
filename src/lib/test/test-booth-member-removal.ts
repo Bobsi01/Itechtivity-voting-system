@@ -362,6 +362,71 @@ async function testReassignedDuringRemoval(): Promise<void> {
   console.log('PASS an account moved to another booth mid-removal is kept.');
 }
 
+const changeEmail = (userId: string, email: unknown, boothId = 'booth-1') => members.PATCH(new Request('http://localhost/api/admin/booths/members', {
+  method: 'PATCH', body: JSON.stringify({ boothId, userId, email }),
+}));
+const emailOf = (userId: string) => table(CORE_TABLES.USERS).get(userId)?.email;
+
+async function testEmailChange(): Promise<void> {
+
+  for (const userId of ['lead', 'mate', 'desk', 'printer']) {
+    reset();
+    actAs(userId);
+    assert.equal((await changeEmail('lead', 'new@example.test')).status, 403, `${userId} cannot change an email`);
+    assert.equal(emailOf('lead'), 'lead@example.test');
+  }
+
+  const cases = [
+    { label: 'staff account', userId: 'desk', email: 'new@example.test', status: 403, error: 'STAFF_ACCOUNT_PROTECTED' },
+    { label: 'another booth', userId: 'other', email: 'new@example.test', status: 404, error: 'ACCOUNT_NOT_ON_BOOTH' },
+    { label: 'unknown ID', userId: 'nobody', email: 'new@example.test', status: 404, error: 'ACCOUNT_NOT_FOUND' },
+    { label: 'used email', userId: 'lead', email: 'MATE@example.test', status: 409, error: 'EMAIL_IN_USE' },
+    { label: 'staff email', userId: 'lead', email: 'admin@example.test', status: 409, error: 'EMAIL_IN_USE' },
+    { label: 'not an email', userId: 'lead', email: 'not-an-email', status: 400, error: 'VALIDATION_FAILED' },
+  ];
+  for (const expected of cases) {
+    reset();
+    const before = JSON.stringify([...table(CORE_TABLES.USERS)]);
+    const result = await refusal(await changeEmail(expected.userId, expected.email));
+    assert.deepEqual([result.status, result.error], [expected.status, expected.error], expected.label);
+    assert.ok(result.message, `${expected.label} says what happened`);
+    assert.equal(JSON.stringify([...table(CORE_TABLES.USERS)]), before, expected.label);
+    assert.equal(auditEntries().length, 0, expected.label);
+  }
+
+  reset();
+  table(CORE_TABLES.VOTES).set('stub-1', { $id: 'stub-1', ticketStubId: 'stub-1', boothId: 'booth-1', scannedByUserId: 'lead' });
+  const votesBefore = JSON.stringify([...table(CORE_TABLES.VOTES)]);
+  const leadToken = tokenFor('lead');
+  assert.equal((await changeEmail('lead', '  Lead.Fixed@Example.test ')).status, 200, 'the lead email can be corrected');
+  const lead = table(CORE_TABLES.USERS).get('lead');
+  assert.deepEqual([lead?.email, lead?.fullName, lead?.boothId, lead?.role, lead?.passwordHash], ['lead.fixed@example.test', 'Name lead', 'booth-1', 'EXHIBITOR', passwordHash]);
+  assert.equal(JSON.stringify([...table(CORE_TABLES.VOTES)]), votesBefore, 'votes are untouched');
+  assert.equal(table(CORE_TABLES.BOOTH_AWARD_TALLIES).size, 0, 'tallies are untouched');
+
+  const entries = auditEntries();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].action, 'ADMIN_BOOTH_MEMBER_EMAIL');
+  assert.deepEqual(JSON.parse(String(entries[0].details)), {
+    boothId: 'booth-1', boothCode: 'CS-01', userId: 'lead', previousEmail: 'lead@example.test', email: 'lead.fixed@example.test', fullName: 'Name lead',
+  });
+
+  sessionToken = leadToken;
+  assert.equal(await getCurrentUser(), null, 'the open session stops on the next request');
+  const login = (email: string) => signIn(new Request('http://localhost/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password: 'right-password' }) }));
+  assert.equal((await login('lead@example.test')).status, 401);
+  assert.equal((await login('lead.fixed@example.test')).status, 200, 'the password stays the same');
+
+  // An unchanged email must leave no claim behind, which would block the next real change
+  actAs('admin');
+  const auditCount = auditEntries().length;
+  assert.equal((await changeEmail('mate', 'mate@example.test')).status, 200);
+  assert.equal(auditEntries().length, auditCount);
+  assert.equal((await changeEmail('mate', 'mate.new@example.test')).status, 200);
+  assert.equal((await changeEmail('mate', 'mate.newer@example.test')).status, 200, 'an email can be changed twice');
+  console.log('PASS an admin corrects a booth email: one audit entry, old sign-in stops, votes untouched.');
+}
+
 async function main(): Promise<void> {
 
   await testOnlyAdmin();
@@ -370,6 +435,7 @@ async function main(): Promise<void> {
   await testRemoval();
   await testTwoAdmins();
   await testReassignedDuringRemoval();
+  await testEmailChange();
 }
 
 main().catch((error: unknown) => {

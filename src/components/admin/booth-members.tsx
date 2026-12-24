@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmDialog, staffButton } from "@/components/staff/staff-ui";
@@ -19,14 +19,20 @@ interface BoothMembersProps {
   boothId: string;
   boothCode: string;
   onRemoved: () => void;
+  onEmailChanged: (change: { email: string; isLead: boolean }) => void;
 }
 
-export function BoothMembers({ boothId, boothCode, onRemoved }: BoothMembersProps) {
+export function BoothMembers({ boothId, boothCode, onRemoved, onEmailChanged }: BoothMembersProps) {
 
   const [members, setMembers] = useState<Member[] | null>(null);
   const [hasLoadError, setHasLoadError] = useState(false);
   const [pending, setPending] = useState<Member | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const loadMembers = useCallback(async () => {
@@ -50,7 +56,7 @@ export function BoothMembers({ boothId, boothCode, onRemoved }: BoothMembersProp
   // The booth form also closes on Escape, so the key is taken before it gets there
   useEffect(() => {
 
-    if (!pending) return;
+    if (!pending && !editing) return;
 
     function cancelOnEscape(event: KeyboardEvent) {
 
@@ -58,11 +64,53 @@ export function BoothMembers({ boothId, boothCode, onRemoved }: BoothMembersProp
       event.preventDefault();
       event.stopPropagation();
       setPending(null);
+      setEditing(null);
     }
 
     window.addEventListener("keydown", cancelOnEscape, true);
     return () => window.removeEventListener("keydown", cancelOnEscape, true);
-  }, [pending]);
+  }, [pending, editing]);
+
+  const openEmailDialog = (member: Member) => {
+
+    setNewEmail(member.email);
+    setEmailError(null);
+    setEditing(member);
+  };
+
+  const changeEmail = async (member: Member) => {
+
+    const email = newEmail.trim().toLowerCase();
+    if (email === member.email) {
+      setEditing(null);
+      return;
+    }
+
+    setIsSavingEmail(true);
+    setEmailError(null);
+    try {
+      const res = await staffFetch("/api/admin/booths/members", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ boothId, userId: member.id, email }),
+      });
+      const data: unknown = await res.json();
+
+      if (res.ok) {
+        toast.success(`${member.fullName} now signs in with ${email}.`);
+        setEditing(null);
+        onEmailChanged({ email, isLead: member.isLead });
+        await loadMembers();
+      } else {
+        setEmailError(describeApiError(res.status, data, "The email was not changed. Try again.", res.headers.get("Retry-After")));
+      }
+    } catch (error) {
+      console.warn("Failed to change a booth account email:", error);
+      setEmailError("No connection. Check the list, then try again.");
+    } finally {
+      setIsSavingEmail(false);
+    }
+  };
 
   const removeMember = async (member: Member) => {
 
@@ -118,20 +166,31 @@ export function BoothMembers({ boothId, boothCode, onRemoved }: BoothMembersProp
             <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div className="min-w-0 flex-1 basis-40">
                 <p className="break-words select-text text-sm font-semibold text-neutral-900">{member.fullName}</p>
-                <p className="break-all select-text text-sm text-neutral-600">{member.email}</p>
-                {member.isLead && <p className="text-xs text-neutral-600">Lead account. Change it in the booth form.</p>}
+                <p className="break-words select-text text-sm text-neutral-600">{member.email}</p>
+                {member.isLead && <p className="text-xs text-neutral-600">Lead account. It cannot be removed.</p>}
               </div>
-              {!member.isLead && (
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setPending(member)}
-                  aria-label={`Remove ${member.fullName}`}
+                  onClick={() => openEmailDialog(member)}
+                  aria-label={`Change email of ${member.fullName}`}
                   className={staffButton.secondary}
                 >
-                  <Trash2 aria-hidden="true" />
-                  <span>Remove</span>
+                  <Pencil aria-hidden="true" />
+                  <span>Change email</span>
                 </button>
-              )}
+                {!member.isLead && (
+                  <button
+                    type="button"
+                    onClick={() => setPending(member)}
+                    aria-label={`Remove ${member.fullName}`}
+                    className={staffButton.secondary}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -151,6 +210,49 @@ export function BoothMembers({ boothId, boothCode, onRemoved }: BoothMembersProp
           if (pending) removeMember(pending);
         }}
         onCancel={() => setPending(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={editing !== null}
+        title="Change sign-in email"
+        initialFocusRef={emailInputRef}
+        body={
+          <div className="space-y-3">
+            <p className="break-words">
+              {editing?.fullName} is signed out at once and signs in with the new email. The password and their recorded votes stay the same.
+            </p>
+            <div className="space-y-1">
+              <label htmlFor="member-email-input" className="text-sm font-semibold text-neutral-900">New email</label>
+              <input
+                ref={emailInputRef}
+                id="member-email-input"
+                type="email"
+                inputMode="email"
+                autoCapitalize="none"
+                autoComplete="off"
+                maxLength={254}
+                value={newEmail}
+                onChange={(event) => setNewEmail(event.target.value)}
+                onKeyDown={(event) => {
+                  // This dialog sits inside the booth form, which Enter would otherwise save
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  if (editing && !isSavingEmail) changeEmail(editing);
+                }}
+                aria-invalid={emailError !== null}
+                aria-describedby={emailError ? "member-email-error" : undefined}
+                className="min-h-[44px] w-full rounded border border-neutral-300 px-3 py-2 text-base text-neutral-900 focus:border-neutral-900 focus:outline-none"
+              />
+              {emailError && <p id="member-email-error" role="alert" className="text-sm font-medium text-neutral-900">{emailError}</p>}
+            </div>
+          </div>
+        }
+        confirmLabel="Change email"
+        isBusy={isSavingEmail}
+        onConfirm={() => {
+          if (editing) changeEmail(editing);
+        }}
+        onCancel={() => setEditing(null)}
       />
     </section>
   );

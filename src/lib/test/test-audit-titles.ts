@@ -39,5 +39,7 @@ assert.equal(title('ADMIN_UNKNOWN', {}, longSummary), 'Changed the venue event m
 assert.equal(title('ADMIN_VOID_CARD', { cardSerial: 'B27-B01-0024', voteCount: 4 }), 'Voided Card #B27-B01-0024');
 assert.equal(title('ADMIN_RESTORE_CARD', { cardSerial: 'B27-B01-0024', voteCount: 4 }), 'Restored Card #B27-B01-0024');
 assert.equal(title('ADMIN_BOOTH_MEMBER_REMOVE', { email: 'a@example.test' }), 'Removed booth account: a@example.test');
+assert.equal(title('ADMIN_BOOTH_MEMBER_EMAIL', { previousEmail: 'a@example.test', email: 'b@example.test' }), 'Changed booth email to: b@example.test');
+assert.equal(title('ADMIN_REFUND_CARD', { cardSerial: 'B27-B01-0024', amount: 50 }), 'Refunded Card #B27-B01-0024');
 
 console.log('PASS audit titles: real quantities, plain words for switches and programs, nothing cut.');

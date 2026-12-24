@@ -61,6 +61,7 @@ export function BoothManagementCard() {
   const [teamMembers, setTeamMembers] = useState<string>("");
   const [logoUrl, setLogoUrl] = useState<string>("");
   const [exhibitorEmail, setExhibitorEmail] = useState<string>("");
+  const [leadEmail, setLeadEmail] = useState<string>("");
   const [exhibitorName, setExhibitorName] = useState<string>("");
   const [exhibitorPassword, setExhibitorPassword] = useState<string>("");
   const { usableImage, markBroken } = useBrokenImages();
@@ -117,6 +118,7 @@ export function BoothManagementCard() {
     setTeamMembers("");
     setLogoUrl("");
     setExhibitorEmail("");
+    setLeadEmail("");
     setExhibitorName("");
     setExhibitorPassword("");
   }, []);
@@ -151,6 +153,7 @@ export function BoothManagementCard() {
     setTeamMembers(booth.teamMembers || "");
     setLogoUrl(booth.logoUrl || "");
     setExhibitorEmail(primaryExhibitor?.email || "");
+    setLeadEmail(primaryExhibitor?.email || "");
     setExhibitorName(primaryExhibitor?.fullName || "");
     setExhibitorPassword("");
     setIsModalOpen(true);
@@ -677,6 +680,13 @@ export function BoothManagementCard() {
                       onChange={(e) => setExhibitorEmail(e.target.value)}
                       className="w-full px-3 py-2 text-base border border-neutral-300 rounded focus:outline-none focus:border-neutral-900 text-neutral-900 placeholder:text-neutral-500 min-h-[44px]"
                     />
+                    {leadEmail && exhibitorEmail.trim().toLowerCase() !== leadEmail.toLowerCase() && (
+                      <p role="status" className="text-sm text-neutral-700">
+                        {exhibitorEmail.trim()
+                          ? "Saving adds a second account with this email. To correct the current one, use Change email under Booth accounts."
+                          : "The current account stays. To correct its email, use Change email under Booth accounts."}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -715,7 +725,21 @@ export function BoothManagementCard() {
                 </div>
               </details>
 
-              {editingBooth && <BoothMembers boothId={editingBooth.id} boothCode={editingBooth.code} onRemoved={fetchBooths} />}
+              {editingBooth && (
+                <BoothMembers
+                  boothId={editingBooth.id}
+                  boothCode={editingBooth.code}
+                  onRemoved={fetchBooths}
+                  onEmailChanged={({ email, isLead }) => {
+                    // Saving this form with the old lead email would add it back as a second account
+                    if (isLead) {
+                      setLeadEmail(email);
+                      setExhibitorEmail(email);
+                    }
+                    fetchBooths();
+                  }}
+                />
+              )}
 
               {/* Modal Footer */}
               <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:justify-end">

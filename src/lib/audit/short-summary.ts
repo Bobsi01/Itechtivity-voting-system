@@ -162,6 +162,12 @@ export function getShortSummary(log: ShortSummaryInput): string {
     case 'ADMIN_BOOTH_MEMBER_REMOVE':
       return details.email ? `Removed booth account: ${details.email}` : 'Removed a booth account';
 
+    case 'ADMIN_BOOTH_MEMBER_EMAIL':
+      return details.email ? `Changed booth email to: ${details.email}` : 'Changed a booth email';
+
+    case 'ADMIN_REFUND_CARD':
+      return details.cardSerial ? `Refunded Card #${details.cardSerial}` : 'Refunded a card';
+
     default:
       return stripActor(log);
   }
