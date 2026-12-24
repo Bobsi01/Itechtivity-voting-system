@@ -13,6 +13,7 @@ import {
   validateIdempotencyKey,
 } from '@/lib/security/idempotency';
 import {
+  buildStubClaimOperation,
   CardStatus,
   CORE_TABLES,
   deriveTallyRowId,
@@ -367,6 +368,8 @@ export async function POST(request: Request) {
       // The vote row ID is the stub ID and the receipt ID is derived from the key, so a racing
       // duplicate scan or retry fails this whole commit rather than recording a second vote.
       await stageOperations(tx, [
+        // Stops a void that read this stub at the same time from committing as well.
+        buildStubClaimOperation(stub),
         { action: 'update', tableId: CORE_TABLES.TICKET_STUBS, rowId: stub.$id, data: { status: StubStatus.REDEEMED } },
         {
           action: 'create',

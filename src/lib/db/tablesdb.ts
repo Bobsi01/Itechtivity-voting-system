@@ -390,6 +390,7 @@ export type StagedOperation =
   | { action: 'create'; tableId: string; rowId: string; data: Record<string, unknown> }
   | { action: 'update'; tableId: string; rowId: string; data: Record<string, unknown> }
   | { action: 'increment'; tableId: string; rowId: string; data: { column: string; value: number } }
+  | { action: 'decrement'; tableId: string; rowId: string; data: { column: string; value: number; min: number } }
   | { action: 'bulkCreate'; tableId: string; data: Array<Record<string, unknown>> }
   | { action: 'bulkUpdate'; tableId: string; data: { queries: string[]; data: Record<string, unknown> } };
 
@@ -419,6 +420,23 @@ export async function stageOperations(
     transactionId: tx.transactionId,
     operations: operations.map((operation) => ({ ...operation, databaseId: tx.databaseId })),
   });
+}
+
+/**
+ * A vote, void or restore creates this row along with its stub write. Two writers that read the
+ * same stub version ask for the same row ID, so only one commits even if Appwrite's timestamp
+ * check misses a write that was still landing when the other transaction began.
+ */
+export function buildStubClaimOperation(stub: Pick<TicketStubRow, '$id' | '$updatedAt'>): StagedOperation {
+
+  const rowId = createHash('sha256').update(`stub-claim:${stub.$id}:${stub.$updatedAt}`).digest('hex').slice(0, 36);
+
+  return {
+    action: 'create',
+    tableId: CORE_TABLES.IDEMPOTENCY_LOGS,
+    rowId,
+    data: { idempotencyKey: `stub-claim:${rowId}`, responseStatus: 200, responseBody: '{}' },
+  };
 }
 
 /**

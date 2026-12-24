@@ -125,7 +125,7 @@ export function createHumanReadableSummary(
     totalCards?: number;
     totalSheets?: number;
     cardSerial?: string;
-    reason?: string;
+    voteCount?: number;
     details?: string;
   }
 ): string {
@@ -178,10 +178,10 @@ export function createHumanReadableSummary(
       return `${actor} updated award category titles: ${data.details || 'slot changes applied'}.`;
 
     case 'ADMIN_VOID_CARD':
-      return `${actor} voided Bingo Card #${data.cardSerial || 'N/A'} and invalidated all attached stubs. Reason: ${data.reason || 'Manual void'}.`;
+      return `${actor} voided Bingo Card #${data.cardSerial || 'N/A'} and its stubs stopped working. Votes removed from the results: ${data.voteCount ?? 0}.`;
 
     case 'ADMIN_RESTORE_CARD':
-      return `${actor} restored voided Bingo Card #${data.cardSerial || 'N/A'} back to active status.`;
+      return `${actor} restored voided Bingo Card #${data.cardSerial || 'N/A'}. Votes put back in the results: ${data.voteCount ?? 0}.`;
 
     case 'ADMIN_BOOTH_UPSERT':
       return `${actor} updated booth configuration for ${data.boothCode || 'Booth'} (${data.projectTitle || ''}).`;

@@ -172,6 +172,8 @@ async function main(): Promise<void> {
   const actionsByTable = stagedOperations.map((operation) => `${operation.action}:${operation.tableId}`).sort();
   assert.deepEqual(actionsByTable, [
     `create:${CORE_TABLES.AUDIT_LOGS}`,
+    // The receipt and the stub claim.
+    `create:${CORE_TABLES.IDEMPOTENCY_LOGS}`,
     `create:${CORE_TABLES.IDEMPOTENCY_LOGS}`,
     `create:${CORE_TABLES.VOTES}`,
     `increment:${CORE_TABLES.BOOTH_AWARD_TALLIES}`,
