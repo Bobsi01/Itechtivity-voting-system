@@ -42,9 +42,9 @@ This skill is the single home for the vote and bind pipelines. The invariants th
 9. Open `runTablesDbTransaction` and do all remaining work inside its callback:
    1. **First reads, in one `Promise.all`:** the receipt, `readEventConfigRow`, the stub by `stubSerial`, and the booth.
    2. **Replay first:** a receipt with a matching fingerprint returns the stored response; a different fingerprint throws `IdempotencyConflictError` (`409 IDEMPOTENCY_KEY_CONFLICT`).
-   3. **Preconditions:** voting closed `403 VOTING_IS_CLOSED`; no stub `404 TICKET_NOT_FOUND`; stub `REDEEMED` re-reads the receipt (a concurrent identical request may have just committed), then `409 TICKET_ALREADY_REDEEMED`; stub `VOID`, or an unactivated stub whose card is `VOID`, `400 CARD_VOIDED`; any other status than `ACTIVATED` `400 TICKET_NOT_ACTIVATED`.
+   3. **Preconditions:** voting closed `403 VOTING_IS_CLOSED`; no stub `404 TICKET_NOT_FOUND`; stub `REDEEMED` re-reads the receipt (a concurrent identical request may have just committed), then `409 TICKET_ALREADY_REDEEMED`; stub `VOID` (a voided card's stub, voted or not), or an unactivated stub whose card is `VOID`, `400 CARD_VOIDED`; any other status than `ACTIVATED` `400 TICKET_NOT_ACTIVATED`.
    4. **Second reads, in one `Promise.all`:** the parent card, the award from `stub.awardId`, and its tally. The card must be `ACTIVATED` (`400 CARD_VOIDED` when void, otherwise `400 TICKET_NOT_ACTIVATED`), the slot must match (`400 AWARD_SLOT_MISMATCH`), the booth must exist (`404 BOOTH_NOT_FOUND`), and the award must be active (`400 AWARD_SLOT_NOT_CONFIGURED`). Only stubs without a usable `awardId` look the award up by slot.
-   5. **One `stageOperations(tx, [...])` call for every write:** stub `-> REDEEMED`; `votes` row with `rowId: stub.$id`; tally increment or create; receipt from `buildIdempotencyReceiptRow`; audit row from `buildAuditLogRow`.
+   5. **One `stageOperations(tx, [...])` call for every write:** the stub claim from `buildStubClaimOperation(stub)`; stub `-> REDEEMED`; `votes` row with `rowId: stub.$id`; tally increment or create; receipt from `buildIdempotencyReceiptRow`; audit row from `buildAuditLogRow`.
 10. After commit: `void broadcastVoteEvent(...)`. It is best-effort and not awaited, so the scanner never waits for it.
 
 The working code is the POST handler in `src/app/api/vote/route.ts`; read it instead of copying a snippet. When changing it:
@@ -54,6 +54,10 @@ The working code is the POST handler in `src/app/api/vote/route.ts`; read it ins
 - **Read preconditions live.** Never serve them from `src/lib/cache/reference-data.ts`; a voting freeze must apply at once.
 - **Never hand-roll transaction retries.** `runTablesDbTransaction` retries only on `isTransactionConflictError` (`409 transaction_conflict`), which is distinct from `isUniqueViolationError`.
 - **Build tally IDs with `deriveTallyRowId`.** Concatenated raw IDs can exceed the 36-character `$id` limit.
+
+### 2.3 Void and restore (`PATCH /api/admin/cards`)
+
+One transaction: read the card and its stubs, then the votes, then the tallies those votes belong to; `planStubVoid` or `planStubRestore` and `planTallyChange` (`src/lib/cards/card-status-change.ts`) build one `stageOperations` call with a claim per stub written. Tally changes are relative (`increment`, `decrement` with `min: 0`), so votes for other cards are not overwritten. `npm run test:qa-fixes` covers the races with and without Appwrite's timestamp check. Policy: [security 2](../../rules/security.md#2-state-machines-and-atomic-single-redemption).
 
 ## 3. Registration single-bind lock (`src/app/api/registration/bind/route.ts`)
 
@@ -72,7 +76,7 @@ Signatures are in the source. What to know before using them:
 - **Writing:** use `buildIdempotencyReceiptRow` and add the row to the `stageOperations` batch. `stageIdempotencyReceipt` costs an extra round trip.
 - **Losing a race:** when `isIdempotencyDuplicateCommitError(error)` is true, call `resolveIdempotencyConflict` to return the winner's response.
 
-Receipts live in `itech2027-core.idempotency_logs` and are purged by the `cleanup-idempotency-sessions` function.
+Receipts live in `itech2027-core.idempotency_logs` and are purged by the `cleanup-idempotency-sessions` function. Stub claims (keys starting `stub-claim:`) share the table; they only matter while a transaction is open, so purging them is safe.
 
 ## 5. Verification
 

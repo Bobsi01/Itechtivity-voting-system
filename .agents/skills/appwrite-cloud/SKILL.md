@@ -50,7 +50,7 @@ Sequence numbers: `incrementRowColumn` on `sequence_counters` (row `pdf_batch_nu
 Browsers use only `NEXT_PUBLIC_APPWRITE_*` variables.
 
 1. **Strip metadata before parsing.** Run `stripAppwriteDocumentMetadata(response.payload)` before `Schema.safeParse(...)`; the `.strict()` schemas reject Appwrite `$*` fields.
-2. **Reuse the multiplexer.** `subscribeTo*` helpers share channels built with `Channel.tablesdb(databaseId).table(tableId).row().toString()` and close them after `UNSUBSCRIBE_DEFER_MS` to avoid StrictMode reconnect churn.
+2. **Reuse the multiplexer.** `subscribeTo*` helpers share channels built with `Channel.tablesdb(databaseId).table(tableId).row().toString()` and close them after `UNSUBSCRIBE_DEFER_MS` to avoid StrictMode reconnect churn. Screens that show vote totals also use `subscribeToCardStatusEvents`, because voiding or restoring a card changes totals without a vote event.
 3. **Always pair with polling and deduplication.** Venue Wi-Fi drops sockets silently; combine subscriptions with `createResilientPoller` and `createEventDeduplicator`.
 4. **Treat every payload as public.** Do not add fields another tenant should not see.
 5. **Filter on the server.** Pass `{ boothId }` to `subscribeToVoteEvents` on booth screens so a scanner receives only its own votes. This narrows delivery, not access: the rows stay public ([OI-1](../../README.md#open-issues)).
