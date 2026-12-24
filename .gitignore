@@ -16,3 +16,4 @@ cookies.txt
 .agents/teamwork/
 .agent-runs/
 scripts/stress-test-data.json
+public/uploads/
