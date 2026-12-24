@@ -157,7 +157,7 @@ async function main() {
   });
   assert.equal(card5List.rows[0]?.status, 'GENERATED');
   const rollbackVote = await request('/api/vote', cookies.get('ADMIN')!, voteBody(cards[4], crypto.randomUUID()), `rollback-vote-${suffix}`);
-  assert.equal(rollbackVote.status, 500);
+  assert.equal(rollbackVote.status, 404);
   const stub4List = await tablesDB.listRows<TicketStubRow>({
     databaseId,
     tableId: CORE_TABLES.TICKET_STUBS,
@@ -170,7 +170,7 @@ async function main() {
     queries: [Query.equal('idempotencyKey', `rollback-vote-${suffix}`), Query.limit(1)],
   });
   assert.equal(idempCount.total, 0);
-  console.log('PASS missing-card registration and foreign-key vote failure preserve inventory; failed vote creates no receipt');
+  console.log('PASS missing-card registration and unknown-booth vote preserve inventory; failed vote creates no receipt');
   assert.equal((await request('/api/vote', exhibitor, voteBody(cards[4], booth2.$id), `tenant-${suffix}`)).status, 403);
   const publicResult = await request('/api/cards/validate', '', { code: voted });
   assert.equal(publicResult.status, 200);
