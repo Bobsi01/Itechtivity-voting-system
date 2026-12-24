@@ -304,11 +304,14 @@ export async function DELETE(request: Request) {
     }
 
     const tablesDB = getTablesDB();
-    await tablesDB.deleteRow({
+    const programRow = {
       databaseId: getCoreDatabaseId(),
       tableId: CORE_TABLES.ACADEMIC_PROGRAMS,
       rowId: parsedId.data,
-    });
+    };
+    // Read first: after the delete nothing else can tell the audit entry which program it was
+    const { code, name } = await tablesDB.getRow<AcademicProgramRow>(programRow);
+    await tablesDB.deleteRow(programRow);
 
     const clientIp = getClientIp(request);
     await recordAuditLog({
@@ -321,9 +324,9 @@ export async function DELETE(request: Request) {
       summary: createHumanReadableSummary('ADMIN_PROGRAM_UPSERT', {
         actorName: session.fullName,
         actorRole: session.role,
-        details: `Deleted academic degree program record ID ${parsedId.data}`,
+        details: `Deleted academic degree program ${code} (${name})`,
       }),
-      details: { programId: parsedId.data, deleted: true },
+      details: { programId: parsedId.data, code, name, deleted: true },
       ipAddress: clientIp,
     });
 

@@ -16,6 +16,7 @@ import { staffButton } from "@/components/staff/staff-ui";
 import { describeApiError } from "@/lib/http/api-error";
 import { staffFetch } from "@/lib/http/staff-fetch";
 import { toast } from "sonner";
+import { getShortSummary } from "@/lib/audit/short-summary";
 import { subscribeToAuditEvents, subscribeToVoteEvents, createResilientPoller, createTrailingThrottle } from "@/lib/appwrite/client";
 
 export interface AuditLogItem {
@@ -29,150 +30,6 @@ export interface AuditLogItem {
   ipAddress: string;
   createdAt: string;
   details: unknown;
-}
-
-interface ParsedLogDetails {
-  email?: string;
-  attemptedEmail?: string;
-  boothCode?: string;
-  projectTitle?: string;
-  awardTitle?: string;
-  buyerName?: string;
-  cardCount?: number;
-  batchNumber?: number;
-  totalCards?: number;
-  cardSerial?: string;
-  code?: string;
-  reason?: string;
-  newUserEmail?: string;
-}
-
-function getShortSummary(log: AuditLogItem): string {
-
-  const details = (
-    typeof log.details === "object" && log.details !== null ? log.details : {}
-  ) as ParsedLogDetails;
-
-  switch (log.action) {
-    case "AUTH_LOGIN_SUCCESS": {
-      const email = details.email || log.actorEmail;
-      return email ? `Signed in: ${email}` : "Signed in successfully";
-    }
-
-    case "AUTH_LOGIN_FAILED": {
-      const email = details.attemptedEmail;
-      return email ? `Failed sign-in: ${email}` : "Failed sign-in attempt";
-    }
-
-    case "AUTH_LOGOUT":
-      return "Signed out of session";
-
-    case "VOTE_CAST": {
-      if (details.boothCode && details.awardTitle) {
-        return `${details.boothCode}, ${details.awardTitle}`;
-      }
-      const match = log.summary.match(/Exhibitor\s+([^\s(]+).*?for award\s+"([^"]+)"/i);
-      if (match) {
-        return `${match[1]}, ${match[2]}`;
-      }
-      return "Vote stub redeemed";
-    }
-
-    case "REGISTRATION_BIND": {
-      if (details.buyerName) {
-        const count = details.cardCount || 1;
-        return `${count} Card(s), ${details.buyerName}`;
-      }
-      const match = log.summary.match(/activated\s+(\d+\s+Bingo\s+Card\(s\)|\d+\s+Card[s]?)\s+(?:with.*?)?for\s+([^([.]+)/i);
-      if (match) {
-        const count = match[1].replace(/Bingo\s+/i, "");
-        return `${count}, ${match[2].trim()}`;
-      }
-      return "Card(s) activated";
-    }
-
-    case "PRODUCTION_GENERATE_BATCH": {
-      if (details.batchNumber) {
-        return `Batch #${details.batchNumber} (${details.totalCards ?? 0} Cards)`;
-      }
-      const match = log.summary.match(/Batch\s+#([0-9]+)/i);
-      if (match) {
-        return `Batch #${match[1]} generated`;
-      }
-      return "Production batch generated";
-    }
-
-    case "PRODUCTION_CALIBRATION":
-      return "Calibration sheet generated";
-
-    case "ADMIN_FREEZE_VOTING":
-      return "Global voting freeze paused scans";
-
-    case "ADMIN_UNFREEZE_VOTING":
-      return "Global voting freeze lifted";
-
-    case "ADMIN_LOCK_AWARDS":
-      return "Award configurations locked";
-
-    case "ADMIN_UNLOCK_AWARDS":
-      return "Award configurations unlocked";
-
-    case "ADMIN_UPDATE_AWARDS":
-      return "Updated award categories";
-
-    case "ADMIN_VOID_CARD": {
-      const serial = details.cardSerial;
-      return serial ? `Voided Card #${serial}` : "Voided Bingo Card";
-    }
-
-    case "ADMIN_RESTORE_CARD": {
-      const serial = details.cardSerial;
-      return serial ? `Restored Card #${serial}` : "Restored Bingo Card";
-    }
-
-    case "ADMIN_BOOTH_UPSERT": {
-      const code = details.code || details.boothCode;
-      return code ? `Configured booth ${code}` : "Booth configured";
-    }
-
-    // The logo is stored before the booth is saved, so the entry cannot name the booth
-    case "ADMIN_BOOTH_LOGO_UPLOAD":
-      return "Uploaded a booth logo";
-
-    case "ADMIN_PROGRAM_UPSERT":
-      return "Degree programs updated";
-
-    case "ADMIN_EXPORT_CSV":
-      return "Certified CSV data exported";
-
-    case "EXHIBITOR_BOOTH_UPDATE": {
-      const code = details.code || details.boothCode;
-      return code ? `Exhibitor updated booth ${code}` : "Exhibitor updated booth";
-    }
-
-    case "EXHIBITOR_COEXHIBITOR_CREATE": {
-      const email = details.newUserEmail || details.email;
-      return email ? `Added co-exhibitor: ${email}` : "Added co-exhibitor";
-    }
-
-    case "ADMIN_BOOTH_MEMBER_REMOVE":
-      return details.email ? `Removed booth account: ${details.email}` : "Removed a booth account";
-
-    default: {
-      let cleaned = log.summary;
-      const prefix = `${log.actorName} (${log.actorRole})`;
-      if (cleaned.startsWith(prefix)) {
-        cleaned = cleaned.slice(prefix.length).trim();
-      } else if (cleaned.startsWith(log.actorName)) {
-        cleaned = cleaned.slice(log.actorName.length).trim();
-      }
-
-      if (cleaned.length > 55) {
-        return `${cleaned.slice(0, 52)}...`;
-      }
-      return cleaned || log.action;
-    }
-  }
 }
 
 function formatTimestampCompact(dateString: string): string {
@@ -580,7 +437,7 @@ export function AuditTrailCard() {
                       {getResourceLabel(selectedLog.resource)}
                     </span>
                   </div>
-                  <h3 ref={detailHeadingRef} tabIndex={-1} className="break-all text-base font-semibold text-neutral-900 focus:outline-none">
+                  <h3 ref={detailHeadingRef} tabIndex={-1} className="break-words text-base font-semibold text-neutral-900 focus:outline-none">
                     {getShortSummary(selectedLog)}
                   </h3>
                 </div>

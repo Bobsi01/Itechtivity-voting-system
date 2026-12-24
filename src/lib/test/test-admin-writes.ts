@@ -11,7 +11,7 @@ const { getTablesDB, CORE_TABLES } = require('../db/tablesdb') as typeof import(
 const { signSession } = require('../auth/session') as typeof import('../auth/session');
 const { POST: saveBooth } = require('../../app/api/admin/booths/route') as typeof import('../../app/api/admin/booths/route');
 const { POST: saveConfig } = require('../../app/api/admin/config/route') as typeof import('../../app/api/admin/config/route');
-const { POST: addProgram, PATCH: editProgram } = require('../../app/api/admin/programs/route') as typeof import('../../app/api/admin/programs/route');
+const { POST: addProgram, PATCH: editProgram, DELETE: removeProgram } = require('../../app/api/admin/programs/route') as typeof import('../../app/api/admin/programs/route');
 
 const account = {
   $id: 'user-admin-writes',
@@ -75,8 +75,18 @@ function recordWrite(method: string) {
 }
 
 const tablesDB = getTablesDB();
-mock.method(tablesDB, 'getRow', async (params: { tableId: string }) =>
-  params.tableId === CORE_TABLES.USERS ? account : { $id: 'singleton', isAwardsLocked: false, isVotingOpen: true, isRegistrationOpen: true });
+mock.method(tablesDB, 'getRow', async (params: { tableId: string; rowId: string }) => {
+  if (params.tableId === CORE_TABLES.USERS) return account;
+  if (params.tableId === CORE_TABLES.ACADEMIC_PROGRAMS) {
+    const program = programs.find((row) => row.$id === params.rowId);
+    if (program) return program;
+  }
+  return { $id: 'singleton', isAwardsLocked: false, isVotingOpen: true, isRegistrationOpen: true };
+});
+mock.method(tablesDB, 'deleteRow', async (params: { tableId: string }) => {
+  writes.push({ method: 'delete', tableId: params.tableId, data: {} });
+  return {};
+});
 mock.method(tablesDB, 'listRows', async (params: { tableId: string; queries?: string[] }) => ({ total: 0, rows: listFor(params.tableId, params.queries ?? []) }));
 mock.method(tablesDB, 'createTransaction', async () => ({ $id: 'tx-admin' }));
 mock.method(tablesDB, 'updateTransaction', async () => ({ $id: 'tx-admin' }));
@@ -186,6 +196,23 @@ async function testProgramNames(): Promise<void> {
   console.log('PASS programs: a repeated name is refused on add and rename.');
 }
 
+async function testProgramRemoval(): Promise<void> {
+
+  writes = [];
+  const removed = await removeProgram(new Request('http://localhost/api/admin/programs?id=program-it', { method: 'DELETE' }));
+  assert.equal(removed.status, 200);
+  const audit = writes.find((write) => write.tableId === CORE_TABLES.AUDIT_LOGS);
+  assert.deepEqual(JSON.parse(String(audit?.data.details)), {
+    programId: 'program-it',
+    code: 'BSIT',
+    name: 'BS in Information Technology',
+    deleted: true,
+  });
+  assert.ok(String(audit?.data.summary).includes('BSIT (BS in Information Technology)'), 'the entry names the removed program');
+
+  console.log('PASS programs: the audit entry names the removed program.');
+}
+
 async function testAwardTitles(): Promise<void> {
 
   const duplicate = await post(saveConfig, { awardUpdates: [{ slotNumber: 2, title: ' award  1 ' }] });
@@ -206,6 +233,7 @@ async function testAwardTitles(): Promise<void> {
 testBooths()
   .then(testSharedTable)
   .then(testProgramNames)
+  .then(testProgramRemoval)
   .then(testAwardTitles)
   .then(() => process.exit(0))
   .catch((error: unknown) => {
