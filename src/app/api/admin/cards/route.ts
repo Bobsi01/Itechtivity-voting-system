@@ -388,7 +388,8 @@ export async function PATCH(request: Request) {
 
       await stageOperations(tx, [
         ...plan.operations,
-        ...(action === 'RESTORE' ? [buildCardClaimOperation(currentCard)] : []),
+        // A repeated void that read the card early and its stubs late has no stub left to claim.
+        buildCardClaimOperation(currentCard),
         { action: 'update', tableId: CORE_TABLES.BINGO_CARDS, rowId: cardId, data: { status: newStatus } },
         ...planTallyChange(plan.movedVotes, tallyList?.rows ?? [], action === 'VOID' ? 'remove' : 'putBack'),
         { action: 'create', tableId: CORE_TABLES.AUDIT_LOGS, rowId: auditRow.rowId, data: auditRow.data },

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mock } from 'node:test';
 import { TablesDB } from 'node-appwrite';
 
@@ -38,6 +39,9 @@ let transactions = new Map<string, Transaction>();
 let commits: Operation[][] = [];
 let broadcasts: string[] = [];
 let sessionRole: 'ADMIN' | 'EXHIBITOR' = 'ADMIN';
+// A vote races an administrator's void, so the booth's request carries its own session.
+const boothRequest = new AsyncLocalStorage<'EXHIBITOR'>();
+const currentRole = () => boothRequest.getStore() ?? sessionRole;
 
 // Appwrite rejects a write to a row changed after the transaction began. Turning this off leaves
 // only unique row IDs, which is what is left when that check misses a commit still in progress.
@@ -129,19 +133,27 @@ async function later<T>(result: () => T): Promise<T> {
 }
 
 const account = () => ({
-  $id: `user-${sessionRole}`,
+  $id: `user-${currentRole()}`,
   $updatedAt: '2026-12-10T00:00:00.000Z',
-  email: `${sessionRole.toLowerCase()}@example.test`,
+  email: `${currentRole().toLowerCase()}@example.test`,
   fullName: 'Card Void Tester',
-  role: sessionRole,
-  boothId: sessionRole === 'EXHIBITOR' ? BOOTHS[0] : null,
+  role: currentRole(),
+  boothId: currentRole() === 'EXHIBITOR' ? BOOTHS[0] : null,
 });
+
+// One card read answered from before another request's commit, as when the card and its stubs are read around it.
+let staleCard: Row | null = null;
 
 const tablesDB = getTablesDB();
 const spies = [
   mock.method(tablesDB, 'getRow', (params: { tableId: string; rowId: string }) => later(() => {
 
     if (params.tableId === CORE_TABLES.USERS && params.rowId === account().$id) return account();
+    if (staleCard?.$id === params.rowId) {
+      const row = staleCard;
+      staleCard = null;
+      return row;
+    }
     const row = table(params.tableId).get(params.rowId);
     return row ? { ...row } : fail(404, 'row_not_found');
   })),
@@ -291,7 +303,7 @@ async function testVoidAndRestore(): Promise<void> {
     assert.equal(tallyFor('booth-a', 3), 0);
     assert.deepEqual(statuses('card-1'), all('VOID'));
     assert.equal(commits.length, 1, 'one transaction holds the whole void');
-    assert.ok(commits[0].length <= 20, `a void stages at most 20 operations, staged ${commits[0].length}`);
+    assert.ok(commits[0].length <= 21, `a void stages at most 21 operations, staged ${commits[0].length}`);
     assert.equal((await change('card-1', 'RESTORE')).voteCount, 6);
     assert.deepEqual(totals(), [5, 3]);
     assert.deepEqual(statuses('card-1'), all('REDEEMED'));
@@ -359,17 +371,16 @@ function raceCommits(isFirst: (transaction: Transaction) => boolean): void {
 
 function vote(card: string, slot: number): Promise<Response> {
 
-  sessionRole = 'ADMIN';
-  rateLimiter.reset(`vote-input:${account().$id}:${account().$updatedAt}`);
-  rateLimiter.reset('vote:127.0.0.1');
-  return castVote(new Request('http://localhost/api/vote', {
+  rateLimiter.reset('vote-input:user-EXHIBITOR:2026-12-10T00:00:00.000Z');
+  rateLimiter.reset('vote:booth-a');
+  return boothRequest.run('EXHIBITOR', () => castVote(new Request('http://localhost/api/vote', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'idempotency-key': `race-${tick()}` },
     body: JSON.stringify({
       qrPayload: encodeStubPayload(`${serialOf(card)}-S${slot}`, slot, process.env.EVENT_HMAC_SECRET as string),
       boothId: 'booth-a',
     }),
-  }));
+  })));
 }
 
 const isVoteCommit = (transaction: Transaction) =>
@@ -409,6 +420,15 @@ async function testRaces(isChecked: boolean): Promise<void> {
   assert.deepEqual(restores.map((result) => result.changed).sort(), [false, true], `two restores ${mode} the check`);
   assert.deepEqual(totals(), [2, 2], 'two restores add once');
   assert.equal(auditSummaries().length, 2);
+
+  seed();
+  addCard('card-1', ['booth-a']);
+  detectsStaleWrites = false;
+  const cardBeforeVoid = { ...table(CORE_TABLES.BINGO_CARDS).get('card-1') } as Row;
+  assert.equal((await change('card-1', 'VOID')).changed, true);
+  staleCard = cardBeforeVoid;
+  assert.equal((await change('card-1', 'VOID')).changed, false, 'a void that read the card early and its stubs late');
+  assert.equal(auditSummaries().length, 1, 'and it writes no second audit entry');
   console.log(`PASS races ${mode} Appwrite's timestamp check: vote against void, two voids, two restores.`);
 }
 
