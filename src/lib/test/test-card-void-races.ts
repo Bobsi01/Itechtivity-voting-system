@@ -27,6 +27,7 @@ import { encodeStubPayload, getVerifiedHmacSecret } from '@/lib/crypto/stub-toke
 import { rateLimiter } from '@/lib/security/rate-limiter';
 import { POST as postVote } from '@/app/api/vote/route';
 import { PATCH as patchCard } from '@/app/api/admin/cards/route';
+import { POST as postRefund } from '@/app/api/admin/cards/refund/route';
 
 // Proves against a real TablesDB what the fake transactions in test-card-void.ts can only model:
 // how Appwrite resolves votes, voids and restores that commit at the same moment.
@@ -40,8 +41,10 @@ const runId = Date.now().toString(36);
 const startedAt = new Date().toISOString();
 const boothId = `qa-void-${runId}`;
 const batchId = `qa-void-batch-${runId}`;
+const saleId = `qa-void-sale-${runId}`;
 
 let sessionToken = '';
+let adminId = '';
 let awards: AwardRow[] = [];
 const cardIds: string[] = [];
 
@@ -74,7 +77,7 @@ async function createSoldCards(count: number, label: string): Promise<CardFixtur
       cardSerial: card.serial,
       masterQrHash: `MASTER:${card.serial}`,
       pdfBatchId: batchId,
-      transactionId: `qa-void-sale-${runId}`,
+      transactionId: saleId,
       status: CardStatus.ACTIVATED,
     })),
   });
@@ -271,6 +274,50 @@ async function testRepeatedChanges(): Promise<void> {
   console.log('PASS the same void or restore sent twice at once takes effect once and is audited once.');
 }
 
+async function refundCard(card: CardFixture): Promise<{ status: number; changed?: boolean; error?: string }> {
+
+  const response = await postRefund(new Request('http://localhost/api/admin/cards/refund', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cardId: card.id }),
+  }));
+  const body = await response.json() as { changed?: boolean; error?: string };
+  return { status: response.status, ...body };
+}
+
+async function testRefundAgainstRestore(): Promise<void> {
+
+  const cards = await createSoldCards(24, 'REFUND');
+  await tablesDB.createRow({
+    databaseId, tableId: CORE_TABLES.REGISTRATION_TRANSACTIONS, rowId: saleId,
+    data: { buyerName: '[QA-TEST] Refund', buyerType: 'VISITOR', processedByUserId: adminId, quantityBought: cards.length, paymentMethod: 'CASH', amountPaid: cards.length * 50 },
+  });
+
+  let refundedCount = 0;
+  await runInGroups(cards, async (card, index) => {
+    assert.equal((await changeCard(card, 'VOID')).status, 200);
+    // A restore reads more rows than a refund, so most rounds hold the refund back
+    const lead = 100 - (index % 6) * 100;
+    const [refund, repeat, restore] = await Promise.all([
+      pause(Math.max(0, -lead)).then(() => refundCard(card)),
+      pause(Math.max(0, -lead)).then(() => refundCard(card)),
+      pause(Math.max(0, lead)).then(() => changeCard(card, 'RESTORE')),
+    ]);
+    const label = `${card.serial}: ${JSON.stringify({ refund, repeat, restore })}`;
+    assert.ok([refund, repeat, restore].every((result) => result.status === 200 || result.status === 409), label);
+
+    const row = await tablesDB.getRow<BingoCardRow>({ databaseId, tableId: CORE_TABLES.BINGO_CARDS, rowId: card.id });
+    const isRefunded = row.refundedAmount === 50;
+    assert.equal(row.status, isRefunded ? CardStatus.VOID : CardStatus.ACTIVATED, `refunded or working, never both: ${label}`);
+    assert.equal(restore.status, isRefunded ? 409 : 200, label);
+    assert.equal([refund, repeat].filter((result) => result.changed).length, isRefunded ? 1 : 0, `one refund at most: ${label}`);
+    if (isRefunded) refundedCount += 1;
+  });
+  assert.ok(refundedCount > 0 && refundedCount < cards.length, `both orders must happen, refunded ${refundedCount}`);
+  await assertTalliesMatchCountedStubs('after the refunds');
+  console.log(`PASS ${cards.length} double refunds racing a restore: ${refundedCount} refunded once, ${cards.length - refundedCount} restored, never both.`);
+}
+
 async function removeOwnRows(): Promise<void> {
 
   const remove = (tableId: string, queries: string[]) => tablesDB.deleteRows({ databaseId, tableId, queries });
@@ -281,6 +328,7 @@ async function removeOwnRows(): Promise<void> {
     await remove(CORE_TABLES.TICKET_STUBS, [Query.equal('bingoCardId', ids)]);
     await remove(CORE_TABLES.BINGO_CARDS, [Query.equal('$id', ids)]);
   }
+  await remove(CORE_TABLES.REGISTRATION_TRANSACTIONS, [Query.equal('$id', saleId)]);
   await remove(CORE_TABLES.PDF_BATCHES, [Query.equal('$id', batchId)]);
   await remove(CORE_TABLES.BOOTHS, [Query.equal('$id', boothId)]);
   await remove(CORE_TABLES.IDEMPOTENCY_LOGS, [Query.greaterThanEqual('$createdAt', startedAt)]);
@@ -299,6 +347,7 @@ async function main(): Promise<void> {
   assert.ok(admin && config, 'seed the local database first');
   assert.equal(awardRows.length, 6, 'six active awards are needed');
   awards = awardRows;
+  adminId = admin.$id;
   sessionToken = signSession({
     userId: admin.$id, email: admin.email, fullName: admin.fullName, role: admin.role, boothId: admin.boothId, accountVersion: admin.$updatedAt,
   });
@@ -316,6 +365,7 @@ async function main(): Promise<void> {
     await testRelativeTallyChanges();
     await testVoteAgainstVoid();
     await testRepeatedChanges();
+    await testRefundAgainstRestore();
   } finally {
     await setVoting(config.isVotingOpen);
     await removeOwnRows();

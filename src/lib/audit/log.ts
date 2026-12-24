@@ -183,6 +183,9 @@ export function createHumanReadableSummary(
     case 'ADMIN_RESTORE_CARD':
       return `${actor} restored voided Bingo Card #${data.cardSerial || 'N/A'}. Votes put back in the results: ${data.voteCount ?? 0}.`;
 
+    case 'ADMIN_REFUND_CARD':
+      return `${actor} refunded PHP ${data.amount ?? 0} (${data.paymentMethod ?? 'payment'}) for voided Bingo Card #${data.cardSerial || 'N/A'}, sold to ${data.buyerName || 'a buyer'}.`;
+
     case 'ADMIN_BOOTH_UPSERT':
       return `${actor} updated booth configuration for ${data.boothCode || 'Booth'} (${data.projectTitle || ''}).`;
 

@@ -608,8 +608,8 @@ export function LiveLeaderboard() {
               {stats.counts.voidedSoldCards > 0 && (
                 <p className="text-sm text-neutral-700">
                   {stats.counts.voidedSoldCards === 1
-                    ? "Attendance and money still include 1 voided card. Cards sold leaves it out."
-                    : `Attendance and money still include ${stats.counts.voidedSoldCards} voided cards. Cards sold leaves them out.`}
+                    ? "Attendance still includes 1 voided card, and money does until it is refunded. Cards sold leaves it out."
+                    : `Attendance still includes ${stats.counts.voidedSoldCards} voided cards, and money does until they are refunded. Cards sold leaves them out.`}
                 </p>
               )}
 

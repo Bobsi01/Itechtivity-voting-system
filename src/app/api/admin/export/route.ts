@@ -19,7 +19,7 @@ import {
 import { getCurrentUser } from '@/lib/auth/session';
 import { rankByVotes } from '@/lib/awards/standings';
 import { buildCsv } from '@/lib/export/csv';
-import { formatPaymentMethod } from '@/lib/registration/payment';
+import { formatPaymentMethod, sumRefundsBySale } from '@/lib/registration/payment';
 import { recordAuditLog, createHumanReadableSummary } from '@/lib/audit/log';
 import { formatFileTimestamp } from '@/lib/export/file-timestamp';
 import { rateLimiter, getClientIp } from '@/lib/security/rate-limiter';
@@ -197,15 +197,18 @@ export async function GET(request: Request) {
       listAllRows<UserRow>(CORE_TABLES.USERS),
       listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [
         Query.equal('status', CardStatus.VOID),
-        Query.select(['$id', 'cardSerial', 'transactionId']),
+        Query.isNotNull('transactionId'),
       ]),
     ]);
 
     const userMap = new Map(users.map((u) => [u.$id, u]));
-    const voidedSerialsBySale = new Map<string, string[]>();
+    const refundsBySale = sumRefundsBySale(voidedCards);
+    const listSerials = (saleId: string, isIncluded: (card: BingoCardRow) => boolean) =>
+      (voidedCardsBySale.get(saleId) ?? []).filter(isIncluded).map((card) => card.cardSerial).sort().join(', ');
+    const voidedCardsBySale = new Map<string, BingoCardRow[]>();
     for (const card of voidedCards) {
       if (!card.transactionId) continue;
-      voidedSerialsBySale.set(card.transactionId, [...(voidedSerialsBySale.get(card.transactionId) ?? []), card.cardSerial]);
+      voidedCardsBySale.set(card.transactionId, [...(voidedCardsBySale.get(card.transactionId) ?? []), card]);
     }
 
     const headerRow = [
@@ -224,6 +227,8 @@ export async function GET(request: Request) {
       'Payment Method',
       'Amount Paid (PHP)',
       'Voided Card Serials',
+      'Refunded Card Serials',
+      'Amount Refunded (PHP)',
     ];
 
     const rows = transactions.map((t) => {
@@ -244,7 +249,9 @@ export async function GET(request: Request) {
         clerk?.fullName || '',
         formatPaymentMethod(t.paymentMethod),
         t.amountPaid ?? 'Not recorded',
-        voidedSerialsBySale.get(t.$id)?.sort().join(', ') ?? '',
+        listSerials(t.$id, () => true),
+        listSerials(t.$id, (card) => Boolean(card.refundedAmount)),
+        refundsBySale.get(t.$id) ?? 0,
       ];
     });
 

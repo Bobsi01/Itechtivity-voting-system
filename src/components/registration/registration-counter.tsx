@@ -62,6 +62,7 @@ interface RecentTxItem {
   quantityBought: number;
   paymentMethod: PaymentMethod | null;
   amountPaid: number | null;
+  amountRefunded?: number;
   createdAt: string;
   cards?: Array<{ cardSerial: string }>;
 }
@@ -590,6 +591,11 @@ export function RegistrationCounter() {
           </div>
         ))}
       </dl>
+      {deskSummary && deskSummary.today.refunded > 0 && (
+        <p className="text-sm text-neutral-700">
+          Cash and GCash are after {formatAmountPaid(deskSummary.today.refunded)} in refunds.
+        </p>
+      )}
 
       {/* 2-Column Responsive Layout for Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -1271,6 +1277,12 @@ export function RegistrationCounter() {
                 <span>Amount Paid:</span>{" "}
                 <strong className="font-bold tabular-nums text-neutral-900">{formatAmountPaid(selectedTxDetails.amountPaid)}</strong>
               </div>
+              {selectedTxDetails.amountRefunded ? (
+                <div className="flex justify-between items-center gap-2 text-xs">
+                  <span>Refunded:</span>{" "}
+                  <strong className="font-bold tabular-nums text-neutral-900">{formatAmountPaid(selectedTxDetails.amountRefunded)}</strong>
+                </div>
+              ) : null}
               <div className="flex justify-between items-center gap-2 text-xs">
                 <span>Timestamp:</span>{" "}
                 <span className="tabular-nums select-text">{new Date(selectedTxDetails.createdAt).toLocaleString()}</span>

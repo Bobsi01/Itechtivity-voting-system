@@ -3,6 +3,7 @@ import { Query } from 'node-appwrite';
 import { z } from 'zod';
 import { readBoundedJson, RequestBodyError } from '@/lib/security/request-body';
 import {
+  buildCardClaimOperation,
   CardStatus,
   CORE_TABLES,
   deriveTallyRowId,
@@ -232,6 +233,7 @@ export async function GET(request: Request) {
         status: card.status,
         pdfBatchId: card.pdfBatchId,
         activatedAt: card.activatedAt,
+        refundedAmount: card.refundedAmount ?? null,
         createdAt: card.$createdAt,
         updatedAt: card.$updatedAt,
         transaction: transactionRow
@@ -244,6 +246,7 @@ export async function GET(request: Request) {
               yearAndSection: transactionRow.yearAndSection,
               affiliation: transactionRow.affiliation,
               contactInfo: transactionRow.contactInfo,
+              quantityBought: transactionRow.quantityBought,
               paymentMethod: transactionRow.paymentMethod,
               amountPaid: transactionRow.amountPaid,
               createdAt: transactionRow.$createdAt,
@@ -327,6 +330,11 @@ export async function PATCH(request: Request) {
         };
       }
 
+      // The buyer has the money back, so the card must not work again.
+      if (action === 'RESTORE' && currentCard.refundedAmount) {
+        return { kind: 'refunded' as const };
+      }
+
       const stubs = stubList.rows;
       const voteList = stubs.length > 0
         ? await tx.tablesDB.listRows<VoteRow>({
@@ -380,6 +388,7 @@ export async function PATCH(request: Request) {
 
       await stageOperations(tx, [
         ...plan.operations,
+        ...(action === 'RESTORE' ? [buildCardClaimOperation(currentCard)] : []),
         { action: 'update', tableId: CORE_TABLES.BINGO_CARDS, rowId: cardId, data: { status: newStatus } },
         ...planTallyChange(plan.movedVotes, tallyList?.rows ?? [], action === 'VOID' ? 'remove' : 'putBack'),
         { action: 'create', tableId: CORE_TABLES.AUDIT_LOGS, rowId: auditRow.rowId, data: auditRow.data },
@@ -396,6 +405,13 @@ export async function PATCH(request: Request) {
       return NextResponse.json(
         { success: false, error: 'CARD_NOT_FOUND' },
         { status: 404 }
+      );
+    }
+
+    if (outcome.kind === 'refunded') {
+      return NextResponse.json(
+        { success: false, error: 'CARD_REFUNDED', message: 'This card was refunded, so it cannot be restored. Sell the buyer another card.' },
+        { status: 409 }
       );
     }
 

@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   CircleDashed,
   AlertCircle,
+  Banknote,
   Maximize2,
   X,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import {
   describeStillCounted,
   describeStudentNumber,
   describeVoidWarning,
+  getRefundOffer,
 } from "@/lib/cards/card-inspector-view";
 import { getBoothCode } from "@/lib/pdf/booth-grid";
 import { formatAmountPaid, formatPaymentMethod, type PaymentMethod } from "@/lib/registration/payment";
@@ -70,9 +72,11 @@ interface InspectedCardRecord {
   cardSerial: string;
   status: "GENERATED" | "ACTIVATED" | "VOID";
   activatedAt: string | null;
+  refundedAmount: number | null;
   createdAt: string;
   transaction: {
     id: string;
+    quantityBought: number;
     buyerName: string;
     buyerType: string;
     studentNumber: string | null;
@@ -640,6 +644,7 @@ export function CardInspectorCard({
   const [isMutating, setIsMutating] = useState<boolean>(false);
   const [showVoidConfirm, setShowVoidConfirm] = useState<boolean>(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState<boolean>(false);
+  const [showRefundConfirm, setShowRefundConfirm] = useState<boolean>(false);
   const [isPreviewExpandedModalOpen, setIsPreviewExpandedModalOpen] = useState<boolean>(false);
 
   const fetchCardBySerial = useCallback(async (targetSerial: string) => {
@@ -753,6 +758,38 @@ export function CardInspectorCard({
     }
   };
 
+  const handleRefund = async () => {
+
+    if (!inspectedCard) return;
+    setIsMutating(true);
+
+    try {
+      const res = await staffFetch("/api/admin/cards/refund", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardId: inspectedCard.id }),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        toast.success(data.changed
+          ? `Refund of ${formatAmountPaid(data.amount)} recorded for card ${inspectedCard.cardSerial}.`
+          : `Card ${inspectedCard.cardSerial} was already refunded.`);
+        onStatusChanged?.();
+      } else {
+        toast.error(describeApiError(res.status, data, "The refund was not recorded. Try again.", res.headers.get("Retry-After")));
+      }
+      await fetchCardBySerial(inspectedCard.cardSerial);
+    } catch (err) {
+      console.warn("Failed to refund a card:", err);
+      toast.error("No connection. Inspect the card again to see if the refund was recorded.");
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const refundOffer = inspectedCard ? getRefundOffer(inspectedCard) : 0;
+  const refundMethod = inspectedCard?.transaction?.paymentMethod === "GCASH" ? "GCash" : "cash";
   const voteCounts = countCardVotes(inspectedCard?.stubs ?? []);
   const isCardVoid = inspectedCard?.status === "VOID";
   const hasSetAsideVotes = voteCounts.setAside > 0;
@@ -844,9 +881,28 @@ export function CardInspectorCard({
             {isCardVoid && voteCounts.counted > 0 && (
               <p className="text-sm text-neutral-900">{describeStillCounted(voteCounts.counted)}</p>
             )}
+            {inspectedCard.refundedAmount ? (
+              <p className="text-sm text-neutral-900">
+                Refunded {formatAmountPaid(inspectedCard.refundedAmount)}. This card cannot be restored.
+              </p>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            {refundOffer > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRefundConfirm(true);
+                  void rereadInspectedCard();
+                }}
+                disabled={isMutating}
+                className={staffButton.secondary}
+              >
+                <Banknote aria-hidden="true" />
+                <span>Refund {formatAmountPaid(refundOffer)}</span>
+              </button>
+            )}
             {inspectedCard.status !== "VOID" ? (
               <button
                 type="button"
@@ -860,7 +916,7 @@ export function CardInspectorCard({
                 <ShieldAlert aria-hidden="true" />
                 <span>Void card</span>
               </button>
-            ) : (
+            ) : !inspectedCard.refundedAmount && (
               <button
                 type="button"
                 onClick={() => {
@@ -1203,6 +1259,24 @@ export function CardInspectorCard({
         onConfirm={() => {
           setShowRestoreConfirm(false);
           void handleToggleCardVoidStatus("RESTORE");
+        }}
+      />
+      <ConfirmDialog
+        isOpen={showRefundConfirm && refundOffer > 0}
+        title={`Refund ${formatAmountPaid(refundOffer)}?`}
+        body={
+          <>
+            Give the buyer {formatAmountPaid(refundOffer)} in {refundMethod} yourself. This only records it for card{" "}
+            <strong className="select-text font-mono text-neutral-900">{inspectedCard?.cardSerial}</strong> and takes it out of the desk total.
+            It cannot be undone, and the card can no longer be restored.
+          </>
+        }
+        confirmLabel="Record refund"
+        isBusy={isMutating}
+        onCancel={() => setShowRefundConfirm(false)}
+        onConfirm={() => {
+          setShowRefundConfirm(false);
+          void handleRefund();
         }}
       />
       <ConfirmDialog

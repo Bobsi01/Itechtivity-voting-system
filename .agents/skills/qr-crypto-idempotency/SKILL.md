@@ -57,7 +57,7 @@ The working code is the POST handler in `src/app/api/vote/route.ts`; read it ins
 
 ### 2.3 Void and restore (`PATCH /api/admin/cards`)
 
-One transaction: read the card and its stubs, then the votes, then the tallies those votes belong to; `planStubVoid` or `planStubRestore` and `planTallyChange` (`src/lib/cards/card-status-change.ts`) build one `stageOperations` call with a claim per stub written. Tally changes are relative (`increment`, `decrement` with `min: 0`), so votes for other cards are not overwritten. `npm run test:qa-fixes` covers the races with and without Appwrite's timestamp check. Policy: [security 2](../../rules/security.md#2-state-machines-and-atomic-single-redemption).
+One transaction: read the card and its stubs, then the votes, then the tallies those votes belong to; `planStubVoid` or `planStubRestore` and `planTallyChange` (`src/lib/cards/card-status-change.ts`) build one `stageOperations` call with a claim per stub written. Tally changes are relative (`increment`, `decrement` with `min: 0`), so votes for other cards are not overwritten. Restore also claims the card row, because a refund (`POST /api/admin/cards/refund`) does, and a refunded card must stay void. `npm run test:qa-fixes` covers the races with and without Appwrite's timestamp check. Policy: [security 2](../../rules/security.md#2-state-machines-and-atomic-single-redemption).
 
 ## 3. Registration single-bind lock (`src/app/api/registration/bind/route.ts`)
 

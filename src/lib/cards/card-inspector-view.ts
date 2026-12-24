@@ -1,5 +1,7 @@
 /** Wording and tallying for the admin card inspector, kept apart so it can be tested without a browser. */
 
+import { refundableAmount, type PaymentMethod } from '@/lib/registration/payment';
+
 export interface InspectedVoteStub {
   status: 'INACTIVE' | 'ACTIVATED' | 'REDEEMED' | 'VOID';
   vote: object | null;
@@ -22,7 +24,25 @@ export function describeVoidWarning(countedVotes: number, isSold: boolean): stri
     ? `Its ${describeVotes(countedVotes)} will no longer count.`
     : 'It has no votes to remove.';
 
-  return `and its stubs stop working right away. ${votes}${isSold ? ' The payment record stays.' : ''} You can restore it later.`;
+  return `and its stubs stop working right away. ${votes}${isSold ? ' The payment stays recorded until you refund it.' : ''} You can restore it later.`;
+}
+
+interface RefundableCard {
+  status: string;
+  refundedAmount?: number | null;
+  transaction: { quantityBought: number; paymentMethod?: PaymentMethod | null; amountPaid?: number | null } | null;
+}
+
+/** Pesos the admin can still give back for this card, or 0 when a refund is not possible. */
+export function getRefundOffer({ status, refundedAmount, transaction }: RefundableCard): number {
+
+  if (status !== 'VOID' || refundedAmount || !transaction) return 0;
+
+  return refundableAmount({
+    quantityBought: transaction.quantityBought,
+    paymentMethod: transaction.paymentMethod ?? null,
+    amountPaid: transaction.amountPaid ?? null,
+  });
 }
 
 export function describeRestoreWarning(setAsideVotes: number): string {

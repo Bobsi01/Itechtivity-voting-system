@@ -155,6 +155,8 @@ export interface BingoCardRow extends Models.Row {
   status: CardStatus;
   pdfBatchId: string | null;
   activatedAt: string | null;
+  /** Whole pesos given back for this voided card. Missing until the column is set up. */
+  refundedAmount?: number | null;
 }
 
 export interface CardActivationRow extends Models.Row {
@@ -438,6 +440,12 @@ export function buildStubClaimOperation(stub: Pick<TicketStubRow, '$id' | '$upda
 export function buildUserClaimOperation(user: Pick<UserRow, '$id' | '$updatedAt'>): StagedOperation {
 
   return buildRowClaimOperation('user-claim', user);
+}
+
+/** The same guard for a voided card, between refunding it and restoring it. */
+export function buildCardClaimOperation(card: Pick<BingoCardRow, '$id' | '$updatedAt'>): StagedOperation {
+
+  return buildRowClaimOperation('card-claim', card);
 }
 
 function buildRowClaimOperation(scope: string, row: { $id: string; $updatedAt: string }): StagedOperation {

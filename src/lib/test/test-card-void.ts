@@ -13,10 +13,12 @@ const { getTablesDB, deriveTallyRowId, CORE_TABLES } = require('../db/tablesdb')
 const { signSession } = require('../auth/session') as typeof import('../auth/session');
 const { encodeStubPayload } = require('../crypto/stub-tokens') as typeof import('../crypto/stub-tokens');
 const { rateLimiter } = require('../security/rate-limiter') as typeof import('../security/rate-limiter');
-const { countCardVotes, describeBoothStamp, describeRestoreWarning, describeStatusChange, describeStudentNumber, describeVoidWarning } =
+const { countCardVotes, describeBoothStamp, describeRestoreWarning, describeStatusChange, describeStudentNumber, describeVoidWarning, getRefundOffer } =
   require('../cards/card-inspector-view') as typeof import('../cards/card-inspector-view');
 const { formatFileTimestamp } = require('../export/file-timestamp') as typeof import('../export/file-timestamp');
 const { PATCH, GET: inspectCard } = require('../../app/api/admin/cards/route') as typeof import('../../app/api/admin/cards/route');
+const { POST: refundCard } = require('../../app/api/admin/cards/refund/route') as typeof import('../../app/api/admin/cards/refund/route');
+const { GET: readDeskSummary } = require('../../app/api/registration/summary/route') as typeof import('../../app/api/registration/summary/route');
 const { POST: castVote } = require('../../app/api/vote/route') as typeof import('../../app/api/vote/route');
 const { GET: readBooths } = require('../../app/api/booths/route') as typeof import('../../app/api/booths/route');
 const { GET: readHistory } = require('../../app/api/history/route') as typeof import('../../app/api/history/route');
@@ -467,9 +469,9 @@ async function testListsAndExports(): Promise<void> {
   assert.match(votes.fileName, /-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.csv/);
 
   const registrations = await download('registrations');
-  assert.ok(registrations.lines[0].endsWith('"Amount Paid (PHP)","Voided Card Serials"'));
-  assert.ok(registrations.lines.some((line) => line.endsWith(`"${serialOf('card-1')}"`)));
-  assert.ok(registrations.lines.some((line) => line.endsWith('"Not recorded",""')));
+  assert.ok(registrations.lines[0].endsWith('"Amount Paid (PHP)","Voided Card Serials","Refunded Card Serials","Amount Refunded (PHP)"'));
+  assert.ok(registrations.lines.some((line) => line.endsWith(`"${serialOf('card-1')}","","0"`)));
+  assert.ok(registrations.lines.some((line) => line.endsWith('"Not recorded","","","0"')));
 
   assert.ok((await download('audit')).lines[0].startsWith('"Timestamp (UTC)",'));
   assert.equal(formatFileTimestamp(new Date('2026-12-23T21:19:35.000Z')), '2026-12-24T05-19-35');
@@ -482,7 +484,7 @@ function testInspectorWording(): void {
   assert.deepEqual(countCardVotes([
     { status: 'REDEEMED', vote }, { status: 'VOID', vote }, { status: 'VOID', vote: null }, { status: 'ACTIVATED', vote: null },
   ]), { counted: 1, setAside: 1 });
-  assert.equal(describeVoidWarning(4, true), 'and its stubs stop working right away. Its 4 votes will no longer count. The payment record stays. You can restore it later.');
+  assert.equal(describeVoidWarning(4, true), 'and its stubs stop working right away. Its 4 votes will no longer count. The payment stays recorded until you refund it. You can restore it later.');
   assert.equal(describeVoidWarning(0, false), 'and its stubs stop working right away. It has no votes to remove. You can restore it later.');
   assert.match(describeRestoreWarning(1), /Its 1 vote will count again\.$/);
   assert.ok(!describeRestoreWarning(0).includes('count again'));
@@ -496,6 +498,104 @@ function testInspectorWording(): void {
   console.log('PASS inspector wording: warnings, toasts, booth stamps and student numbers.');
 }
 
+async function refund(card: string): Promise<{ status: number; error?: string; message?: string; changed?: boolean; amount?: number }> {
+
+  const response = await refundCard(new Request('http://localhost/api/admin/cards/refund', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cardId: card }),
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  return { status: response.status, ...await response.json() as object };
+}
+
+function addSale(card: string, data: Data): void {
+
+  put(CORE_TABLES.REGISTRATION_TRANSACTIONS, `sale-${card}`, {
+    buyerName: 'Refund Buyer', buyerType: 'VISITOR', processedByUserId: 'user-ADMIN', quantityBought: 1, cardSerialsText: serialOf(card), ...data,
+  });
+}
+
+const refundedAmount = (card: string) => table(CORE_TABLES.BINGO_CARDS).get(card)?.refundedAmount;
+
+async function testRefund(): Promise<void> {
+
+  seed();
+  addCard('card-1', ['booth-a', 'booth-b']);
+  addCard('card-2', ['booth-a']);
+  addSale('card-1', { quantityBought: 3, paymentMethod: 'CASH', amountPaid: 150 });
+
+  sessionRole = 'EXHIBITOR';
+  assert.equal((await refund('card-1')).status, 403, 'only an admin refunds');
+  sessionRole = 'ADMIN';
+  assert.deepEqual((({ status, error }) => [status, error])(await refund('card-1')), [409, 'CARD_NOT_VOID'], 'a working card is not refunded');
+  assert.equal((await refund('card-9')).status, 404);
+  assert.equal((await refund('bad id')).status, 400);
+
+  await change('card-1', 'VOID');
+  const votesBefore = JSON.stringify([...table(CORE_TABLES.VOTES)]);
+  const totalsBefore = totals();
+  const saleBefore = JSON.stringify(table(CORE_TABLES.REGISTRATION_TRANSACTIONS).get('sale-card-1'));
+  broadcasts = [];
+  const done = await refund('card-1');
+  assert.deepEqual([done.status, done.changed, done.amount], [200, true, 50], 'one card of three gives back its own share');
+  assert.equal(refundedAmount('card-1'), 50);
+  assert.equal(cardStatus('card-1'), 'VOID');
+  assert.deepEqual(broadcasts, ['ADMIN_REFUND_CARD']);
+  assert.equal(JSON.stringify([...table(CORE_TABLES.VOTES)]), votesBefore, 'a refund never touches votes');
+  assert.deepEqual(totals(), totalsBefore);
+  assert.equal(JSON.stringify(table(CORE_TABLES.REGISTRATION_TRANSACTIONS).get('sale-card-1')), saleBefore, 'the sale record stays as it was');
+  assert.equal(auditSummaries().at(-1), 'Card Void Tester (ADMIN) refunded PHP 50 (Cash) for voided Bingo Card #B27-B01-0001, sold to Refund Buyer.');
+
+  const again = await refund('card-1');
+  assert.deepEqual([again.status, again.changed, again.amount], [200, false, 50], 'a second refund changes nothing');
+  assert.equal(auditSummaries().filter((summary) => summary.includes('refunded')).length, 1);
+
+  const restore = await PATCH(new Request('http://localhost/api/admin/cards', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cardId: 'card-1', action: 'RESTORE' }),
+  }));
+  assert.deepEqual([restore.status, (await restore.json() as { error: string }).error], [409, 'CARD_REFUNDED']);
+  assert.equal(cardStatus('card-1'), 'VOID');
+  assert.deepEqual(totals(), totalsBefore);
+
+  const desk = await (await readDeskSummary()).json() as { today: { cardsSold: number; cash: number; refunded: number } };
+  assert.deepEqual([desk.today.cardsSold, desk.today.cash, desk.today.refunded], [3, 100, 50], 'desk cash goes down, cards sold do not');
+
+  const { lines } = await download('registrations');
+  assert.ok(lines[1].endsWith('"150","B27-B01-0001","B27-B01-0001","50"'), lines[1]);
+
+  for (const [label, sale] of [['free', { paymentMethod: 'COMPLIMENTARY', amountPaid: 0 }], ['unrecorded', { paymentMethod: null, amountPaid: null }]] as const) {
+    seed();
+    addCard('card-1');
+    addSale('card-1', sale);
+    await change('card-1', 'VOID');
+    assert.deepEqual((({ status, error }) => [status, error])(await refund('card-1')), [409, 'NOTHING_TO_REFUND'], label);
+  }
+  seed();
+  addCard('card-1', [], { isSold: false });
+  await change('card-1', 'VOID');
+  assert.equal((await refund('card-1')).error, 'NOTHING_TO_REFUND', 'an unsold card has no payment');
+
+  for (const isChecked of [true, false]) {
+    seed();
+    addCard('card-1', ['booth-a']);
+    addSale('card-1', { paymentMethod: 'GCASH', amountPaid: 50 });
+    await change('card-1', 'VOID');
+    detectsStaleWrites = isChecked;
+    const [refunded, restored] = await Promise.all([
+      refund('card-1'),
+      PATCH(new Request('http://localhost/api/admin/cards', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cardId: 'card-1', action: 'RESTORE' }) })),
+    ]);
+    assert.notEqual(refunded.status === 200, restored.status === 200, 'a refund and a restore at once: exactly one wins');
+    assert.notEqual(refundedAmount('card-1') === 50, cardStatus('card-1') === 'ACTIVATED', 'never a refunded card that works');
+  }
+
+  const paid = { quantityBought: 2, paymentMethod: 'CASH' as const, amountPaid: 100 };
+  assert.equal(getRefundOffer({ status: 'VOID', refundedAmount: null, transaction: paid }), 50);
+  assert.equal(getRefundOffer({ status: 'ACTIVATED', refundedAmount: null, transaction: paid }), 0);
+  assert.equal(getRefundOffer({ status: 'VOID', refundedAmount: 50, transaction: paid }), 0);
+  assert.equal(getRefundOffer({ status: 'VOID', refundedAmount: null, transaction: null }), 0);
+  console.log('PASS refund: once, voided paid cards only, votes untouched, desk cash and export follow, no restore after.');
+}
+
 async function main(): Promise<void> {
 
   testInspectorWording();
@@ -505,6 +605,7 @@ async function main(): Promise<void> {
   await testRaces(false);
   await testInspectorKeepsVotes();
   await testListsAndExports();
+  await testRefund();
 }
 
 main().catch((error: unknown) => {

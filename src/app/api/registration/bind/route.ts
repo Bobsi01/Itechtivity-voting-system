@@ -14,7 +14,7 @@ import {
 } from '@/lib/security/idempotency';
 import { cleanSerial } from '@/lib/registration/card-serial';
 import { RegistrationBindSchema } from '@/lib/registration/demographics';
-import { amountDue } from '@/lib/registration/payment';
+import { amountDue, sumRefundsBySale } from '@/lib/registration/payment';
 import {
   CardStatus,
   CORE_TABLES,
@@ -479,6 +479,14 @@ export async function GET(request: Request) {
       }),
     ]);
 
+    const refundedCards = txList.rows.length > 0
+      ? await listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [
+          Query.equal('transactionId', txList.rows.map((row) => row.$id)),
+          Query.equal('status', CardStatus.VOID),
+        ])
+      : [];
+    const refundsBySale = sumRefundsBySale(refundedCards);
+
     const transactions = txList.rows.map((row) => ({
       id: row.$id,
       buyerName: row.buyerName,
@@ -490,6 +498,7 @@ export async function GET(request: Request) {
       quantityBought: row.quantityBought,
       paymentMethod: row.paymentMethod,
       amountPaid: row.amountPaid,
+      amountRefunded: refundsBySale.get(row.$id) ?? 0,
       createdAt: row.$createdAt,
       cards: (row.cardSerialsText ?? '')
         .split(',')

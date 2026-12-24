@@ -24,7 +24,7 @@ export async function GET() {
   }
 
   try {
-    const [sales, soldCards] = await Promise.all([
+    const [sales, soldCards, voidedSoldCards] = await Promise.all([
       listAllRows<RegistrationTransactionRow>(CORE_TABLES.REGISTRATION_TRANSACTIONS, [
         Query.equal('processedByUserId', session.userId),
         Query.greaterThanEqual('$createdAt', startOfManilaDay(new Date())),
@@ -34,11 +34,12 @@ export async function GET() {
         tableId: CORE_TABLES.BINGO_CARDS,
         queries: [Query.equal('status', CardStatus.ACTIVATED), Query.limit(1)],
       }),
+      listAllRows<BingoCardRow>(CORE_TABLES.BINGO_CARDS, [Query.equal('status', CardStatus.VOID), Query.isNotNull('transactionId')]),
     ]);
 
     return NextResponse.json({
       success: true,
-      today: summarizeSales(sales),
+      today: summarizeSales(sales, voidedSoldCards),
       venueCardsSold: soldCards.total,
     });
   } catch (error) {

@@ -13,9 +13,16 @@ const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface SaleRecord {
+  $id?: string;
   quantityBought: number;
   paymentMethod: PaymentMethod | null;
   amountPaid: number | null;
+}
+
+/** A card row; only voided cards that were refunded carry an amount. */
+interface RefundRecord {
+  transactionId: string | null;
+  refundedAmount?: number | null;
 }
 
 export interface SalesSummary {
@@ -24,11 +31,34 @@ export interface SalesSummary {
   gcash: number;
   complimentaryCards: number;
   notRecordedCards: number;
+  /** Pesos given back, already taken out of `cash` and `gcash`. */
+  refunded: number;
 }
 
 export function amountDue(method: PaymentMethod, quantity: number): number {
 
   return method === 'COMPLIMENTARY' ? 0 : quantity * CARD_PRICE_PESOS;
+}
+
+/** One card's share of what the buyer paid, or 0 when no payment was recorded. */
+export function refundableAmount(sale: Omit<SaleRecord, '$id'>): number {
+
+  const isPaid = sale.paymentMethod === 'CASH' || sale.paymentMethod === 'GCASH';
+  if (!isPaid || !sale.amountPaid || sale.quantityBought < 1) return 0;
+
+  return Math.floor(sale.amountPaid / sale.quantityBought);
+}
+
+/** Pesos given back per sale ID. */
+export function sumRefundsBySale(cards: RefundRecord[]): Map<string, number> {
+
+  const refunds = new Map<string, number>();
+  for (const { transactionId, refundedAmount } of cards) {
+    if (!transactionId || !refundedAmount) continue;
+    refunds.set(transactionId, (refunds.get(transactionId) ?? 0) + refundedAmount);
+  }
+
+  return refunds;
 }
 
 /** How much a cash payment is short. A blank amount means the buyer paid exactly what is due. */
@@ -51,14 +81,18 @@ export function formatAmountPaid(amount: number | null | undefined): string {
   return typeof amount === 'number' ? `₱${amount.toLocaleString()}` : 'Not recorded';
 }
 
-export function summarizeSales(rows: SaleRecord[]): SalesSummary {
+export function summarizeSales(rows: SaleRecord[], refundedCards: RefundRecord[] = []): SalesSummary {
 
-  const summary: SalesSummary = { cardsSold: 0, cash: 0, gcash: 0, complimentaryCards: 0, notRecordedCards: 0 };
+  const summary: SalesSummary = { cardsSold: 0, cash: 0, gcash: 0, complimentaryCards: 0, notRecordedCards: 0, refunded: 0 };
+  const refunds = sumRefundsBySale(refundedCards);
 
   for (const row of rows) {
+    const refunded = (row.$id && refunds.get(row.$id)) || 0;
+    const kept = (row.amountPaid ?? 0) - refunded;
     summary.cardsSold += row.quantityBought;
-    if (row.paymentMethod === 'CASH') summary.cash += row.amountPaid ?? 0;
-    else if (row.paymentMethod === 'GCASH') summary.gcash += row.amountPaid ?? 0;
+    summary.refunded += refunded;
+    if (row.paymentMethod === 'CASH') summary.cash += kept;
+    else if (row.paymentMethod === 'GCASH') summary.gcash += kept;
     else if (row.paymentMethod === 'COMPLIMENTARY') summary.complimentaryCards += row.quantityBought;
     else summary.notRecordedCards += row.quantityBought;
   }
